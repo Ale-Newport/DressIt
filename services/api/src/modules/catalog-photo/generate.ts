@@ -497,7 +497,7 @@ export class MlxPackshot implements PackshotGenerator {
           box: box as [number, number, number, number],
           name,
           nameEs: str(it.name_es, 80) || name,
-          description: str(it.description, 400) || name,
+          description: str(it.description, 600) || name,
           category: str(it.category, 20).toLowerCase(),
           visible: it.visible === 'partial' ? 'partial' : 'whole',
           attributes: attributesOf(it.attributes),

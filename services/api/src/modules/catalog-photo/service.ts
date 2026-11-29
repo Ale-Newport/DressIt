@@ -1188,6 +1188,17 @@ export function checkTarget(ctx: Pick<AppContext, 'cfg'>, m: Pick<Material, 'des
   return { kind: 'studio', category: m.desc.category, subcategory: m.desc.subcategory };
 }
 
+/**
+ * Whether the garment's name says it is light (white, cream, light grey, beige…): its colour must not be
+ * darkened to what a dim photo measures. "Light blue jeans" are light; "lightweight" says nothing.
+ */
+export function namedLight(name: string | null | undefined): boolean {
+  if (!name) return false;
+  const n = name.toLowerCase();
+  if (/\b(black|navy|charcoal|dark|deep|midnight|espresso|chocolate|burgundy|maroon)\b/.test(n)) return false;
+  return /\b(white|off-white|cream|ivory|ecru|light|pale|beige|oatmeal|sand|stone|bone|natural|pastel|silver)\b/.test(n);
+}
+
 /** A promise's value and how long it took (for the attempt's timings). */
 async function timed<T>(fn: () => Promise<T>): Promise<{ value: T; ms: number }> {
   const t0 = Date.now();
@@ -1276,9 +1287,11 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
   // of the complete item, partly visible?), or now, from the marked region (~1 s). The editor draws
   // what the prompt names and describes, and the classifier's label is often wrong.
   // The express preview only needed the garment's name: the final photo needs the whole description
-  // (closures, trims, prints, colour of every part) and the attributes the checks compare.
+  // (closures, trims, prints, colour of every part) and the attributes the checks compare. So does a
+  // photo regenerated from the garment (no detection): with its name alone ("blue and white high top
+  // sneakers") klein drew navy canvas boots for white leather sneakers with light blue suede.
   let describeMs: number | undefined;
-  if (studio && m.vlm && m.vlm.description === m.vlm.name) {
+  if (studio && (!m.vlm || m.vlm.description === m.vlm.name)) {
     const tDescribe = Date.now();
     await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: 'Estudiando cada detalle de tu prenda…' } });
     const full = await describeFully(ctx, m).catch(() => null);
@@ -1382,7 +1395,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // checks it: the photo is already on the studio grey the namer is shown cutouts on.
     const identifying = studio && name && !restoring ? timed(() => identifyShown(ctx, out.image).catch(() => null)) : null;
     try {
-      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text, partial });
+      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text, partial, light: namedLight(name?.name) });
     } catch {
       // The image is kept (it was paid for) but unverified: the user decides, nothing is regenerated.
       unchecked = { image: out.image, model: out.model, n: prevAttempts + n, ms: Date.now() - t0, provider: gen.id };

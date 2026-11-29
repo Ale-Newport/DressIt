@@ -8,9 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.ts';
 import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings } from '../../src/modules/catalog-photo/generate.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
-import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
+import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, flatClaimsOut, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
-import { checkTarget, clearStudioBackground, insufficientPhoto, studioInput, unclearDetection, upscaleStudio } from '../../src/modules/catalog-photo/service.ts';
+import { checkTarget, clearStudioBackground, insufficientPhoto, namedLight, studioInput, unclearDetection, upscaleStudio } from '../../src/modules/catalog-photo/service.ts';
 import { predictedWithVlm } from '../../src/modules/imports/photo-pipeline.ts';
 import { acceptedName } from '../../src/modules/imports/service.ts';
 
@@ -303,6 +303,29 @@ describe('studio prompt (studio photo first, cutout afterwards)', () => {
     // Without the option, none of it.
     expect(buildStudioPrompt(g('cardigan'), { name, description }).prompt).not.toMatch(/Copy its colours|second reference/);
   });
+  it('shoes are never drawn overlapping: the pair side by side with a gap, toes to the camera', () => {
+    const shoe = { ...g('zapatillas'), category: 'footwear' };
+    const pair = buildStudioPrompt(shoe, { name: { name: 'Black Chelsea Boots', category: 'footwear' }, description: 'A pair of black leather Chelsea boots with elastic side panels.', fidelity: true }).prompt;
+    expect(pair).toMatch(/the pair placed side by side on their soles.*a gap of about a hand width between them, both toes pointing towards the camera.*neither touching nor hiding the other/);
+    expect(pair).not.toMatch(/three-quarter/);
+  });
+  it('a garment named light is not darkened to a dim photo’s colour', () => {
+    expect(namedLight('Light Grey Zip Hoodie')).toBe(true);
+    expect(namedLight('White Ringer T-Shirt')).toBe(true);
+    expect(namedLight('Light Blue Faded Denim Jeans')).toBe(true);
+    expect(namedLight('Beige Zip-Up Hoodie')).toBe(true);
+    expect(namedLight('Black Polo Shirt')).toBe(false);
+    expect(namedLight('Dark Grey-Blue Straight Jeans')).toBe(false);
+    expect(namedLight('Black and White Vans Sneakers')).toBe(false);
+    expect(namedLight('Lightweight Navy Jacket')).toBe(false);
+    expect(namedLight('Tan Belted Trousers')).toBe(false);
+    expect(namedLight(null)).toBe(false);
+  });
+  it('the final photo’s description drops claims that the fabric is flat, but leather stays smooth', () => {
+    expect(flatClaimsOut('A light grey hoodie in a soft, smooth cotton jersey in a solid, even light grey tone.')).toBe('A light grey hoodie in a soft, cotton jersey in a light grey tone.');
+    expect(flatClaimsOut('Chelsea boots with a smooth leather upper and a smooth, black rubber sole.')).toBe('Chelsea boots with a smooth leather upper and a smooth, black rubber sole.');
+    expect(buildStudioPrompt(g('sudadera'), { name: { name: 'Light Grey Zip Hoodie', category: 'top' }, description: 'A zip hoodie in smooth cotton fleece.', fidelity: true }).prompt).toMatch(/A zip hoodie in cotton fleece\..*Neatly arranged by a stylist, no crumples, its fabric texture unchanged\./s);
+  });
   it('a shoe described without laces is said to have none; one with laces is not', () => {
     const shoe = { ...g('tacones'), category: 'footwear' };
     const pumps = buildStudioPrompt(shoe, { name: { name: 'White Pointed Pumps', category: 'footwear' }, description: 'white leather slip-on pumps with a mid heel' }).prompt;
@@ -313,7 +336,7 @@ describe('studio prompt (studio photo first, cutout afterwards)', () => {
     expect(sneakers).not.toMatch(/No laces/);
     expect(buildStudioPrompt(g('camiseta')).prompt).not.toMatch(/No laces|  /);
     // Worn shoes came out with the legs and tights inside, and a pair with one buckle.
-    expect(pumps).toContain('the two shoes identical mirror images with the same details. Empty shoes with nothing inside them: no feet, legs, socks or tights.');
+    expect(pumps).toContain('the two identical mirror images with the same details. The true shape of the toe, heel and sole visible, materials and colours exactly as in the reference. Empty shoes with nothing inside them: no feet, legs, socks or tights.');
   });
   it('a chain bag gets no top handle; gloves are wrist-length unless named long', () => {
     const bag = { ...g('bolso'), category: 'accessory' };

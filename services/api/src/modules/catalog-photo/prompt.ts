@@ -106,7 +106,10 @@ export const KIND_INSTRUCTIONS: Record<PresentationKind, { style: string; text: 
   },
   shoes: {
     style: 'product',
-    text: 'Professional footwear product photo: the shoe(s) shown whole in a clean three-quarter side view at eye level, the true shape of the toe, heel and sole visible, materials and colours exactly as in the reference; if the reference shows a pair, show the pair neatly side by side, the two shoes identical mirror images with the same details. Empty shoes with nothing inside them: no feet, legs, socks or tights.',
+    // The pair side by side with a gap, toes to the camera: in a three-quarter view klein overlapped the
+    // two shoes (a boot hiding half of the other). One shoe in profile was tried for photos taken from the
+    // side, but the VLM's "side or above" was unreliable and a profile seen from above is invented.
+    text: 'Professional footwear product photo at eye level, slightly from above: the pair placed side by side on their soles, the left shoe on the left and the right shoe on the right, a gap of about a hand width between them, both toes pointing towards the camera, each shoe whole and fully visible, neither touching nor hiding the other; the two identical mirror images with the same details. The true shape of the toe, heel and sole visible, materials and colours exactly as in the reference. Empty shoes with nothing inside them: no feet, legs, socks or tights.',
   },
   bag: {
     style: 'product',
@@ -270,7 +273,7 @@ export function buildPackshotPrompt(g: GarmentDescription, corrections: string[]
   return { prompt, negative, style, version: PROMPT_VERSION };
 }
 
-export const STUDIO_PROMPT_VERSION = '2026-11-29.1';
+export const STUDIO_PROMPT_VERSION = '2026-11-29.2';
 
 /** Where the hem of shorts or a skirt falls on the invisible body, per length seen at detection. */
 const HEM: Record<string, string> = {
@@ -462,6 +465,18 @@ export function kindFromName(name: string, category: string, fallback: Presentat
  * Shorter than buildPackshotPrompt: klein's small text encoder follows a few clear sentences better,
  * and only the garment's own parts are named (it draws whatever is named).
  */
+/**
+ * A description without its claims that the fabric is flat: "in a solid tan colour" painted a heathered
+ * cardigan flat tan, and "smooth, even cotton jersey" ironed out a heathered hoodie. Leather and suede
+ * keep "smooth".
+ */
+export function flatClaimsOut(description: string): string {
+  return description
+    .replace(/\b(?:smooth|even)(?!,?\s+(?:[a-z-]+\s+){0,2}(?:leather|suede|patent|satin|silk|nylon|rubber|plastic)\b)(?:,\s*|\s+)/gi, '')
+    .replace(/\b(?:solid|plain|uniform)(?:,\s*|\s+)(?=(?:[a-z-]+\s+){0,3}(?:colou?r|tone|shade)\b|[a-z]+\b)/gi, '')
+    .replace(/\s{2,}/g, ' ');
+}
+
 export function buildStudioPrompt(
   g: GarmentDescription,
   opts: { multi?: boolean; corrections?: string[]; name?: { name: string; category: string } | null; description?: string | null; partial?: boolean; fixes?: string[]; length?: string | null; topHandle?: boolean | null; detailReference?: boolean; fidelity?: boolean } = {},
@@ -515,7 +530,8 @@ export function buildStudioPrompt(
   // painted a heathered cardigan flat tan); colours, mixes of colours, prints and logos are copied as the
   // photo shows them. Removing every colour word was worse: the red "C" of a cap came out orange, and
   // naming "faded" or "washed" made klein invent wear (docs/evidence/foto-estudio-calidad-2026-11-29.md).
-  const kept = opts.fidelity && said ? said.replace(/\b(?:solid|plain|uniform)\s+(?=(?:[a-z-]+\s+){0,3}(?:colou?r|tone|shade)\b|[a-z]+\b)/gi, '') : said;
+  // "smooth" or "even" fabric made klein iron out heathered yarn and fine stripes (leather keeps "smooth").
+  const kept = opts.fidelity && said ? flatClaimsOut(said) : said;
   const details = named && kept ? `: ${kept.trim().replace(/[.\s]+$/, '')}` : '';
   const copied = opts.fidelity
     ? `Copy its colours exactly as they look in the reference photo${opts.detailReference ? 's' : ''}: the same hue and shade, and where the yarn or fabric mixes several colours, the same mix. Copy every logo, letter, print, pattern, embroidery, stitch, button and trim exactly, at the same size and position. Do not add wear, fading, stains or any texture the reference does not show.${opts.detailReference ? ' The second reference image is a close-up of the same item: take every small detail from it.' : ''}`
@@ -533,7 +549,7 @@ export function buildStudioPrompt(
     `Professional e-commerce studio product photo of the exact ${description} from the reference photo${details}.${which}`,
     copied,
     ...fixes,
-    `${fill(KIND_INSTRUCTIONS[kind].text)} ${kind === 'shoes' || kind === 'bag' || kind === 'accessory' ? '' : 'Neatly arranged by a stylist, smooth, no crumples. '}`.trim(),
+    `${fill(KIND_INSTRUCTIONS[kind].text)} ${kind === 'shoes' || kind === 'bag' || kind === 'accessory' ? '' : 'Neatly arranged by a stylist, no crumples, its fabric texture unchanged. '}`.trim(),
     `The ${noun} alone on a plain, seamless, evenly lit very light grey (almost white) studio background, no cast shadow, no person, no hands, no hanger, no furniture, no other clothes or objects.`,
     `Keep exactly the same colours and their lightness, fabric, texture, print, logos, buttons, pockets, seams and proportions as in the reference; do not redesign it. Do not add any logo, brand mark, text, label, graphic, print, strap, lace or trim that the reference does not show: plain areas stay plain.${keepText}`,
     hidden,

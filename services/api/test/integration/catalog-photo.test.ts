@@ -236,6 +236,28 @@ describe('catalogue photo: AI packshot when there is no official photo', () => {
     expect(await getJob(u.auth, s2.json().id)).toMatchObject({ status: 'ready', generated: { id: latest.generated.id } });
   });
 
+  it('a photo regenerated from the garment is described in full first, not drawn from its name alone', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${imp.detections[0]!.id}/accept`, headers: u.auth, payload: {} })).json();
+    await t.queue.drain();
+    // Named "blue and white high top sneakers" alone, klein drew navy canvas boots for white leather sneakers.
+    catalogState.vlm = {
+      garments: [{ box: [0.1, 0.1, 0.9, 0.9], name: 'Light Blue and White High-Top Sneakers', name_es: 'Zapatillas altas azul claro y blancas', description: 'A pair of high-top sneakers with a white leather toe box, light blue suede overlays and black laces.', category: 'footwear', visible: 'whole' }],
+      identify: { name: 'Light Blue and White High-Top Sneakers', category: 'footwear' },
+    };
+    catalogState.prompts = [];
+    catalogState.outputs = [await packshot()];
+    const r = await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'generate' } });
+    await t.queue.drain();
+    expect(catalogState.prompts[0]).toMatch(/exact light blue and white high-top sneakers from the reference photo: A pair of high-top sneakers with a white leather toe box, light blue suede overlays and black laces\./);
+    // Seen from above: the pair side by side, never overlapping.
+    expect(catalogState.prompts[0]).toMatch(/the pair placed side by side on their soles/);
+    expect((await getJob(u.auth, r.json().id)).status).not.toBe('failed');
+  });
+
   it('stops working on a rejected detection and purges what was never used', async () => {
     const u = await registerUser(t);
     const imp = await importPhoto(u.auth);

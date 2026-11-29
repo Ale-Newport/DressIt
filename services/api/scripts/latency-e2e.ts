@@ -8,6 +8,7 @@
  * <out>/latency.json with the milliseconds of each stage per photo and p50/p95, and
  * <out>/<photo>.jpg: the photo | the first studio photo | the final one.
  * BENCH_EMAIL / BENCH_PASSWORD reuse one account (default: a fixed bench account, created once).
+ * PHOTOS_DIR takes the <photo-id>.jpg files from another folder (default: services/vision/eval/images).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +29,8 @@ if (api === 'inproc') {
   B = await built.app.listen({ port, host: '127.0.0.1' });
   stop = built.close;
 }
-const evalDir = join(import.meta.dirname, '../../vision/eval/images');
+// PHOTOS_DIR: another folder of <id>.jpg photos (default: the vision eval set).
+const evalDir = process.env.PHOTOS_DIR ?? join(import.meta.dirname, '../../vision/eval/images');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = async (r: Response): Promise<any> => {
@@ -43,6 +45,10 @@ const post = (path: string, body: unknown, h: Record<string, string> = {}) =>
 const reg = await post('/v1/auth/register', { email, password, displayName: 'Latencia', acceptTerms: true });
 const auth = reg.status === 409 ? await json(await post('/v1/auth/login', { email, password })) : await json(reg);
 const H = { authorization: `Bearer ${auth.tokens.accessToken}` };
+// A fresh session per photo: a slow run outlives the access token (~15 min).
+const relogin = async () => {
+  H.authorization = `Bearer ${(await json(await post('/v1/auth/login', { email, password }))).tokens.accessToken}`;
+};
 for (const kind of ['ai_image_generation', 'photo_processing'])
   await fetch(`${B}/v1/me/consents/${kind}`, { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ granted: true }) });
 
@@ -54,6 +60,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rows: Array<Record<string, unknown>> = [];
 
 for (const id of ids) {
+  await relogin();
   const file = readFileSync(join(evalDir, `${id}.jpg`));
   // As the app uploads garment photos (apps/mobile/src/api/upload.ts): longest side UPLOAD_MAX px, JPEG 82.
   const max = Number(process.env.UPLOAD_MAX ?? 2048);

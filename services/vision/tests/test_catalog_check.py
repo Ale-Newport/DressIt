@@ -381,6 +381,12 @@ def test_studio_colour_is_matched_to_the_real_garment():
     # Mid tones within the photo's light variation, and neutrals under warm light, are left as they are.
     same, info = match_garment_colour(_solid((60, 0, 0)), _solid((52, 6, 9)))
     assert info == {"gamma": 1.0, "a_shift": 0.0, "b_shift": 0.0}
+    # A light grey hoodie photographed in a dim room measures as dark as the flash-lit black polo: named
+    # light, it is not darkened (it came out mid grey).
+    _, info = match_garment_colour(_solid((82, 0, 2)), _solid((38, 2, 6)))
+    assert info["gamma"] > 1.5
+    kept, info = match_garment_colour(_solid((82, 0, 2)), _solid((38, 2, 6)), light=True)
+    assert info["gamma"] == 1.0 and _lab_of(kept)[0] > 78
 
 
 def test_studio_cutout_ignores_specks_and_haze(client):

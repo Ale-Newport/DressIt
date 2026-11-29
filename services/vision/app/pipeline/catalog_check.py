@@ -618,7 +618,7 @@ MAX_AB_SHIFT = 25.0
 
 
 def match_garment_colour(
-    cutout: Image.Image, reference: Image.Image
+    cutout: Image.Image, reference: Image.Image, light: bool = False
 ) -> tuple[Image.Image, dict[str, float]]:
     """Brings a generated studio cutout back to the colour of the real garment (its cutout from the
     user's photo), in CIELAB, on the garment's pixels only:
@@ -628,7 +628,9 @@ def match_garment_colour(
       darkens dark garments the small model lit up (a black polo → grey) and lightens coloured
       garments it drew much darker (faded mid-blue jeans → near black); mid tones within 15 L* are
       left alone, since the photo's light varies more than that, and neutral garments are never
-      lightened (flash makes black look grey in the photo).
+      lightened (flash makes black look grey in the photo). A garment named light (``light``: white,
+      light grey, beige…) is never darkened: in a dim room it measures as dark as a flash-lit black one,
+      and a light grey hoodie came out mid grey.
     * hue and saturation, only for clearly coloured garments: the a*/b* mean moves 80 % of the way to
       the reference (at most 25) and the spread is matched (×0.7–1.5), so a cobalt puffer drawn steel
       blue gets its saturation back. Neutral garments (black, grey, white) keep their a*/b*: a home
@@ -659,7 +661,7 @@ def match_garment_colour(
     gamma = 1.0
     if 0 < g_l < 100 and 0 < r_l < 100:
         exact = float(np.log(r_l / 100) / np.log(g_l / 100))
-        if r_l <= DARK_REFERENCE_MAX_L and g_l - r_l >= MIN_DARKEN_GAP:
+        if r_l <= DARK_REFERENCE_MAX_L and g_l - r_l >= MIN_DARKEN_GAP and not light:
             gamma = min(MAX_DARKEN_GAMMA, exact)
         elif (
             colourful
@@ -707,6 +709,7 @@ def _check_studio(
     limits: CatalogLimits,
     colour_fix: bool = True,
     partial: bool = False,
+    light: bool = False,
 ) -> CatalogCheck:
     """A generated studio photo: one item on a plain light grey background. The cutout comes from a
     matting model on the whole image (no detector: there is only one item) and is what the user
@@ -743,7 +746,7 @@ def _check_studio(
     # Not for a garment seen only in part: its reference also holds skin and other clothes, and matching
     # to it would tint the studio photo with them.
     if colour_fix and not partial:
-        cutout, _ = match_garment_colour(cutout, reference)
+        cutout, _ = match_garment_colour(cutout, reference, light=light)
     ref_emb, cand_emb = backend.embed_images(
         [embedding_view(reference), embedding_view(cutout)]
     )
@@ -863,6 +866,7 @@ def check_catalog_photo(
     limits: CatalogLimits | None = None,
     colour_fix: bool = True,
     partial: bool = False,
+    light: bool = False,
 ) -> CatalogCheck:
     """``kind``: ``generated`` (a packshot made from the user's photo), ``studio`` (a studio photo
     made from it, cut out here afterwards) or ``official`` (a store photo, possibly worn by a model:
@@ -872,7 +876,7 @@ def check_catalog_photo(
         return _check_studio(
             reference, candidate_bytes, category=category, subcategory=subcategory,
             backend=backend, settings=settings, ocr=ocr, limits=limits, colour_fix=colour_fix,
-        partial=partial,
+        partial=partial, light=light,
         )  # fmt: skip
     # The candidate keeps its pixels and orientation: no colour normalisation (it is already a
     # product photo) and no upright correction (a tilted packshot must be caught, not fixed).

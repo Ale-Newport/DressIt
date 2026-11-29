@@ -171,7 +171,7 @@ export class VisionClient {
    * Catalogue photo check: is `candidate` (AI packshot or official store photo) a professional
    * product photo, and the same garment as `reference` (the real cutout)? Pose-independent.
    */
-  catalogCheck(reference: Buffer, candidate: Buffer, opts: { kind: 'generated' | 'studio' | 'official'; category?: string | null; subcategory?: string | null; ocr?: boolean; colourFix?: boolean; partial?: boolean }): Promise<CatalogCheckResult> {
+  catalogCheck(reference: Buffer, candidate: Buffer, opts: { kind: 'generated' | 'studio' | 'official'; category?: string | null; subcategory?: string | null; ocr?: boolean; colourFix?: boolean; partial?: boolean; light?: boolean }): Promise<CatalogCheckResult> {
     const fd = new FormData();
     fd.append('reference', new Blob([new Uint8Array(reference)], { type: 'image/png' }), 'reference.png');
     fd.append('candidate', new Blob([new Uint8Array(candidate)]), 'candidate');
@@ -183,6 +183,8 @@ export class VisionClient {
     if (opts.colourFix === false) fd.append('colour_fix', 'false');
     // The user's photo shows only part of the garment (worn, covered, cut): its cutout is not a full reference.
     if (opts.partial) fd.append('partial', 'true');
+    // Named light (white, light grey, beige…): never darkened to the photo's measured lightness.
+    if (opts.light) fd.append('light', 'true');
     return this.post('/v1/catalog/check', fd);
   }
 
