@@ -3,6 +3,11 @@
 Encargo: de la foto de una prenda a su foto de estudio en **menos de 5 s**, sin perder fidelidad
 (colores, estampados, logotipos, forma), medido de verdad (p50/p95) y desde el camino del iPhone.
 
+> **Corrección (29/11, tarde)**: en esta versión, la foto exprés podía quedarse como foto final y la
+> calidad cayó (texto ilegible, tonos cambiados). Ahora la vista previa nunca es la final: la final se hace
+> aparte, en alta calidad. Tiempos y comparativas nuevas en
+> [foto-estudio-calidad-2026-11-29.md](foto-estudio-calidad-2026-11-29.md).
+
 Resumen honesto:
 
 - **No se llega a 5 s para la foto de estudio** en este Mac (M2 Max). La foto de estudio aparece en la app

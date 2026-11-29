@@ -95,7 +95,7 @@ for (const id of ids) {
       finalUrl = full.generated?.url ?? null;
       status = full.status;
       name = d.predicted?.vlm?.name ?? d.predicted?.subcategory?.value ?? '';
-      attempts = (full.attempts ?? []).map((a: { provider: string; ms: number; codes: string[] }) => ({ provider: a.provider, ms: a.ms, codes: a.codes }));
+      attempts = (full.attempts ?? []).map((a: { provider: string; ms: number; codes: string[]; timings?: unknown }) => ({ provider: a.provider, ms: a.ms, codes: a.codes, timings: a.timings }));
       break;
     }
   }
