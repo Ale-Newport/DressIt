@@ -82,6 +82,10 @@ DESCRIBE_PROMPT = (
 # MLX keeps freed GPU buffers in a cache that otherwise grows to the peak of every model and image
 # (31 GB measured with klein q8 + the VLM): capped and emptied after each job.
 CACHE_LIMIT = int(float(os.environ.get("MLX_CACHE_GB", "2")) * 2**30)
+# Both models (klein ~17 GB, the VLM ~20 GB) stay resident in GPU memory: without a wired limit macOS paged
+# out whichever had been idle, and the first VLM call after a studio photo took 10 s instead of 2 s (klein
+# after the VLM, +3 s). 0 = macOS decides (the earlier behaviour).
+WIRED_LIMIT = int(float(os.environ.get("MLX_WIRED_GB", "40")) * 2**30)
 
 IDENTIFY_PROMPT = (
     "This is a studio photo of one clothing item or accessory. Reply with JSON only: "
@@ -124,6 +128,13 @@ def model():
             import mlx.core as mx
 
             mx.set_cache_limit(CACHE_LIMIT)
+            if WIRED_LIMIT:
+                try:
+                    limit = min(WIRED_LIMIT, int(mx.device_info()["max_recommended_working_set_size"]))
+                    mx.set_wired_limit(limit)
+                    print(f"[mlx] wired limit {limit / 2**30:.1f} GB", flush=True)
+                except Exception as e:  # older macOS / MLX: keep going without it
+                    print(f"[mlx] no wired limit: {e}", flush=True)
             from mflux.models.common.config import ModelConfig
             from mflux.models.flux2.variants import Flux2KleinEdit
 
