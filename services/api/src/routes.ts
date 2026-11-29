@@ -13,6 +13,7 @@ import * as imports from './modules/imports/service.ts';
 import * as link from './modules/retail/link-import.ts';
 import * as outfits from './modules/outfits/service.ts';
 import * as calendar from './modules/calendar/service.ts';
+import { calendarLookRoutes } from './modules/calendar/routes.ts';
 import * as planner from './modules/planner/service.ts';
 import * as trips from './modules/trips/service.ts';
 import * as catalog from './modules/catalog/service.ts';
@@ -187,6 +188,15 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     authed,
     user(async (trx, req) => {
       await trx.updateTable('users').set({ onboarding_completed_at: new Date() }).where('id', '=', req.userId).execute();
+      return auth.loadUser(trx, req.userId);
+    }),
+  );
+  // Profile → "Repetir la introducción": the app shows the onboarding again, prefilled with the saved answers.
+  app.post(
+    '/v1/me/onboarding/restart',
+    authed,
+    user(async (trx, req) => {
+      await trx.updateTable('users').set({ onboarding_completed_at: null }).where('id', '=', req.userId).execute();
       return auth.loadUser(trx, req.userId);
     }),
   );
@@ -685,6 +695,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   );
 
   // --- Calendar, planner, trips ------------------------------------------------------
+  await calendarLookRoutes(app, ctx, requireAuth);
   const eventWrite = z.object({ title: z.string().trim().min(1).max(200), occasion: z.string().max(30).nullable().optional(), startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }).nullable().optional(), isOutdoor: z.boolean().nullable().optional(), locationName: z.string().max(200).nullable().optional() });
   app.get('/v1/events', authed, user((trx, req) => {
     const q = parse(z.object({ from: isoDate, to: isoDate }), req.query);

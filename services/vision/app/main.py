@@ -260,6 +260,7 @@ def catalog_check(
     ocr: bool = Form(False),
     colour_fix: bool = Form(True),
     partial: bool = Form(False),
+    light: bool = Form(False),
 ) -> JSONResponse:
     """Catalogue photo check: is ``candidate`` (an AI packshot or an official store photo) a
     professional product photo, and is it the same garment as ``reference`` (the real cutout,
@@ -288,6 +289,7 @@ def catalog_check(
             ocr=ocr,
             colour_fix=colour_fix,
             partial=partial,
+            light=light,
         )
     return JSONResponse(result.to_dict())
 

@@ -1,22 +1,24 @@
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, type TextInputInstance, View } from 'react-native';
+import { StyleSheet, type TextInputInstance, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
 import { useLogin } from '@/api/hooks/auth';
+import { AuthTopBar } from '@/components/onboarding/AuthTopBar';
+import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
+import { KeyboardScreen, useKeyboardScreen, useKeyboardVisible } from '@/components/onboarding/KeyboardScreen';
 import { Button, OfflineBanner, Text, TextField } from '@/components/ui';
-import { space, useTheme } from '@/theme';
+import { space } from '@/theme';
 
 export default function LoginScreen() {
   const { t } = useTranslation('auth');
-  const { colors } = useTheme();
   const router = useRouter();
   const login = useLogin();
+  const keyboardVisible = useKeyboardVisible();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
-  const passwordRef = useRef<TextInputInstance>(null);
 
   const submit = () => {
     if (!email.trim() || !password) {
@@ -31,52 +33,86 @@ export default function LoginScreen() {
   const error = localError ?? (login.isError ? errorMessage(login.error) : null);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.fill, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="login-screen">
-        <View style={{ gap: space.sm }}>
-          <Text variant="title">{t('login.title')}</Text>
-          <Text variant="body" tone="muted">
-            {t('login.subtitle')}
-          </Text>
-        </View>
-        <OfflineBanner />
-        <TextField
-          label={t('login.email')}
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          autoComplete="email"
-          keyboardType="email-address"
-          textContentType="username"
-          returnKeyType="next"
-          onSubmitEditing={() => passwordRef.current?.focus()}
-          testID="login-email"
-        />
-        <TextField
-          ref={passwordRef}
-          label={t('login.password')}
-          value={password}
-          onChangeText={setPassword}
-          secureToggle
-          autoComplete="current-password"
-          textContentType="password"
-          returnKeyType="go"
-          onSubmitEditing={submit}
-          testID="login-password"
-        />
-        {error ? (
-          <Text variant="small" tone="danger" accessibilityRole="alert" testID="login-error">
-            {error}
-          </Text>
-        ) : null}
-        <Button label={t('login.submit')} onPress={submit} loading={login.isPending} fullWidth testID="login-submit" />
-        <Button label={t('login.noAccount')} variant="ghost" onPress={() => router.replace('/register')} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <KeyboardScreen
+      testID="login-screen"
+      backdrop={<GlowBackdrop height={0.5} intensity={0.8} />}
+      header={<AuthTopBar />}
+      footer={
+        <>
+          <Button label={t('login.submit')} onPress={submit} loading={login.isPending} fullWidth testID="login-submit" />
+          {/* While typing, only the primary action stays above the keyboard. */}
+          {keyboardVisible ? null : <Button label={t('login.noAccount')} variant="ghost" onPress={() => router.replace('/register')} fullWidth testID="login-to-register" />}
+        </>
+      }
+    >
+      <LoginFields email={email} setEmail={setEmail} password={password} setPassword={setPassword} submit={submit} error={error} />
+    </KeyboardScreen>
+  );
+}
+
+function LoginFields({
+  email,
+  setEmail,
+  password,
+  setPassword,
+  submit,
+  error,
+}: {
+  email: string;
+  setEmail: (v: string) => void;
+  password: string;
+  setPassword: (v: string) => void;
+  submit: () => void;
+  error: string | null;
+}) {
+  const { t } = useTranslation('auth');
+  const { onFieldFocus } = useKeyboardScreen();
+  const passwordRef = useRef<TextInputInstance>(null);
+  return (
+    <>
+      <View style={styles.hero}>
+        <Text variant="display">{t('login.title')}</Text>
+        <Text variant="body" tone="muted">
+          {t('login.subtitle')}
+        </Text>
+      </View>
+      <OfflineBanner />
+      <TextField
+        label={t('login.email')}
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoComplete="email"
+        keyboardType="email-address"
+        textContentType="username"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        onFocus={onFieldFocus}
+        testID="login-email"
+      />
+      <TextField
+        ref={passwordRef}
+        label={t('login.password')}
+        value={password}
+        onChangeText={setPassword}
+        secureToggle
+        autoComplete="current-password"
+        textContentType="password"
+        returnKeyType="go"
+        onSubmitEditing={submit}
+        onFocus={onFieldFocus}
+        testID="login-password"
+      />
+      {error ? (
+        <Text variant="small" tone="danger" accessibilityRole="alert" testID="login-error">
+          {error}
+        </Text>
+      ) : null}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  content: { padding: space.xxl, gap: space.lg },
+  hero: { gap: space.sm, paddingTop: space.md, paddingBottom: space.sm },
 });

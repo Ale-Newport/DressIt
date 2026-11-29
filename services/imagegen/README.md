@@ -54,6 +54,8 @@ sin ComfyUI (~36 GB en total):
 - Una sola cola (un hilo: MLX no comparte su *stream* entre hilos), así que la API puede enviar varias
   prendas a la vez sin saturar la GPU.
 - La caché de MLX se limita a `MLX_CACHE_GB` (2) y se vacía tras cada trabajo.
+- `MLX_WIRED_GB` (40) deja klein y el VLM fijos en la memoria de la GPU: sin él, macOS sacaba el modelo
+  parado y la primera llamada tras cambiar de modelo tardaba 8 s más (0 = sin límite).
 - `MLX_VLM` elige el modelo de visión y lenguaje (`none` lo desactiva); `MLX_QUANTIZE=8` cuantiza klein.
 - Pruebas sin modelos: `.mflux-venv/bin/python -m pytest services/imagegen/mlx/test_garments.py`.
 - Bancos de pruebas sin la API: [`mlx/bench.py`](mlx/bench.py) (tiempos y variantes de klein),

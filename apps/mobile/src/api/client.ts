@@ -1,6 +1,6 @@
 import type { ApiError as ApiErrorBody, AuthTokens } from '@dressit/shared';
 
-import { API_TIMEOUT_MS, resolveApiBaseUrl } from './config';
+import { API_TIMEOUT_MS, apiUrlOverride, isDeadAddress, rediscoverServer, resolveApiBaseUrl } from './config';
 import { createSecureTokenStore, type StoredTokens, type TokenStore, toStoredTokens } from './tokens';
 
 /**
@@ -152,7 +152,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     if (typeof opts.baseUrl === 'function') return opts.baseUrl();
     if (typeof opts.baseUrl === 'string') return opts.baseUrl;
     resolvedBase ??= resolveApiBaseUrl();
-    return resolvedBase;
+    return apiUrlOverride() ?? resolvedBase;
   };
 
   let refreshInFlight: Promise<string | null> | null = null;
@@ -235,6 +235,20 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
   }
 
   async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    try {
+      return await attempt<T>(path, options);
+    } catch (err) {
+      // The server may have moved to another address (test builds: the hosting Mac's tunnel restarted):
+      // look it up once and repeat the request there. Only when a custom base URL was not forced.
+      const unreachable = err instanceof ApiError && (err.code === 'network_error' || err.code === 'timeout' || err.code === 'server_moved');
+      if (!unreachable || opts.baseUrl !== undefined || options.signal?.aborted) throw err;
+      const moved = await rediscoverServer(baseUrl(), fetchImpl as typeof fetch);
+      if (!moved) throw err;
+      return attempt<T>(path, options);
+    }
+  }
+
+  async function attempt<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const { method = 'GET', query, body, auth = true, signal, headers } = options;
     const url = `${baseUrl()}${path}${buildQueryString(query)}`;
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -264,6 +278,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       }
     }
 
+    if (isDeadAddress(res.status, res.headers?.get?.('content-type') ?? null)) throw new ApiError(0, 'server_moved', NETWORK_ERROR_MESSAGE);
     if (!res.ok) throw toApiError(res.status, await safeJson(res));
     if (res.status === 204) return undefined as T;
     const text = await res.text();

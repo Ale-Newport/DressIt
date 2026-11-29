@@ -20,6 +20,7 @@ from app.pipeline.catalog_check import (
     palette_distance,
     shift_lightness,
     text_match,
+    text_tokens,
     texture_hist,
     unmatched,
 )
@@ -196,6 +197,20 @@ def test_texture_and_text_helpers():
     assert text_match(["ZARA", "BASIC"], ["ZARA"]) == 0.5
 
 
+def test_generated_lettering_read_at_low_confidence_still_matches():
+    # EasyOCR on a hand-drawn checklist print: confident on the user's photo, not on the generated one.
+    from app.models.base import OcrLine
+
+    box = (0.0, 0.0, 1.0, 1.0)
+    ref = text_tokens([OcrLine("RISS UNDeR The Mistletoe", 0.6, box), OcrLine("AND SOME cookieS", 0.43, box), OcrLine("eaT ; ToNs", 0.26, box)])
+    assert ref == ["RISS", "UNDER", "THE", "MISTLETOE", "AND", "SOME", "COOKIES"]
+    gen = [OcrLine("KIss   uwn%  the MistlEtoe", 0.05, box), OcrLine("And some cookies", 0.42, box)]
+    assert text_match(ref, text_tokens(gen)) < 0.5  # the old filter: only the last line counted
+    assert text_match(ref, text_tokens(gen, min_conf=0.0)) >= 0.8
+    # Garbled lettering still fails.
+    assert text_match(ref, text_tokens([OcrLine("KXQ VVNM TRZ", 0.05, box)], min_conf=0.0)) < 0.5
+
+
 def test_endpoint_contract(client):
     m = tee_mask()
     ref = cutout(m)
@@ -366,6 +381,12 @@ def test_studio_colour_is_matched_to_the_real_garment():
     # Mid tones within the photo's light variation, and neutrals under warm light, are left as they are.
     same, info = match_garment_colour(_solid((60, 0, 0)), _solid((52, 6, 9)))
     assert info == {"gamma": 1.0, "a_shift": 0.0, "b_shift": 0.0}
+    # A light grey hoodie photographed in a dim room measures as dark as the flash-lit black polo: named
+    # light, it is not darkened (it came out mid grey).
+    _, info = match_garment_colour(_solid((82, 0, 2)), _solid((38, 2, 6)))
+    assert info["gamma"] > 1.5
+    kept, info = match_garment_colour(_solid((82, 0, 2)), _solid((38, 2, 6)), light=True)
+    assert info["gamma"] == 1.0 and _lab_of(kept)[0] > 78
 
 
 def test_studio_cutout_ignores_specks_and_haze(client):

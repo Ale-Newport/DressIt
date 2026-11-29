@@ -96,6 +96,16 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
         </View>
       ) : running ? (
         <View style={{ gap: space.sm }} testID="catalog-running">
+          {j?.preview ? (
+            <View style={styles.compare}>
+              <Tile label="Tu foto" selected={false} testID="catalog-original">
+                {j.original ? <CutoutImage image={j.original} variant="full" inset={0.06} /> : null}
+              </Tile>
+              <Tile label="Vista previa" badge="Alta calidad en camino" badgeTone="warning" selected={false} testID="catalog-preview">
+                <CutoutImage image={j.preview} variant="full" inset={0.06} />
+              </Tile>
+            </View>
+          ) : null}
           <View style={styles.row}>
             <ActivityIndicator color={colors.inkMuted} />
             <Text variant="body" style={{ flex: 1 }}>

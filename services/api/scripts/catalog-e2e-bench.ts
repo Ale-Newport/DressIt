@@ -28,7 +28,7 @@ if (api === 'inproc') {
   const { loadConfig } = await import('../src/config.ts');
   const port = Number(process.env.BENCH_PORT ?? 3011);
   // Signed image URLs point at API_PUBLIC_URL: this process.
-  const built = await buildApp({ cfg: loadConfig({ ...process.env, LOG_LEVEL: 'warn', API_PORT: String(port), API_PUBLIC_URL: `http://127.0.0.1:${port}` }), inlineWorker: true });
+  const built = await buildApp({ cfg: loadConfig({ ...process.env, LOG_LEVEL: 'warn', API_PORT: String(port), API_PUBLIC_URL: `http://127.0.0.1:${port}` }), inlineWorker: true, skipRecovery: true });
   B = await built.app.listen({ port, host: '127.0.0.1' });
   stop = built.close;
 }

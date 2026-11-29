@@ -1,0 +1,226 @@
+{
+  "api": "public URL",
+  "summary": {
+    "uploadMs": {
+      "p50": 307,
+      "p95": 448,
+      "n": 9
+    },
+    "recognisedMs": {
+      "p50": 9510,
+      "p95": 10635,
+      "n": 9
+    },
+    "firstPhotoMs": {
+      "p50": 9510,
+      "p95": 10635,
+      "n": 9
+    },
+    "finalMs": {
+      "p50": 54817,
+      "p95": 86424,
+      "n": 9
+    }
+  },
+  "rows": [
+    {
+      "id": "ov_polo_shirt_10",
+      "name": "Black Polo with Purple Graphic",
+      "status": "ready",
+      "uploadMs": 402,
+      "recognisedMs": 10635,
+      "firstPhotoMs": 10635,
+      "finalMs": 54817,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 36443,
+          "timings": {
+            "checkMs": 8420,
+            "verifyMs": 3975,
+            "generateMs": 24045,
+            "identifyMs": 2194
+          }
+        }
+      ]
+    },
+    {
+      "id": "ov_white_t_shirt_00",
+      "name": "plain white v-neck t-shirt",
+      "status": "ready",
+      "uploadMs": 254,
+      "recognisedMs": 9510,
+      "firstPhotoMs": 9510,
+      "finalMs": 51032,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 35533,
+          "timings": {
+            "checkMs": 9130,
+            "verifyMs": 3874,
+            "generateMs": 22526,
+            "identifyMs": 2085
+          }
+        }
+      ]
+    },
+    {
+      "id": "wm_hoodies_00",
+      "name": "black hooded sweatshirt",
+      "status": "ready",
+      "uploadMs": 428,
+      "recognisedMs": 9531,
+      "firstPhotoMs": 9531,
+      "finalMs": 57308,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 37633,
+          "timings": {
+            "checkMs": 10073,
+            "verifyMs": 3998,
+            "generateMs": 23560,
+            "identifyMs": 2181
+          }
+        }
+      ]
+    },
+    {
+      "id": "ov_blue_jeans_08",
+      "name": "light blue denim jeans",
+      "status": "ready",
+      "uploadMs": 229,
+      "recognisedMs": 8914,
+      "firstPhotoMs": 8914,
+      "finalMs": 49455,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 34644,
+          "timings": {
+            "checkMs": 8981,
+            "verifyMs": 3861,
+            "generateMs": 21799,
+            "identifyMs": 2123
+          }
+        }
+      ]
+    },
+    {
+      "id": "ov_sneakers_shoes_12",
+      "name": "black and yellow wrestling shoes",
+      "status": "ready",
+      "uploadMs": 261,
+      "recognisedMs": 9077,
+      "firstPhotoMs": 9077,
+      "finalMs": 51015,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 35453,
+          "timings": {
+            "checkMs": 8861,
+            "verifyMs": 3431,
+            "generateMs": 23159,
+            "identifyMs": 2122
+          }
+        }
+      ]
+    },
+    {
+      "id": "ov_handbag_05",
+      "name": "Red leather top handle handbag",
+      "status": "ready",
+      "uploadMs": 448,
+      "recognisedMs": 10174,
+      "firstPhotoMs": 10174,
+      "finalMs": 54694,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 37445,
+          "timings": {
+            "checkMs": 9447,
+            "verifyMs": 3919,
+            "generateMs": 24076,
+            "identifyMs": 2272
+          }
+        }
+      ]
+    },
+    {
+      "id": "ov_cardigan_03",
+      "name": "Tan cable knit cardigan",
+      "status": "ready",
+      "uploadMs": 307,
+      "recognisedMs": 9056,
+      "firstPhotoMs": 9056,
+      "finalMs": 57217,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 41040,
+          "timings": {
+            "checkMs": 12636,
+            "verifyMs": 4189,
+            "generateMs": 24212,
+            "identifyMs": 2306
+          }
+        }
+      ]
+    },
+    {
+      "id": "ov_baseball_cap_12",
+      "name": "Blue baseball cap with red C logo",
+      "status": "ready",
+      "uploadMs": 191,
+      "recognisedMs": 9194,
+      "firstPhotoMs": 9194,
+      "finalMs": 86424,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 35411,
+          "timings": {
+            "checkMs": 9288,
+            "verifyMs": 3928,
+            "generateMs": 22190,
+            "identifyMs": 2181
+          }
+        },
+        {
+          "provider": "mlx",
+          "ms": 35695,
+          "timings": {
+            "checkMs": 9149,
+            "verifyMs": 3869,
+            "generateMs": 22672,
+            "identifyMs": 2223
+          }
+        }
+      ]
+    },
+    {
+      "id": "wm_t_shirts_06",
+      "name": "dark blue sleeveless t-shirt with Christmas print",
+      "status": "ready",
+      "uploadMs": 430,
+      "recognisedMs": 9580,
+      "firstPhotoMs": 9580,
+      "finalMs": 56891,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 38934,
+          "timings": {
+            "checkMs": 10908,
+            "verifyMs": 4024,
+            "generateMs": 24000,
+            "identifyMs": 2398
+          }
+        }
+      ]
+    }
+  ]
+}

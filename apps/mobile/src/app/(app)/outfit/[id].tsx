@@ -298,7 +298,7 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
               setDeleteOpen(false);
               toast.show({ message: t('detail.deletedToast'), tone: 'success' });
               if (router.canGoBack()) router.back();
-              else router.replace('/outfits');
+              else router.replace('/looks');
             },
           })
         }

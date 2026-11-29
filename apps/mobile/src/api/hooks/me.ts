@@ -72,6 +72,15 @@ export function useCompleteOnboarding() {
   });
 }
 
+/** Shows the onboarding again (Perfil): the root navigator switches to it once /me says so. */
+export function useRestartOnboarding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<UserDto>('/v1/me/onboarding/restart'),
+    onSuccess: (user) => qc.setQueryData(qk.me, user),
+  });
+}
+
 export function useConsents(enabled = true) {
   return useQuery({ queryKey: qk.consents, queryFn: () => api.get<ConsentDto[]>('/v1/me/consents'), enabled });
 }

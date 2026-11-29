@@ -1,4 +1,5 @@
-# Skips every onboarding step (all steps are optional) and lands on Inicio.
+# Skips every onboarding step (all steps are optional; "Ahora no" on the AI step has the same
+# testID) and taps "Entrar en DressIt" on the finish screen to land on Inicio.
 appId: com.dressit.app
 ---
 - extendedWaitUntil:
@@ -9,10 +10,13 @@ appId: com.dressit.app
     while:
       notVisible:
         id: "home-screen"
-    times: 10
+    times: 16
     commands:
       - tapOn:
           id: "onboarding-skip"
+          optional: true
+      - tapOn:
+          id: "onboarding-finish"
           optional: true
       - waitForAnimationToEnd
 - extendedWaitUntil:

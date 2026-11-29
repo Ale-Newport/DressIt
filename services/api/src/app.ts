@@ -17,7 +17,7 @@ import { BullJobQueue, InlineJobQueue, type JobQueue } from './jobs/queue.ts';
 import { createImageGenerator } from './modules/imagegen/generator.ts';
 import { TryonClient } from './modules/imagegen/tryon.ts';
 import { processGeneration } from './modules/imagegen/service.ts';
-import { createCatalogPhotoProviders, processCatalogPhoto } from './modules/catalog-photo/service.ts';
+import { createCatalogPhotoProviders, processCatalogPhoto, recoverInterruptedJobs } from './modules/catalog-photo/service.ts';
 import { processImageAnalysis } from './modules/imports/photo-pipeline.ts';
 import { VisionClient } from './modules/vision/client.ts';
 import { WeatherService } from './modules/weather/service.ts';
@@ -36,6 +36,8 @@ export interface BuildOptions {
   queue?: JobQueue;
   /** Start the job processor inside the API process (dev/tests). */
   inlineWorker?: boolean;
+  /** Benches and second instances: leave the running API's interrupted jobs alone. */
+  skipRecovery?: boolean;
   overrides?: Partial<AppContext>;
 }
 
@@ -63,6 +65,8 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt));
     await queue.startGenerationWorker((job, attempt) => processGeneration(ctx, job, attempt));
     await queue.startCatalogPhotoWorker((job, attempt) => processCatalogPhoto(ctx, job, attempt), cfg.CATALOG_PHOTO_CONCURRENCY);
+    // In-memory queue: jobs interrupted by the last stop are lost with it (the test suite starts empty).
+    if (queue.mode === 'inline' && cfg.NODE_ENV !== 'test' && !opts.skipRecovery) await recoverInterruptedJobs(ctx).catch(() => undefined);
   }
   await syncRetailers(ctx.db);
 

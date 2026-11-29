@@ -1,20 +1,22 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { QueueThumb } from '@/components/capture/QueueThumb';
-import { Button, IconButton, PermissionPrompt, Sheet, Text, useToast } from '@/components/ui';
+import { Image } from 'expo-image';
+
+import { Button, IconButton, PermissionPrompt, Text, useToast } from '@/components/ui';
 import { pickFromLibrary } from '@/lib/media';
-import { uploadQueue, useImportSession } from '@/state/uploadQueue';
+import { startPhotoImport, useQuickItems } from '@/state/quickImport';
 import { radius, space, useTheme } from '@/theme';
 
 /**
- * Multi-shot capture: every photo is enqueued and starts uploading immediately,
- * so the user can keep shooting dozens of garments without waiting.
+ * Multi-shot capture: every photo goes straight into the wardrobe (quick import: it uploads at once and
+ * the garment is added with its studio photo as soon as the server has it), so the user can keep
+ * shooting without waiting and simply close the camera. The strip shows each shot's on-device cutout.
  */
 export default function CaptureCameraScreen() {
   const { t } = useTranslation('capture');
@@ -23,25 +25,17 @@ export default function CaptureCameraScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
-  const [sessionId] = useState(() => uploadQueue.createSession('camera', 'single'));
-  const { session, items } = useImportSession(sessionId);
   const cameraRef = useRef<CameraView>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [facing, setFacing] = useState<'back' | 'front'>('back');
-  const [askClose, setAskClose] = useState(false);
-  const multi = session?.mode === 'multi';
-
-  // Drop the session if the user leaves without taking any photo.
-  useEffect(
-    () => () => {
-      const s = uploadQueue.getState();
-      const hasItems = s.items.some((i) => i.sessionId === sessionId);
-      const sess = s.sessions.find((x) => x.id === sessionId);
-      if (!hasItems && sess?.status === 'collecting') uploadQueue.clearSession(sessionId);
-    },
-    [sessionId],
-  );
+  const [multi, setMulti] = useState(false);
+  const [shots, setShots] = useState<Array<{ localId: string; uri: string }>>([]);
+  const quick = useQuickItems();
+  const add = (uris: string[], source: 'camera' | 'gallery') => {
+    const ids = startPhotoImport(uris, { multi, source });
+    setShots((s) => [...ids.map((localId, i) => ({ localId, uri: uris[i]! })), ...s]);
+  };
 
   const shoot = async () => {
     if (!cameraRef.current || busy) return;
@@ -49,7 +43,7 @@ export default function CaptureCameraScreen() {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       const pic = await cameraRef.current.takePictureAsync({ quality: 0.85, exif: false });
-      if (pic?.uri) uploadQueue.enqueue(sessionId, [pic.uri], 'garment_photo');
+      if (pic?.uri) add([pic.uri], 'camera');
     } catch {
       toast.show({ message: t('camera.captureError'), tone: 'error' });
     } finally {
@@ -59,18 +53,16 @@ export default function CaptureCameraScreen() {
 
   const fromGallery = async () => {
     const res = await pickFromLibrary({ multiple: true, limit: 60 });
-    if (res.status === 'ok') uploadQueue.enqueue(sessionId, res.uris, 'garment_photo');
+    if (res.status === 'ok') add(res.uris, 'gallery');
   };
 
+  // The shots are already being added: leaving just shows them arriving in the wardrobe.
   const finish = () => {
-    uploadQueue.submit(sessionId).catch(() => {});
-    router.replace({ pathname: '/capture/session', params: { sessionId } });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    router.back();
+    setTimeout(() => router.navigate('/armario'), 50);
   };
-
-  const close = () => {
-    if (items.length > 0) setAskClose(true);
-    else router.back();
-  };
+  const close = () => (shots.length > 0 ? finish() : router.back());
 
   if (!permission) {
     return <View style={[styles.fill, { backgroundColor: '#000' }]} accessibilityLabel={t('camera.notReady')} />;
@@ -90,7 +82,7 @@ export default function CaptureCameraScreen() {
             onRequest={() => requestPermission()}
           />
           <Button label={t('camera.gallery')} icon="image" variant="secondary" onPress={fromGallery} />
-          {items.length > 0 ? <Button label={t('camera.finish', { count: items.length })} onPress={finish} /> : null}
+          {shots.length > 0 ? <Button label={t('camera.finish', { count: shots.length })} onPress={finish} /> : null}
         </View>
       </View>
     );
@@ -118,11 +110,21 @@ export default function CaptureCameraScreen() {
       </View>
 
       <View style={[styles.bottom, { paddingBottom: insets.bottom + space.md }]}>
-        {items.length > 0 ? (
+        {shots.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
-            {items.map((item, i) => (
-              <QueueThumb key={item.localId} item={item} index={i} size={56} onDark />
-            ))}
+            {shots.map((shot, i) => {
+              const live = quick.find((q) => q.localId === shot.localId);
+              return (
+                <View
+                  key={shot.localId}
+                  style={[styles.thumb, live?.stage === 'error' && { borderColor: colors.danger }]}
+                  accessible
+                  accessibilityLabel={t('camera.shot', { index: shots.length - i })}
+                >
+                  <Image source={{ uri: live?.previewUri ?? shot.uri }} style={StyleSheet.absoluteFill} contentFit={live?.previewUri ? 'contain' : 'cover'} transition={150} accessible={false} />
+                </View>
+              );
+            })}
           </ScrollView>
         ) : (
           <Text variant="small" color="#fff" align="center">
@@ -141,7 +143,7 @@ export default function CaptureCameraScreen() {
           </View>
           <Switch
             value={multi}
-            onValueChange={(v) => uploadQueue.setMode(sessionId, v ? 'multi' : 'single')}
+            onValueChange={setMulti}
             trackColor={{ true: colors.accent, false: 'rgba(255,255,255,0.3)' }}
             accessibilityLabel={t('camera.multi')}
             accessibilityHint={t('camera.multiHint')}
@@ -164,10 +166,11 @@ export default function CaptureCameraScreen() {
             <View style={styles.shutterInner} />
           </Pressable>
           <Button
-            label={t('camera.finish', { count: items.length })}
+            label={t('camera.finish', { count: shots.length })}
             size="sm"
-            variant="accent"
-            disabled={items.length === 0}
+            variant="primary"
+            style={styles.done}
+            disabled={shots.length === 0}
             accessibilityHint={t('camera.finishHint')}
             onPress={finish}
             testID="camera-finish"
@@ -175,26 +178,6 @@ export default function CaptureCameraScreen() {
         </View>
       </View>
 
-      <Sheet visible={askClose} onClose={() => setAskClose(false)} title={t('camera.discardTitle')} subtitle={t('camera.discardMessage', { count: items.length })}>
-        <Button
-          label={t('camera.process')}
-          onPress={() => {
-            setAskClose(false);
-            setTimeout(finish, 300);
-          }}
-          fullWidth
-        />
-        <Button
-          label={t('camera.discard')}
-          variant="danger"
-          onPress={() => {
-            setAskClose(false);
-            uploadQueue.clearSession(sessionId);
-            setTimeout(() => router.back(), 300);
-          }}
-          fullWidth
-        />
-      </Sheet>
     </View>
   );
 }
@@ -209,6 +192,8 @@ const styles = StyleSheet.create({
   strip: { gap: space.sm, paddingHorizontal: space.lg },
   multiRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg },
+  thumb: { width: 56, height: 70, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1.5, borderColor: 'transparent' },
+  done: { backgroundColor: '#fff', borderColor: '#fff' },
   shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   shutterInner: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#fff' },
 });

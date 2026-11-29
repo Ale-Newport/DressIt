@@ -39,6 +39,9 @@ export function garmentSelect(trx: Tx) {
       'pi.attribution as img_attribution',
       'pi.source_url as img_source_url',
       sql<string[]>`coalesce((select array_agg(t.name order by t.name) from garment_tags gt join tags t on t.id = gt.tag_id where gt.garment_id = g.id), '{}')`.as('tag_names'),
+      // Its studio photo is being made: the image shown is the unchecked express photo, or the user's own.
+      sql<string | null>`(select case when c.generation->'preview'->>'imageId' = g.primary_image_id::text then 'preview' else 'processing' end
+        from catalog_photo_jobs c where c.garment_id = g.id and c.status in ('queued', 'searching', 'generating') order by c.created_at desc limit 1)`.as('studio_state'),
     ]);
 }
 

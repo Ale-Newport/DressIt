@@ -32,17 +32,23 @@ GARMENTS_PROMPT = (
     'garments (a waistcoat and trousers) are two entries. Skip a heap of things where single items cannot'
     ' be told apart, and anything too small or too hidden to tell what it is. Include items that are only'
     ' partly visible or partly covered by others when you can tell what they are. Reply with JSON only: '
-    '{"items": [{"bbox_2d": [x1, y1, x2, y2], "name": "<2-5 word English shop name with colour and type; '
-    'plain colour words as it looks (tan or olive, never khaki)>", "name_es": "<the same name translated '
+    '{"items": [{"bbox_2d": [x1, y1, x2, y2], "name": "<2-5 word English shop name with its exact colour and '
+    'type, the colour as precise as a fashion shop names it, with its lightness and tone (e.g. Light Heather Grey '
+    'Zip Hoodie, Dark Grey-Blue Straight Jeans, Pale Blue Striped Shirt; tan or olive, never khaki)>", "name_es": "<the same name translated '
     'to Spanish from Spain (castellano; never Italian or Portuguese), as a shop in Spain writes it, e.g. '
     'Sudadera con capucha roja, Frac verde oliva, Vaqueros pitillo desgastados, Zapatillas altas rojas>",'
     ' "description": "<in English, one or two sentences describing the COMPLETE item as an online shop '
     'would: the exact type; its length (e.g. very short shorts ending at the top of the thigh, cropped '
     'jacket ending at the waist, knee-length skirt, ankle socks or knee-high socks); fit and shape '
     "(fitted, loose, flared, straight; how the front and back are cut, e.g. a tailcoat's short front and "
-    'long tails); sleeve length; neckline, collar or hood; the colour of every part (body, sleeves, '
-    'lining, collar, trims, sole); material and texture (knit, lace, sheer, denim, leather, suede, '
-    'straw); closures, pockets, prints, logos and text. Describe the item alone, as it would look laid '
+    'long tails); for trousers and jeans the leg shape (skinny, slim, straight, relaxed, wide, tapered, '
+    'bootcut, flared or cuffed) and rise; sleeve length; neckline, collar or hood; the exact colour of every '
+    'part (body, sleeves, lining, collar, trims, sole) with its lightness (very light to very dark), how '
+    'vivid or muted and greyish it is, and whether it is heathered, marled, washed or faded, judged as '
+    'it would look in daylight (a white or pale garment in a dim room is still white or pale); for denim '
+    'its wash (light, mid, dark, grey, black or raw) and any fading or whiskers; material and surface '
+    'texture (fleece, jersey, rib or cable knit, waffle, twill, denim, corduroy, smooth or pebbled leather, '
+    'suede, canvas, nylon, lace, sheer, straw); closures, pockets, prints, logos and text. Describe the item alone, as it would look laid '
     'out by itself: never mention the person, body, hair, how or where it is worn, or other items. '
     'Mention only details you can actually see; say plain where there is no print or logo; for parts '
     'hidden in the photo give their most likely appearance>", "category": '
@@ -51,7 +57,7 @@ GARMENTS_PROMPT = (
     '"sleeves": "<none, short, elbow or long; n/a for items that never have sleeves>", "hood": <true if '
     'it has a hood>, "laces": <true if it has laces>, "big_graphic_or_text": <true if it has a large '
     'print, graphic, picture or text; false if plain, patterned all over (checks, stripes, florals) or '
-    'with only a small logo>, "lettering": <true if any letters, words or numbers are on it>, '
+    'with only a small logo>, "lettering": <true if any letters, words or numbers are printed, embroidered or woven on the outside of the item; a small sewn-in care, size or brand label does not count>, '
     '"sheer_or_lace": <true if the fabric is sheer, mesh or lace>, "hatband": '
     '<true if it is a hat with a band around the crown>, "tails": <true if it is a coat with long tails '
     'at the back, like a tailcoat>, "top_handle": <true if it is a bag with a short handle on top>, '
@@ -59,6 +65,24 @@ GARMENTS_PROMPT = (
     ' displayed>, "colours": "<the main colour of each part, e.g. body beige; sleeves blue; collar '
     'blue>", "visible": "<whole if the complete item can be seen; partial if part of it is hidden: worn '
     'under or behind something, covered, folded or cut by the edge of the photo>"}]}'
+)
+
+# The same detection for a photo of ONE garment, in about a third of the tokens: the description is one
+# sentence and the attributes the checks need are kept (the answer's length is what the model spends
+# its time on: ~350 tokens per item with GARMENTS_PROMPT). Used while the express studio photo is made.
+FAST_GARMENTS_PROMPT = (
+    'List the clothes and fashion accessories that are the main subject of this photo (laid out, hanging, '
+    'displayed or worn by the main person); ignore other people, body parts, furniture, bedding, hangers, '
+    'reflections and other objects. One entry per physical item; a pair of shoes, socks or gloves is one '
+    'entry. Reply with compact JSON only: {"items": [{"bbox_2d": [x1, y1, x2, y2], "name": "<2-5 word English '
+    'shop name with colour and type>", "name_es": "<the same name in Spanish from Spain>", "description": '
+    '"<ONE short English sentence: exact type, length, sleeves, neckline, colour of each part, material, '
+    'prints, logos or text; the item alone, never the person>", "category": '
+    '"<top|bottom|one_piece|outerwear|footwear|accessory|swimwear|not_clothing>", "length": "<cropped, waist, '
+    'hip, upper-thigh, mid-thigh, knee, midi, ankle, full or n/a>", "sleeves": "<none, short, elbow, long or '
+    'n/a>", "hood": <bool>, "laces": <bool>, "big_graphic_or_text": <bool>, "lettering": <bool>, '
+    '"sheer_or_lace": <bool>, "top_handle": <bool>, "worn": <bool>, "colours": "<colour of each part, short>", '
+    '"visible": "<whole|partial>"}]}'
 )
 
 # The fast try-on's check: does the person in the render wear each garment of the outfit? (klein
@@ -216,7 +240,7 @@ def _item_fields(it: dict) -> dict | None:
     return {
         "name": name,
         "name_es": _str(it.get("name_es"), 80) or name,
-        "description": _str(it.get("description"), 400) or name,
+        "description": _str(it.get("description"), 600) or name,
         "category": category,
         "visible": "partial" if visible == "partial" else "whole",
         "attributes": attributes_of(it),

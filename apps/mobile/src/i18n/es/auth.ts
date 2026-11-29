@@ -1,16 +1,22 @@
 export default {
   welcome: {
-    overline: 'Armario digital · Estilista · Personal shopper',
+    overline: 'Armario · Estilista · Personal shopper',
     title: 'Vístete con lo que ya tienes.',
     body: 'Digitaliza tu ropa, recibe conjuntos pensados para tu día y tu tiempo, y compra solo lo que de verdad suma.',
-    points: {
-      wardrobe: 'Tu armario, ordenado y siempre contigo',
-      stylist: 'Conjuntos para cada ocasión, explicados',
-      shopping: 'Compras con criterio: qué combina con tu ropa',
-    },
     register: 'Crear cuenta',
     login: 'Ya tengo cuenta',
     privacy: 'Tus fotos y datos son tuyos: puedes exportarlos o borrarlos cuando quieras.',
+  },
+  server: {
+    link: 'Servidor: {{host}} · Cambiar',
+    title: 'Servidor',
+    body: 'Versión de prueba: elige el servidor de DressIt al que se conecta la app. Al cambiarlo se cierra la sesión.',
+    url: 'Dirección del servidor',
+    save: 'Probar y guardar',
+    reset: 'Usar el servidor de esta versión',
+    builtIn: 'Servidor de esta versión: {{url}}',
+    invalid: 'Escribe una dirección https:// válida.',
+    unreachable: 'No responde ningún servidor de DressIt en esa dirección. Revisa que esté encendido y la dirección.',
   },
   login: {
     title: 'Hola de nuevo',

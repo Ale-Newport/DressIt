@@ -1,10 +1,13 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Pressable, StyleSheet, type TextInputInstance, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
 import { useRegister } from '@/api/hooks/auth';
+import { AuthTopBar } from '@/components/onboarding/AuthTopBar';
+import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
+import { KeyboardScreen, useKeyboardScreen, useKeyboardVisible } from '@/components/onboarding/KeyboardScreen';
 import { Button, Icon, OfflineBanner, Sheet, Text, TextField } from '@/components/ui';
 import { radius, space, useTheme } from '@/theme';
 
@@ -15,6 +18,7 @@ export default function RegisterScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const register = useRegister();
+  const keyboardVisible = useKeyboardVisible();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,48 +41,34 @@ export default function RegisterScreen() {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.fill, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="register-screen">
-        <View style={{ gap: space.sm }}>
-          <Text variant="title">{t('register.title')}</Text>
-          <Text variant="body" tone="muted">
-            {t('register.subtitle')}
-          </Text>
-        </View>
-        <OfflineBanner />
-        <TextField
-          label={t('register.name')}
-          placeholder={t('register.namePlaceholder')}
-          value={name}
-          onChangeText={setName}
-          autoComplete="name"
-          textContentType="givenName"
-          error={touched ? errors.name : null}
-          testID="register-name"
+    <>
+      <KeyboardScreen
+        testID="register-screen"
+        scrollTestID="register-scroll"
+        backdrop={<GlowBackdrop height={0.5} intensity={0.8} />}
+        header={<AuthTopBar />}
+        footer={
+          <>
+            {register.isError ? (
+              <Text variant="small" tone="danger" accessibilityRole="alert" testID="register-error">
+                {errorMessage(register.error)}
+              </Text>
+            ) : null}
+            <Button label={t('register.submit')} onPress={submit} loading={register.isPending} fullWidth testID="register-submit" />
+            {keyboardVisible ? null : <Button label={t('register.haveAccount')} variant="ghost" onPress={() => router.replace('/login')} fullWidth testID="register-to-login" />}
+          </>
+        }
+      >
+        <RegisterFields
+          name={name}
+          setName={setName}
+          email={email}
+          setEmail={setEmail}
+          password={password}
+          setPassword={setPassword}
+          errors={touched ? errors : null}
+          submit={submit}
         />
-        <TextField
-          label={t('register.email')}
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          autoComplete="email"
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          error={touched ? errors.email : null}
-          testID="register-email"
-        />
-        <TextField
-          label={t('register.password')}
-          value={password}
-          onChangeText={setPassword}
-          secureToggle
-          autoComplete="new-password"
-          textContentType="newPassword"
-          hint={t('register.passwordHint')}
-          error={touched ? errors.password : null}
-          testID="register-password"
-        />
-
         <View style={styles.termsRow}>
           <Pressable
             onPress={() => setAccepted((a) => !a)}
@@ -96,22 +86,18 @@ export default function RegisterScreen() {
               {t('register.terms')}
             </Text>
           </Pressable>
-          <Button label={t('register.termsLink')} size="sm" variant="ghost" onPress={() => setShowTerms(true)} testID="register-terms-read" />
+          <Pressable onPress={() => setShowTerms(true)} accessibilityRole="button" hitSlop={8} testID="register-terms-read" style={styles.termsLink}>
+            <Text variant="smallStrong" style={{ textDecorationLine: 'underline' }}>
+              {t('register.termsLink')}
+            </Text>
+          </Pressable>
         </View>
         {touched && errors.terms ? (
           <Text variant="small" tone="danger">
             {errors.terms}
           </Text>
         ) : null}
-
-        {register.isError ? (
-          <Text variant="small" tone="danger" accessibilityRole="alert" testID="register-error">
-            {errorMessage(register.error)}
-          </Text>
-        ) : null}
-        <Button label={t('register.submit')} onPress={submit} loading={register.isPending} fullWidth testID="register-submit" />
-        <Button label={t('register.haveAccount')} variant="ghost" onPress={() => router.replace('/login')} />
-      </ScrollView>
+      </KeyboardScreen>
 
       <Sheet visible={showTerms} onClose={() => setShowTerms(false)} title={t('register.termsSheet.title')} testID="terms-sheet">
         <Text variant="body" tone="muted">
@@ -119,7 +105,7 @@ export default function RegisterScreen() {
         </Text>
         {(t('register.termsSheet.items', { returnObjects: true }) as string[]).map((item, i) => (
           <View key={i} style={styles.bullet}>
-            <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+            <View style={[styles.dot, { backgroundColor: colors.ink }]} />
             <Text variant="body" style={{ flex: 1 }}>
               {item}
             </Text>
@@ -134,16 +120,90 @@ export default function RegisterScreen() {
           fullWidth
         />
       </Sheet>
-    </KeyboardAvoidingView>
+    </>
+  );
+}
+
+interface FieldsProps {
+  name: string;
+  setName: (v: string) => void;
+  email: string;
+  setEmail: (v: string) => void;
+  password: string;
+  setPassword: (v: string) => void;
+  errors: { name: string | null; email: string | null; password: string | null } | null;
+  submit: () => void;
+}
+
+function RegisterFields({ name, setName, email, setEmail, password, setPassword, errors, submit }: FieldsProps) {
+  const { t } = useTranslation('auth');
+  const { onFieldFocus } = useKeyboardScreen();
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  return (
+    <>
+      <View style={styles.hero}>
+        <Text variant="display">{t('register.title')}</Text>
+        <Text variant="body" tone="muted">
+          {t('register.subtitle')}
+        </Text>
+      </View>
+      <OfflineBanner />
+      <TextField
+        label={t('register.name')}
+        placeholder={t('register.namePlaceholder')}
+        value={name}
+        onChangeText={setName}
+        autoComplete="name"
+        textContentType="givenName"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => emailRef.current?.focus()}
+        onFocus={onFieldFocus}
+        error={errors?.name}
+        testID="register-name"
+      />
+      <TextField
+        ref={emailRef}
+        label={t('register.email')}
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoComplete="email"
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        onFocus={onFieldFocus}
+        error={errors?.email}
+        testID="register-email"
+      />
+      <TextField
+        ref={passwordRef}
+        label={t('register.password')}
+        value={password}
+        onChangeText={setPassword}
+        secureToggle
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="done"
+        onSubmitEditing={submit}
+        onFocus={onFieldFocus}
+        hint={t('register.passwordHint')}
+        error={errors?.password}
+        testID="register-password"
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  content: { padding: space.xxl, gap: space.lg },
+  hero: { gap: space.sm, paddingTop: space.md, paddingBottom: space.sm },
   termsRow: { gap: space.xs },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
   checkbox: { width: 22, height: 22, borderRadius: radius.xs, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  termsLink: { paddingLeft: 22 + space.md, minHeight: 32, justifyContent: 'center' },
   bullet: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
   dot: { width: 5, height: 5, borderRadius: 3, marginTop: 10 },
 });

@@ -138,6 +138,42 @@ una tienda sin acuerdo con ella es una zona gris. `OFFICIAL_PHOTO_WEB_IMAGES=non
 
 ## 3. Prioridad 2: foto de estudio con IA
 
+### Foto exprés en segundos (29/11/2026)
+
+Objetivo del encargo: la foto de estudio en menos de 5 s. Lo que cambia (medidas en
+[evidence/foto-estudio-5s-2026-11-29.md](evidence/foto-estudio-5s-2026-11-29.md) y, para la calidad de la
+foto final, [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-calidad-2026-11-29.md)):
+
+1. **En el iPhone, al instante**: la app recorta la prenda con Vision (iOS 17+, en el teléfono) y la
+   muestra en el armario mientras sube la foto. Es una vista previa local, no la foto de estudio.
+2. **Al llegar la foto (importación de una prenda por foto)**, en paralelo:
+   - el modelo de visión y lenguaje nombra la prenda con una pregunta corta sobre una copia pequeña
+     (`/v1/identify` con `photo: true`, ~1 s);
+   - FLUX.2 klein dibuja la foto de estudio con el prompt de estudio para ese nombre a **576×720, 2 pasos,
+     referencia de 0,4 MP y sin rellenar el prompt a 512 tokens** (~6 s con la GPU libre);
+   - el servicio de visión recorta la prenda y la clasifica.
+   La foto se guarda ampliada ×2 como **vista previa** (`preview` en la API) y la app la etiqueta así.
+3. **La vista previa nunca es la foto final.** En la 0.2.0 sí lo era cuando pasaba las comprobaciones, y
+   la calidad cayó: con 2 pasos y una referencia de 0,2 MP klein emborrona las letras pequeñas, aplana el
+   punto y cambia los tonos. El trabajo de la foto de catálogo describe la prenda entera con el VLM y
+   hace la foto final en alta calidad (**832×1040, 3 pasos, la foto del usuario a 0,8 MP y un primer
+   plano de la prenda a 0,4 MP como segunda referencia**, ~24 s), con un prompt que pide copiar los
+   colores, las mezclas de colores, los estampados y los logotipos tal como se ven en la foto. La foto que
+   pasa las comprobaciones **sustituye sola a la vista previa y a la foto de la prenda** (la del usuario se
+   conserva); si no, se genera otra con las correcciones. Comparativa y tiempos:
+   [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-calidad-2026-11-29.md).
+4. **Colores, texturas y zapatos** (29/11, noche): el VLM describe el tono exacto (claridad, apagado o
+   vivo, jaspeado o lavado), la textura y el corte del pantalón; regenerar describe la prenda entera como
+   al importar; una prenda clara no se oscurece al corregir el color; los zapatos van en par, separados y
+   con las punteras hacia la cámara (en tres cuartos klein los solapaba).
+
+Un prompt que no nombra la prenda no sirve: klein compone un conjunto entero alrededor (vaqueros con
+camisa vaquera, sombrero y zapatillas). Con el nombre corto basta para colocar cada tipo de prenda.
+
+**Cuello de botella**: la GPU del M2 Max es una sola para klein, el VLM y los modelos del servicio de
+visión (MPS), y macOS la usa a ratos (`mediaanalysisd`, Spotlight). Con la GPU libre, la foto exprés
+tarda ~8 s en el servidor (1,2 s nombre + ~6 s klein + guardar); con esa competencia, 10-17 s.
+
 ### Foto de estudio primero, recorte después (25/11/2026)
 
 Lo que hace Alta (según lo publicado; ver [research/competidores.md](research/competidores.md#cómo-convierte-alta-las-prendas-en-fotos-de-estudio-investigación-del-2026-11-25)),

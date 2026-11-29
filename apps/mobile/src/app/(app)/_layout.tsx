@@ -50,6 +50,7 @@ export default function AppLayout() {
       <Stack.Screen name="outfit/[id]" options={{ title: '' }} />
       <Stack.Screen name="outfit/builder" options={{ title: 'Crear conjunto', presentation: 'modal' }} />
       <Stack.Screen name="outfit/compare" options={{ title: 'Comparar' }} />
+      <Stack.Screen name="looks" options={{ title: '' }} />
       <Stack.Screen name="planner" options={{ title: 'Planificador' }} />
       <Stack.Screen name="history" options={{ title: 'Historial' }} />
       <Stack.Screen name="trips/index" options={{ title: 'Viajes' }} />
@@ -63,6 +64,7 @@ export default function AppLayout() {
       <Stack.Screen name="shop/visual-search" options={{ title: 'Búsqueda visual', presentation: 'modal' }} />
       <Stack.Screen name="shop/retailers" options={{ title: 'Tiendas e integraciones' }} />
       {/* Profile */}
+      <Stack.Screen name="profile/index" options={{ title: '' }} />
       <Stack.Screen name="profile/preferences" options={{ title: 'Estilo y preferencias' }} />
       <Stack.Screen name="profile/style-profile" options={{ title: 'Tu perfil de estilo' }} />
       <Stack.Screen name="profile/consents" options={{ title: 'Permisos y consentimientos' }} />
