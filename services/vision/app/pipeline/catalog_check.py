@@ -797,7 +797,10 @@ def _check_studio(
     if ocr:
         ref_text = text_tokens(backend.ocr(composite_on_white(reference)))
         if ref_text:
-            cand_text = text_tokens(backend.ocr(composite_on_white(cutout)))
+            # Every line read on the candidate: only the reference's confident words are looked for in it,
+            # and EasyOCR reads a hand-drawn print on a generated photo at confidence 0.05-0.4 (a checklist
+            # tee failed every attempt with its text drawn right).
+            cand_text = text_tokens(backend.ocr(composite_on_white(cutout)), min_conf=0.0)
     fid = judge_fidelity(
         similarity=similarity,
         category=cand_category,
@@ -948,7 +951,10 @@ def check_catalog_photo(
     if ocr:
         ref_text = text_tokens(backend.ocr(composite_on_white(reference)))
         if ref_text:
-            cand_text = text_tokens(backend.ocr(composite_on_white(cutout)))
+            # Every line read on the candidate: only the reference's confident words are looked for in it,
+            # and EasyOCR reads a hand-drawn print on a generated photo at confidence 0.05-0.4 (a checklist
+            # tee failed every attempt with its text drawn right).
+            cand_text = text_tokens(backend.ocr(composite_on_white(cutout)), min_conf=0.0)
     fid = judge_fidelity(
         similarity=similarity,
         category=_value(item.get("category")),

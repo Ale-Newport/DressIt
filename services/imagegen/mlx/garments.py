@@ -51,7 +51,7 @@ GARMENTS_PROMPT = (
     '"sleeves": "<none, short, elbow or long; n/a for items that never have sleeves>", "hood": <true if '
     'it has a hood>, "laces": <true if it has laces>, "big_graphic_or_text": <true if it has a large '
     'print, graphic, picture or text; false if plain, patterned all over (checks, stripes, florals) or '
-    'with only a small logo>, "lettering": <true if any letters, words or numbers are on it>, '
+    'with only a small logo>, "lettering": <true if any letters, words or numbers are printed, embroidered or woven on the outside of the item; a small sewn-in care, size or brand label does not count>, '
     '"sheer_or_lace": <true if the fabric is sheer, mesh or lace>, "hatband": '
     '<true if it is a hat with a band around the crown>, "tails": <true if it is a coat with long tails '
     'at the back, like a tailcoat>, "top_handle": <true if it is a bag with a short handle on top>, '

@@ -20,6 +20,7 @@ from app.pipeline.catalog_check import (
     palette_distance,
     shift_lightness,
     text_match,
+    text_tokens,
     texture_hist,
     unmatched,
 )
@@ -194,6 +195,20 @@ def test_texture_and_text_helpers():
     assert chi2(texture_hist(a), texture_hist(flat)) > 0.1
     assert text_match([], ["X"]) is None
     assert text_match(["ZARA", "BASIC"], ["ZARA"]) == 0.5
+
+
+def test_generated_lettering_read_at_low_confidence_still_matches():
+    # EasyOCR on a hand-drawn checklist print: confident on the user's photo, not on the generated one.
+    from app.models.base import OcrLine
+
+    box = (0.0, 0.0, 1.0, 1.0)
+    ref = text_tokens([OcrLine("RISS UNDeR The Mistletoe", 0.6, box), OcrLine("AND SOME cookieS", 0.43, box), OcrLine("eaT ; ToNs", 0.26, box)])
+    assert ref == ["RISS", "UNDER", "THE", "MISTLETOE", "AND", "SOME", "COOKIES"]
+    gen = [OcrLine("KIss   uwn%  the MistlEtoe", 0.05, box), OcrLine("And some cookies", 0.42, box)]
+    assert text_match(ref, text_tokens(gen)) < 0.5  # the old filter: only the last line counted
+    assert text_match(ref, text_tokens(gen, min_conf=0.0)) >= 0.8
+    # Garbled lettering still fails.
+    assert text_match(ref, text_tokens([OcrLine("KXQ VVNM TRZ", 0.05, box)], min_conf=0.0)) < 0.5
 
 
 def test_endpoint_contract(client):
