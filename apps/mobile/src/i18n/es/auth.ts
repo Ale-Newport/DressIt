@@ -1,13 +1,8 @@
 export default {
   welcome: {
-    overline: 'Armario digital · Estilista · Personal shopper',
+    overline: 'Armario · Estilista · Personal shopper',
     title: 'Vístete con lo que ya tienes.',
     body: 'Digitaliza tu ropa, recibe conjuntos pensados para tu día y tu tiempo, y compra solo lo que de verdad suma.',
-    points: {
-      wardrobe: 'Tu armario, ordenado y siempre contigo',
-      stylist: 'Conjuntos para cada ocasión, explicados',
-      shopping: 'Compras con criterio: qué combina con tu ropa',
-    },
     register: 'Crear cuenta',
     login: 'Ya tengo cuenta',
     privacy: 'Tus fotos y datos son tuyos: puedes exportarlos o borrarlos cuando quieras.',

@@ -20,8 +20,9 @@ export default function AuthLayout() {
       }}
     >
       <Stack.Screen name="welcome" options={{ title: 'Bienvenida' }} />
-      <Stack.Screen name="login" options={{ headerShown: true, title: '' }} />
-      <Stack.Screen name="register" options={{ headerShown: true, title: '' }} />
+      {/* Login and register draw their own back button over the glow gradient. */}
+      <Stack.Screen name="login" options={{ title: 'Iniciar sesión' }} />
+      <Stack.Screen name="register" options={{ title: 'Crear cuenta' }} />
       <Stack.Screen name="server" options={{ headerShown: true, title: '' }} />
     </Stack>
   );

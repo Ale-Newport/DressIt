@@ -1,58 +1,79 @@
+import type { StyleId } from '@dressit/shared';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api } from '@/api/client';
 import { SERVER_SWITCH } from '@/api/config';
-import { Badge, Button, Divider, Icon, type IconName, Text } from '@/components/ui';
+import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
+import { STYLE_IMAGES } from '@/components/onboarding/styleImages';
+import { Badge, Button, Text } from '@/components/ui';
+import { useLogin } from '@/api/hooks/auth';
 import { useSession } from '@/state/session';
-import { space, useTheme } from '@/theme';
+import { fonts, motion, radius, space, useTheme } from '@/theme';
 
-const POINTS: Array<{ key: 'wardrobe' | 'stylist' | 'shopping'; icon: IconName }> = [
-  { key: 'wardrobe', icon: 'grid' },
-  { key: 'stylist', icon: 'layers' },
-  { key: 'shopping', icon: 'shopping-bag' },
+const COLLAGE: Array<{ id: StyleId; rotate: number; x: number; y: number }> = [
+  { id: 'minimalista', rotate: -7, x: -0.3, y: 18 },
+  { id: 'elegante', rotate: 7, x: 0.3, y: 18 },
+  { id: 'casual', rotate: 0, x: 0, y: 0 },
 ];
+
+/**
+ * Local simulator builds only: EXPO_PUBLIC_DEV_EMAIL / EXPO_PUBLIC_DEV_PASSWORD (the project's demo
+ * account, set inline when building for the simulator against a local API) add a one-tap sign-in, since
+ * the simulator cannot paste text. Never set for store builds (apps/mobile/scripts/testflight.sh).
+ */
+const DEV_LOGIN = process.env.EXPO_PUBLIC_DEV_EMAIL && process.env.EXPO_PUBLIC_DEV_PASSWORD ? { email: process.env.EXPO_PUBLIC_DEV_EMAIL, password: process.env.EXPO_PUBLIC_DEV_PASSWORD } : null;
+
+function DevLogin() {
+  const login = useLogin();
+  return (
+    <Button label="Entrar con la cuenta de prueba (simulador)" variant="ghost" size="sm" loading={login.isPending} onPress={() => DEV_LOGIN && login.mutate(DEV_LOGIN)} testID="welcome-dev-login" />
+  );
+}
 
 export default function WelcomeScreen() {
   const { t } = useTranslation('auth');
   const { colors } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const { expiredNotice, dismissExpiredNotice } = useSession();
+  // Photo collage scales with the screen so the actions always fit on small phones.
+  const cardHeight = Math.max(130, Math.min(230, height * 0.25));
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]} testID="welcome-screen">
-      <View style={styles.content}>
-        <View style={styles.brandRow}>
-          <Text variant="title" accessibilityRole="header">
+    <View style={[styles.fill, { backgroundColor: colors.background }]} testID="welcome-screen">
+      <GlowBackdrop height={0.7} />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: Math.max(insets.bottom, space.lg) }]}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <View style={styles.brand}>
+          <Text style={[styles.wordmark, { color: colors.ink }]} accessibilityRole="header" maxFontSizeMultiplier={1.2}>
             DressIt
           </Text>
-          <View style={[styles.rule, { backgroundColor: colors.accent }]} />
-        </View>
-
-        <View style={styles.hero}>
           <Text variant="overline" tone="muted">
             {t('welcome.overline')}
           </Text>
+        </View>
+
+        <View style={[styles.collage, { height: cardHeight + 40 }]} accessible={false} importantForAccessibility="no-hide-descendants">
+          {COLLAGE.map((c, i) => (
+            <CollageCard key={c.id} id={c.id} index={i} rotate={c.rotate} x={c.x * cardHeight * 1.05} y={c.y} height={cardHeight} />
+          ))}
+        </View>
+
+        <View style={styles.hero}>
           <Text variant="display">{t('welcome.title')}</Text>
           <Text variant="body" tone="muted">
             {t('welcome.body')}
           </Text>
-        </View>
-
-        <View style={styles.points}>
-          {POINTS.map((p, i) => (
-            <View key={p.key}>
-              {i > 0 ? <Divider /> : null}
-              <View style={styles.point}>
-                <Icon name={p.icon} size={18} color={colors.accent} />
-                <Text variant="body" style={{ flex: 1 }}>
-                  {t(`welcome.points.${p.key}`)}
-                </Text>
-              </View>
-            </View>
-          ))}
         </View>
 
         {expiredNotice ? (
@@ -84,6 +105,7 @@ export default function WelcomeScreen() {
           <Text variant="caption" tone="muted" align="center">
             {t('welcome.privacy')}
           </Text>
+          {DEV_LOGIN ? <DevLogin /> : null}
           {SERVER_SWITCH ? (
             <Pressable accessibilityRole="button" onPress={() => router.push('/server')} hitSlop={8} testID="welcome-server">
               <Text variant="caption" tone="subtle" align="center">
@@ -92,18 +114,35 @@ export default function WelcomeScreen() {
             </Pressable>
           ) : null}
         </View>
-      </View>
-    </SafeAreaView>
+      </ScrollView>
+    </View>
+  );
+}
+
+function CollageCard({ id, index, rotate, x, y, height }: { id: StyleId; index: number; rotate: number; x: number; y: number; height: number }) {
+  const { colors, reduceMotion } = useTheme();
+  const t = useSharedValue(reduceMotion ? 1 : 0);
+  useEffect(() => {
+    if (!reduceMotion) t.value = withDelay(120 + index * 110, withSpring(1, motion.springSoft));
+  }, [index, reduceMotion, t]);
+  const style = useAnimatedStyle(() => ({
+    opacity: Math.min(1, t.value * 1.4),
+    transform: [{ translateX: x * t.value }, { translateY: y + (1 - t.value) * 36 }, { rotate: `${rotate * t.value}deg` }],
+  }));
+  return (
+    <Animated.View style={[styles.card, { height, width: height * 0.8, backgroundColor: colors.photo, borderColor: colors.background }, style]}>
+      <Image source={STYLE_IMAGES[id]} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { flex: 1, paddingHorizontal: space.xxl, paddingTop: space.xl, paddingBottom: space.lg, justifyContent: 'space-between', gap: space.xl },
-  brandRow: { gap: space.sm },
-  rule: { width: 28, height: 2 },
+  content: { flexGrow: 1, paddingHorizontal: space.xxl, justifyContent: 'space-between', gap: space.xl },
+  brand: { gap: space.xs },
+  wordmark: { fontFamily: fonts.sansBold, fontSize: 34, lineHeight: 38, letterSpacing: -1.2 },
+  collage: { alignItems: 'center', justifyContent: 'center' },
+  card: { position: 'absolute', borderRadius: radius.lg, overflow: 'hidden', borderWidth: 3 },
   hero: { gap: space.md },
-  points: { gap: 0 },
-  point: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   actions: { gap: space.md },
 });
