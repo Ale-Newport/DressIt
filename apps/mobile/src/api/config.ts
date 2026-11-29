@@ -50,10 +50,37 @@ export function apiUrlOverride(): string | null {
   return override;
 }
 
-export async function setApiUrlOverride(url: string | null): Promise<void> {
-  if (url) await SecureStore.setItemAsync(OVERRIDE_KEY, url);
-  else await SecureStore.deleteItemAsync(OVERRIDE_KEY);
+const SOURCE_KEY = 'dressit.apiUrl.source.v1';
+let source: 'manual' | 'discovery' | null | undefined;
+
+/**
+ * `manual`: typed by the tester (kept until it stops answering); `discovery`: found by the app
+ * (rediscoverServer), replaced whenever the discovery file names another address.
+ */
+export async function setApiUrlOverride(url: string | null, by: 'manual' | 'discovery' = 'manual'): Promise<void> {
+  if (url) {
+    await SecureStore.setItemAsync(OVERRIDE_KEY, url);
+    await SecureStore.setItemAsync(SOURCE_KEY, by);
+  } else {
+    await SecureStore.deleteItemAsync(OVERRIDE_KEY);
+    await SecureStore.deleteItemAsync(SOURCE_KEY);
+  }
   override = url;
+  source = url ? by : null;
+}
+
+/** The tester typed the server address (Bienvenida → Servidor). */
+export function serverChosenByHand(): boolean {
+  if (!SERVER_SWITCH || !apiUrlOverride()) return false;
+  if (source === undefined) {
+    try {
+      source = SecureStore.getItem(SOURCE_KEY) as 'manual' | 'discovery' | null;
+    } catch {
+      source = null;
+    }
+  }
+  // Older test builds stored only the address, always typed by hand.
+  return source !== 'discovery';
 }
 
 /**
@@ -85,6 +112,76 @@ export async function probeServer(url: string, fetchImpl: typeof fetch = fetch, 
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Raw URL of a tiny JSON file, `{"apiUrl": "https://…"}`, that the hosting Mac rewrites every time its
+ * public address changes (scripts/hosting/publish-discovery.sh: a secret GitHub gist). Test builds
+ * read it so a new Cloudflare quick-tunnel address never needs a new build nor typing it by hand.
+ */
+export const DISCOVERY_URL = SERVER_SWITCH ? process.env.EXPO_PUBLIC_DISCOVERY_URL?.trim() || null : null;
+const DISCOVERY_EVERY_MS = 20_000;
+let discovering: Promise<string | null> | null = null;
+let lastDiscovery = 0;
+const serverListeners = new Set<(url: string) => void>();
+
+/** Called with the new base URL whenever discovery moves the app to another address of the server. */
+export function onServerMoved(listener: (url: string) => void): () => void {
+  serverListeners.add(listener);
+  return () => serverListeners.delete(listener);
+}
+
+/**
+ * Reads the discovery file and, when it names another address that answers like the DressIt API,
+ * switches to it (kept in the keychain like a manual choice). It is the same server behind a new
+ * address, so the session stays. Single flight, at most once every 20 s; resolves to the new base URL,
+ * or null when nothing changed or the file cannot be read.
+ */
+export function rediscoverServer(current: string, fetchImpl: typeof fetch = fetch, now = Date.now(), opts: { proactive?: boolean } = {}): Promise<string | null> {
+  if (!DISCOVERY_URL) return Promise.resolve(null);
+  // A server typed by hand is left alone while it answers: only a failed request looks elsewhere.
+  if (opts.proactive && serverChosenByHand()) return Promise.resolve(null);
+  if (discovering) return discovering;
+  if (now - lastDiscovery < DISCOVERY_EVERY_MS) return Promise.resolve(null);
+  lastDiscovery = now;
+  discovering = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      // The raw file is cached for 5 minutes by GitHub's CDN: a unique query string skips that.
+      const res = await fetchImpl(`${DISCOVERY_URL}?ts=${now}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (!res.ok) return null;
+      const body = (await res.json().catch(() => null)) as { apiUrl?: unknown } | null;
+      const url = typeof body?.apiUrl === 'string' ? normalizeApiUrl(body.apiUrl) : null;
+      if (!url || !url.startsWith('https://') || url === current) return null;
+      if (!(await probeServer(url, fetchImpl, 8_000))) return null;
+      await setApiUrlOverride(url, 'discovery');
+      for (const l of serverListeners) l(url);
+      return url;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      discovering = null;
+    }
+  })();
+  return discovering;
+}
+
+/** Test hook: forget the throttle, any lookup in flight and the cached choice. */
+export function resetDiscoveryForTests(): void {
+  discovering = null;
+  lastDiscovery = 0;
+  source = undefined;
+}
+
+/**
+ * A response that means "nobody answers at this address" rather than an answer of the API: Cloudflare's
+ * 530 (the quick tunnel behind this hostname is gone) or a gateway error that is not the API's JSON.
+ */
+export function isDeadAddress(status: number, contentType: string | null): boolean {
+  if (status === 530) return true;
+  return (status === 502 || status === 503 || status === 504) && !(contentType ?? '').includes('application/json');
 }
 
 function isLoopback(host: string): boolean {

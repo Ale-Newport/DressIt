@@ -17,6 +17,7 @@ import { useEffect, useMemo } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { wireServerDiscovery } from '@/api/discovery';
 import { useMe } from '@/api/hooks/me';
 import { PERSIST_MAX_AGE, persister, queryClient, shouldPersistQuery, wireReactQueryToNative } from '@/api/queryClient';
 import { ToastProvider } from '@/components/ui';
@@ -25,6 +26,7 @@ import { fonts, ThemeProvider, useTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 wireReactQueryToNative();
+wireServerDiscovery();
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({

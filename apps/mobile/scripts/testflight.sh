@@ -8,7 +8,8 @@
 #   DRESSIT_TEAM_ID override them); the share extension gets <bundle id>.share-extension and both
 #   share the App Group group.<bundle id>.
 # - The API is the hosting Mac's public URL (scripts/hosting/dressit-host.sh), or EXPO_PUBLIC_API_URL.
-#   The build lets testers change the server on the welcome screen (EXPO_PUBLIC_SERVER_SWITCH=1).
+#   The build lets testers change the server on the welcome screen (EXPO_PUBLIC_SERVER_SWITCH=1) and
+#   finds a new tunnel address by itself through the discovery gist (EXPO_PUBLIC_DISCOVERY_URL).
 # - Signing is automatic with the Apple account signed in to Xcode (-allowProvisioningUpdates): Xcode
 #   registers the identifiers and the App Group and makes the profiles.
 # - Upload needs the app to exist in App Store Connect with the same bundle id.
@@ -27,9 +28,13 @@ TEAM_ID="${DRESSIT_TEAM_ID:-SM3MGV3PY8}"
 URL_FILE="$HOME/Library/Application Support/DressIt/public-url"
 export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-$(cat "$URL_FILE" 2>/dev/null || true)}"
 export EXPO_PUBLIC_SERVER_SWITCH=1
+# Where the app looks the server up when the tunnel address changes (dressit-host.sh discovery).
+export EXPO_PUBLIC_DISCOVERY_URL="${EXPO_PUBLIC_DISCOVERY_URL:-$("$MOBILE/../../scripts/hosting/dressit-host.sh" discovery-url 2>/dev/null || true)}"
 # yyDDDHHMM: grows with every build and fits Android's versionCode limit too.
 export DRESSIT_BUILD_NUMBER="${DRESSIT_BUILD_NUMBER:-$(date -u +%y%j%H%M | sed 's/^0*//')}"
 export NODE_ENV=production
+# Simulator-only shortcuts must never reach a store build.
+unset EXPO_PUBLIC_DEV_EMAIL EXPO_PUBLIC_DEV_PASSWORD
 
 if [[ "$EXPO_PUBLIC_API_URL" != https://* ]]; then
   echo "EXPO_PUBLIC_API_URL debe ser https:// (¿está instalado scripts/hosting/dressit-host.sh?)" >&2
@@ -37,6 +42,7 @@ if [[ "$EXPO_PUBLIC_API_URL" != https://* ]]; then
 fi
 echo "Bundle id: $DRESSIT_BUNDLE_ID · equipo $TEAM_ID · build $DRESSIT_BUILD_NUMBER"
 echo "API: $EXPO_PUBLIC_API_URL"
+echo "Descubrimiento: ${EXPO_PUBLIC_DISCOVERY_URL:-(ninguno: si cambia la URL, cámbiala en la app)}"
 
 cd "$MOBILE"
 BACKUP=""

@@ -7,6 +7,7 @@
 #   scripts/hosting/dressit-host.sh url        # print the public URL
 #   scripts/hosting/dressit-host.sh restart    # restart every service
 #   scripts/hosting/dressit-host.sh logs [api|vision|mlx|tunnel]
+#   scripts/hosting/dressit-host.sh discovery  # create/update the secret gist test builds read the URL from
 #   scripts/hosting/dressit-host.sh uninstall  # stop and remove the services
 #
 # Services (all on 127.0.0.1 except the API, which the tunnel exposes):
@@ -46,7 +47,9 @@ write_plist() {
   local svc="$1" args="" arg
   while IFS= read -r arg; do args+="    <string>${arg}</string>"$'\n'; done < <(program_args "$svc")
   local extra=""
-  [ "$svc" = vision ] && extra="    <key>VISION_PRELOAD</key><string>all</string>"$'\n'
+  # The vision models run on the CPU: on the GPU (MPS) they halved the speed of FLUX.2 klein and the VLM
+  # working at the same time (express studio photo: 7.7 s + 9.4 s instead of 1.2 s + 5 s, 2026-11-29).
+  [ "$svc" = vision ] && extra="    <key>VISION_PRELOAD</key><string>all</string>"$'\n'"    <key>VISION_DEVICE</key><string>cpu</string>"$'\n'
   cat > "$(plist "$svc")" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -118,6 +121,8 @@ cmd_status() {
   done
   local url; url="$(public_url)"
   echo "URL pública: ${url:-(todavía no)}"
+  local disc; disc="$(discovery_url)"
+  [ -n "$disc" ] && { printf 'Descubrimiento: %s → ' "$disc"; curl -s -m 10 "$disc?ts=$(date +%s)" || echo "sin respuesta"; }
   printf 'API local /ready: '; curl -s -m 5 http://127.0.0.1:3000/ready || echo "sin respuesta"; echo
   [ -n "$url" ] && { printf 'API pública /health: '; curl -s -m 10 "$url/health" || echo "sin respuesta"; echo; }
   printf 'MLX /health: '; curl -s -m 5 http://127.0.0.1:8189/health || echo "sin respuesta"; echo
@@ -125,12 +130,39 @@ cmd_status() {
 
 cmd_logs() { tail -n 80 -f "$LOGS/${1:-api}.log"; }
 
+# The secret gist where TestFlight builds find the current public URL (publish-discovery.sh). Created once
+# with the GitHub account signed in to `gh`; prints the raw URL builds read (EXPO_PUBLIC_DISCOVERY_URL).
+discovery_url() {
+  local gist owner
+  gist="$(cat "$STATE/discovery-gist" 2>/dev/null || true)"
+  [ -n "$gist" ] || return 0
+  owner="$(gh api "gists/$gist" --jq .owner.login 2>/dev/null || true)"
+  [ -n "$owner" ] && echo "https://gist.githubusercontent.com/$owner/$gist/raw/dressit-server.json"
+}
+
+cmd_discovery() {
+  mkdir -p "$STATE"
+  command -v gh >/dev/null || { echo "Falta gh: brew install gh && gh auth login" >&2; exit 1; }
+  if [ -z "$(cat "$STATE/discovery-gist" 2>/dev/null || true)" ]; then
+    local tmp; tmp="$(mktemp -d)"
+    printf '{"apiUrl":"%s","updatedAt":"%s"}\n' "$(public_url)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp/dressit-server.json"
+    local created; created="$(gh gist create --desc "DressIt: URL del servidor de pruebas" "$tmp/dressit-server.json")"
+    rm -rf "$tmp"
+    basename "$created" > "$STATE/discovery-gist"
+    echo "Gist secreto creado: $created"
+  fi
+  /bin/bash "$ROOT/scripts/hosting/publish-discovery.sh"
+  echo "URL de descubrimiento: $(discovery_url)"
+}
+
 case "${1:-status}" in
   install) cmd_install ;;
   uninstall) cmd_uninstall ;;
   restart) cmd_restart ;;
   status) cmd_status ;;
   url) public_url ;;
+  discovery) cmd_discovery ;;
+  discovery-url) discovery_url ;;
   logs) cmd_logs "${2:-api}" ;;
-  *) echo "uso: $0 install|status|url|restart|logs [servicio]|uninstall" >&2; exit 2 ;;
+  *) echo "uso: $0 install|status|url|restart|logs [servicio]|discovery|discovery-url|uninstall" >&2; exit 2 ;;
 esac

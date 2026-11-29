@@ -11,7 +11,7 @@ para que la app de TestFlight lo use desde cualquier red. Todo es gratis.
 |---|---|---|
 | Cuenta, armario, conjuntos, planificador, tiendas | API (:3000), PostgreSQL 17 + pgvector, Redis | — |
 | Importar fotos de ropa: detectar y recortar cada prenda | API, visión (:8001), MLX (:8189) | Qwen3.5-35B-A3B 4-bit (detecta y describe), rembg isnet, SAM 2.1 small, Marqo FashionSigLIP |
-| Foto de estudio de cada prenda (14-22 s) | API, MLX, visión | FLUX.2 klein 4B fp16; Qwen3.5 la verifica; BiRefNet lite y FashionSigLIP comprueban fidelidad |
+| Foto de estudio de cada prenda (vista previa a los ~12 s, final comprobada a los ~40 s) | API, MLX, visión | FLUX.2 klein 4B fp16, 576×720 y 2 pasos; Qwen3.5 la nombra y la verifica; BiRefNet lite y FashionSigLIP comprueban fidelidad |
 | Probador rápido (tú con el conjunto, 17-23 s) | API, MLX, visión | FLUX.2 klein 4B; Qwen3.5 comprueba las prendas |
 | Tiempo para sugerir conjuntos | Open-Meteo (externo, gratis sin clave para uso no comercial) | — |
 | Asistente de chat | API de Anthropic (de pago) | Sin `ANTHROPIC_API_KEY` no está disponible |
@@ -28,7 +28,7 @@ scripts/hosting/dressit-host.sh install
 Crea cinco servicios de `launchd` (en `~/Library/LaunchAgents/com.dressit.*.plist`). Arrancan al
 iniciar sesión y se reinician solos si se caen:
 
-- `com.dressit.vision`: servicio de visión en 127.0.0.1:8001;
+- `com.dressit.vision`: servicio de visión en 127.0.0.1:8001, en la CPU (`VISION_DEVICE=cpu`: en la GPU frenaba a klein a la mitad);
 - `com.dressit.mlx`: servidor MLX en 127.0.0.1:8189;
 - `com.dressit.api`: API en :3000, con el procesador de trabajos dentro, migra la base de datos al arrancar;
 - `com.dressit.tunnel`: `cloudflared`, que publica la API por HTTPS;
@@ -75,9 +75,25 @@ Por defecto el túnel es un *quick tunnel* de Cloudflare: no necesita cuenta, pe
 reiniciar el Mac. El servicio guarda la dirección nueva en
 `~/Library/Application Support/DressIt/public-url` y reinicia la API con ella.
 
-Las versiones de TestFlight permiten cambiar de servidor sin instalar otra versión. En la pantalla de
-bienvenida, toca "Servidor: … · Cambiar", pega la dirección nueva y toca "Probar y guardar". Al
-cambiar de servidor se cierra la sesión.
+**La app encuentra sola la dirección nueva** (desde el 29/11/2026). Cada vez que cambia, el servicio del
+túnel la publica en un gist secreto de GitHub (`scripts/hosting/publish-discovery.sh`), que contiene
+solo `{"apiUrl": "https://….trycloudflare.com"}`. Las versiones de TestFlight llevan la dirección de
+ese gist (`EXPO_PUBLIC_DISCOVERY_URL`) y lo leen al abrirse, al volver al primer plano y cuando el
+servidor deja de responder (Cloudflare contesta 530 cuando el túnel ya no existe). Si la dirección del
+gist responde a `/health`, la app pasa a usarla **sin cerrar la sesión**: es el mismo servidor.
+
+```bash
+scripts/hosting/dressit-host.sh discovery
+```
+
+Crea el gist la primera vez (con la cuenta de `gh`; su id queda en
+`~/Library/Application Support/DressIt/discovery-gist`) y publica la URL actual. `status` muestra lo
+que contiene. GitHub guarda en caché el archivo 5 minutos; la app lo pide con un parámetro único para
+saltarse esa caché.
+
+Si algo falla, el cambio manual sigue disponible: en la pantalla de bienvenida, toca "Servidor: … ·
+Cambiar", pega la dirección nueva y toca "Probar y guardar". Al cambiar de servidor a mano se cierra la
+sesión.
 
 **URL fija** (recomendado si vas a probar varios días): crea un túnel con nombre en tu cuenta de
 Cloudflare. Necesita un dominio gestionado en Cloudflare.
@@ -116,6 +132,7 @@ El script prepara y firma la app en este Mac, sin EAS:
    - App Group `group.com.alejandronewport.dressit`;
    - `EXPO_PUBLIC_API_URL`, la URL pública del túnel;
    - `EXPO_PUBLIC_SERVER_SWITCH=1`;
+   - `EXPO_PUBLIC_DISCOVERY_URL`, la dirección del gist de descubrimiento (`dressit-host.sh discovery-url`);
    - número de build `yyDDDHHMM`, que crece en cada build.
 2. Compila el archivo Release con firma automática del equipo `SM3MGV3PY8`, con la cuenta de Apple
    que tiene Xcode. Xcode registra los identificadores y el App Group, y crea los perfiles.

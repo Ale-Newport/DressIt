@@ -20,6 +20,8 @@ publish() {
   printf '%s\n' "$url" > "$STATE/public-url"
   echo "URL pública: $url"
   launchctl kickstart -k "$API_LABEL" 2>/dev/null || true
+  # Test builds find the new URL through the discovery gist (publish-discovery.sh), in the background.
+  /bin/bash "$(dirname "$0")/publish-discovery.sh" "$url" &
 }
 
 if [ -f "$STATE/host.env" ]; then
