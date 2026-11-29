@@ -349,6 +349,7 @@ function useSourceLabel() {
 
 function Gallery({ garment: g }: { garment: GarmentDetailDto }) {
   const { t } = useTranslation('wardrobe');
+  const { t: tc } = useTranslation();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const [index, setIndex] = useState(0);
@@ -379,6 +380,11 @@ function Gallery({ garment: g }: { garment: GarmentDetailDto }) {
             accessibilityLabel={`${g.name}. ${t('detail.imageOf', { index: i + 1, total: images.length })}${img.attribution ? `. ${img.attribution}` : ''}`}
           >
             <CutoutImage image={img} variant="full" inset={0.08} />
+            {g.studio && i === 0 ? (
+              <View style={[styles.studioPill, { backgroundColor: colors.surface }]} testID="garment-studio-state">
+                <Text variant="caption">{g.studio === 'preview' ? `${tc('studio.preview')} · ${t('detail.checking')}` : tc('studio.processing')}</Text>
+              </View>
+            ) : null}
             {img.attribution ? (
               <View style={[styles.attribution, { backgroundColor: colors.scrim }]}>
                 <Text variant="caption" color="#fff">
@@ -528,6 +534,7 @@ function StatusSheet({ garment, visible, onClose }: { garment: GarmentDetailDto;
 
 const styles = StyleSheet.create({
   media: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: 'hidden' },
+  studioPill: { position: 'absolute', left: space.md, bottom: space.md, paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill },
   attribution: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: space.sm },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: space.sm },
   dot: { width: 6, height: 6, borderRadius: 3 },

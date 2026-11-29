@@ -44,7 +44,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'DressIt',
   slug: 'dressit',
-  version: '0.1.0',
+  version: '0.2.0',
   scheme: 'dressit',
   orientation: 'portrait',
   icon: './assets/images/icon.png',

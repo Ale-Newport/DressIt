@@ -1,15 +1,18 @@
 import { Platform, StyleSheet } from 'react-native';
 
 /**
- * DressIt design tokens. Editorial, warm and quiet: paper-like off-white,
- * near-black ink and a single restrained accent ("arcilla"). All text pairs
- * below meet WCAG AA (≥ 4.5:1) on `background` and `surface`.
+ * DressIt design tokens. Editorial and bright: white pages, near-black ink, large product photos on a
+ * soft grey, bold grotesque headlines and one warm accent ("arcilla") used sparingly. A pale sage glow
+ * marks the moments of delight (onboarding, empty states). All text pairs meet WCAG AA (≥ 4.5:1) on
+ * `background` and `surface`.
  */
 export interface Palette {
   background: string;
   surface: string;
   surfaceAlt: string;
   surfaceInverse: string;
+  /** Behind product photos and garment cutouts (tiles, calendar days). */
+  photo: string;
   ink: string;
   inkMuted: string;
   inkSubtle: string;
@@ -19,6 +22,8 @@ export interface Palette {
   accent: string;
   accentInk: string;
   accentSoft: string;
+  /** Pale sage used for highlights and the soft gradient of welcome/onboarding screens. */
+  glow: string;
   success: string;
   successSoft: string;
   warning: string;
@@ -33,46 +38,50 @@ export interface Palette {
 }
 
 export const lightPalette: Palette = {
-  background: '#F6F2EC',
-  surface: '#FFFDF9',
-  surfaceAlt: '#EFE9E1',
-  surfaceInverse: '#171513',
-  ink: '#171513',
-  inkMuted: '#5B554F',
-  inkSubtle: '#8A837B',
-  inkInverse: '#F6F2EC',
-  line: '#E3DCD3',
-  lineStrong: '#C9C0B5',
+  background: '#FFFFFF',
+  surface: '#FFFFFF',
+  surfaceAlt: '#F4F4F2',
+  surfaceInverse: '#0E0E0E',
+  photo: '#F3F3F1',
+  ink: '#0E0E0E',
+  inkMuted: '#55554F',
+  inkSubtle: '#6F6F69',
+  inkInverse: '#FFFFFF',
+  line: '#EBEBE8',
+  lineStrong: '#D3D3CE',
   accent: '#93452D',
   accentInk: '#FFFFFF',
-  accentSoft: '#F3E3DB',
+  accentSoft: '#F6E9E3',
+  glow: '#DDEBD3',
   success: '#2F6346',
-  successSoft: '#E2EEE5',
+  successSoft: '#E4F0E7',
   warning: '#7A5A12',
-  warningSoft: '#F5ECD5',
+  warningSoft: '#F7EFD9',
   danger: '#A3322A',
-  dangerSoft: '#F7E1DE',
+  dangerSoft: '#F8E3E0',
   info: '#34547A',
-  infoSoft: '#E2EAF3',
-  scrim: 'rgba(23,21,19,0.45)',
-  skeleton: '#ECE5DC',
-  skeletonHighlight: '#F6F1EA',
+  infoSoft: '#E4EBF4',
+  scrim: 'rgba(14,14,14,0.42)',
+  skeleton: '#F0F0EE',
+  skeletonHighlight: '#F8F8F7',
 };
 
 export const darkPalette: Palette = {
-  background: '#121110',
-  surface: '#1B1917',
-  surfaceAlt: '#25221F',
-  surfaceInverse: '#F3EEE7',
-  ink: '#F3EEE7',
-  inkMuted: '#B8B0A6',
-  inkSubtle: '#8C857C',
-  inkInverse: '#171513',
-  line: '#2E2A26',
-  lineStrong: '#433E38',
+  background: '#0B0B0B',
+  surface: '#151515',
+  surfaceAlt: '#1D1D1C',
+  surfaceInverse: '#F5F5F3',
+  photo: '#1A1A19',
+  ink: '#F5F5F3',
+  inkMuted: '#B9B9B3',
+  inkSubtle: '#9A9A94',
+  inkInverse: '#0E0E0E',
+  line: '#262625',
+  lineStrong: '#3A3A38',
   accent: '#E0957A',
   accentInk: '#1A0F0B',
   accentSoft: '#3A241C',
+  glow: '#243020',
   success: '#86C29C',
   successSoft: '#1D2E23',
   warning: '#E2C06C',
@@ -82,8 +91,8 @@ export const darkPalette: Palette = {
   info: '#9DBCE3',
   infoSoft: '#1C2735',
   scrim: 'rgba(0,0,0,0.6)',
-  skeleton: '#25221F',
-  skeletonHighlight: '#2F2B27',
+  skeleton: '#1D1D1C',
+  skeletonHighlight: '#262625',
 };
 
 export const fonts = {
@@ -112,8 +121,8 @@ export const radius = {
   xs: 4,
   sm: 8,
   md: 12,
-  lg: 18,
-  xl: 28,
+  lg: 16,
+  xl: 24,
   pill: 999,
 } as const;
 
@@ -140,18 +149,20 @@ export const typography: Record<
   TextVariant,
   { fontFamily: string; fontSize: number; lineHeight: number; letterSpacing?: number; textTransform?: 'uppercase' }
 > = {
-  display: { fontFamily: fonts.display, fontSize: 42, lineHeight: 46, letterSpacing: -0.5 },
-  title: { fontFamily: fonts.display, fontSize: 32, lineHeight: 36, letterSpacing: -0.3 },
-  heading: { fontFamily: fonts.display, fontSize: 25, lineHeight: 30 },
-  subheading: { fontFamily: fonts.sansSemiBold, fontSize: 17, lineHeight: 24 },
-  body: { fontFamily: fonts.sans, fontSize: 16, lineHeight: 24 },
-  bodyStrong: { fontFamily: fonts.sansSemiBold, fontSize: 16, lineHeight: 24 },
-  small: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20 },
-  smallStrong: { fontFamily: fonts.sansSemiBold, fontSize: 14, lineHeight: 20 },
+  // Headlines: bold grotesque with tight tracking (fashion-editorial, like a magazine cover line).
+  display: { fontFamily: fonts.sansBold, fontSize: 40, lineHeight: 43, letterSpacing: -1.4 },
+  title: { fontFamily: fonts.sansBold, fontSize: 30, lineHeight: 34, letterSpacing: -0.9 },
+  heading: { fontFamily: fonts.sansSemiBold, fontSize: 21, lineHeight: 26, letterSpacing: -0.4 },
+  subheading: { fontFamily: fonts.sansSemiBold, fontSize: 17, lineHeight: 22, letterSpacing: -0.2 },
+  body: { fontFamily: fonts.sans, fontSize: 16, lineHeight: 23 },
+  bodyStrong: { fontFamily: fonts.sansSemiBold, fontSize: 16, lineHeight: 23 },
+  small: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 19 },
+  smallStrong: { fontFamily: fonts.sansSemiBold, fontSize: 14, lineHeight: 19 },
   caption: { fontFamily: fonts.sansMedium, fontSize: 12, lineHeight: 16 },
-  overline: { fontFamily: fonts.sansSemiBold, fontSize: 11, lineHeight: 14, letterSpacing: 1.4, textTransform: 'uppercase' },
-  button: { fontFamily: fonts.sansSemiBold, fontSize: 15, lineHeight: 20, letterSpacing: 0.2 },
-  quote: { fontFamily: fonts.displayItalic, fontSize: 20, lineHeight: 26 },
+  overline: { fontFamily: fonts.sansSemiBold, fontSize: 11, lineHeight: 14, letterSpacing: 1.2, textTransform: 'uppercase' },
+  button: { fontFamily: fonts.sansSemiBold, fontSize: 16, lineHeight: 20, letterSpacing: -0.1 },
+  // The serif stays for the occasional editorial flourish (quotes, the wordmark).
+  quote: { fontFamily: fonts.displayItalic, fontSize: 22, lineHeight: 27 },
 };
 
 export const elevation = {
@@ -178,4 +189,7 @@ export const motion = {
   fast: 140,
   base: 220,
   slow: 360,
+  /** Springs for presses, sheets and the add button (react-native-reanimated withSpring). */
+  spring: { damping: 18, stiffness: 240, mass: 0.9 },
+  springSoft: { damping: 22, stiffness: 160, mass: 1 },
 } as const;

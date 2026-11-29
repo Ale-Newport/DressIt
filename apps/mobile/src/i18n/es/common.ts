@@ -94,11 +94,18 @@ export default {
     rainAt: 'lluvia {{from}}–{{to}}',
     range: '{{min}}–{{max}} °C',
   },
+  studio: {
+    preview: 'Vista previa',
+    processing: 'Creando foto…',
+    previewHint: 'Foto de estudio provisional: la estamos comprobando con tu foto.',
+  },
   tabs: {
-    home: 'Inicio',
+    home: 'Hoy',
     wardrobe: 'Armario',
-    outfits: 'Outfits',
-    discover: 'Descubrir',
+    calendar: 'Calendario',
+    add: 'Añadir',
+    outfits: 'Looks',
+    discover: 'Tienda',
     profile: 'Perfil',
   },
   toasts: {

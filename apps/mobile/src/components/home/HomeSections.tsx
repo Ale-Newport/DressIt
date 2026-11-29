@@ -74,7 +74,7 @@ export function UpcomingEvents({ events }: { events: CalendarEventDto[] }) {
               <View key={e.id}>
                 {i > 0 ? <Divider /> : null}
                 <Pressable
-                  onPress={() => router.push('/planner')}
+                  onPress={() => router.navigate('/calendario')}
                   accessibilityRole="button"
                   accessibilityLabel={t('events.eventA11y', { title: e.title, when })}
                   accessibilityHint={t('events.planner')}
@@ -101,7 +101,7 @@ export function UpcomingEvents({ events }: { events: CalendarEventDto[] }) {
           })}
         </View>
       )}
-      <Button label={t('events.planner')} variant="ghost" iconRight="arrow-right" onPress={() => router.push('/planner')} style={{ alignSelf: 'flex-start' }} testID="home-events-planner" />
+      <Button label={t('events.planner')} variant="ghost" iconRight="arrow-right" onPress={() => router.navigate('/calendario')} style={{ alignSelf: 'flex-start' }} testID="home-events-planner" />
     </View>
   );
 }

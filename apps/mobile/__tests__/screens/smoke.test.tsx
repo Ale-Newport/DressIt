@@ -109,7 +109,7 @@ describe('main screens render real API data', () => {
   });
 
   it('Perfil shows the account', async () => {
-    const Perfil = require('@/app/(app)/(tabs)/perfil').default;
+    const Perfil = require('@/app/(app)/profile/index').default;
     await renderScreen(<Perfil />);
     await waitFor(() => expect(screen.getByText((me as { displayName: string }).displayName)).toBeOnTheScreen(), { timeout: 5000 });
     expect(screen.getByTestId('perfil-logout')).toBeOnTheScreen();

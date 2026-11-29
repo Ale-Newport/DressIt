@@ -10,6 +10,8 @@ export default {
     app: 'Aplicación',
   },
   rows: {
+    replayOnboarding: 'Repetir la introducción',
+    replayOnboardingSub: 'Revisa tu estilo, tallas, marcas y permisos de IA',
     preferences: 'Estilo y preferencias',
     preferencesSub: 'Estilos, colores, tallas, presupuesto, rutina',
     styleProfile: 'Tu perfil de estilo',

@@ -1,4 +1,13 @@
 export default {
+  look: {
+    title: 'Tu look de hoy',
+    more: 'Otras ideas',
+    fallbackTitle: 'Look del día',
+    openHint: 'Abre el look con sus prendas',
+    wear: 'Me lo pongo',
+    wearHint: 'Lo apunta en tu calendario como el look de hoy',
+    page: 'Look {{current}} de {{total}}',
+  },
   title: 'Inicio',
   overline: 'Hoy',
   greetingFallback: 'Hola',
@@ -81,7 +90,7 @@ export default {
     title: 'Próximos eventos',
     empty: 'No tienes eventos próximos. Añádelos para recibir conjuntos adecuados a cada plan.',
     add: 'Añadir evento',
-    planner: 'Ver planificador',
+    planner: 'Ver calendario',
     outdoor: 'Al aire libre',
     indoor: 'Interior',
     allDay: 'Todo el día',

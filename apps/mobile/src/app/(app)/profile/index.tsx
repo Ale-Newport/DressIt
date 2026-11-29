@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useMe } from '@/api/hooks/me';
+import { useMe, useRestartOnboarding } from '@/api/hooks/me';
 import {
   Badge,
   Card,
@@ -31,9 +31,10 @@ export default function PerfilScreen() {
   const { preference, setPreference } = useTheme();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const restart = useRestartOnboarding();
 
   return (
-    <Screen edges={['top']} testID="perfil-screen" refreshing={me.isRefetching} onRefresh={() => me.refetch()}>
+    <Screen testID="perfil-screen" refreshing={me.isRefetching} onRefresh={() => me.refetch()}>
       <ScreenHeader title={t('title')} />
       <OfflineBanner />
       {me.data ? (
@@ -96,6 +97,14 @@ export default function PerfilScreen() {
             { id: 'dark', label: t('appearance.dark') },
           ]}
         />
+        <ListRow
+          icon="play-circle"
+          title={t('rows.replayOnboarding')}
+          subtitle={t('rows.replayOnboardingSub')}
+          onPress={restart.isPending ? undefined : () => restart.mutate()}
+          testID="perfil-replay-onboarding"
+        />
+        <Divider inset={48} />
         <ListRow icon="info" title={t('rows.about')} onPress={() => router.push('/profile/about')} />
         <Divider inset={48} />
         <ListRow icon="log-out" title={t('rows.logout')} destructive onPress={() => setConfirmLogout(true)} testID="perfil-logout" />

@@ -12,7 +12,7 @@ env:
 - tapOn:
     id: "tab-armario"
 - tapOn:
-    id: "armario-add"
+    id: "tab-add"
 - tapOn:
     id: "add-sheet-link"
 - extendedWaitUntil:

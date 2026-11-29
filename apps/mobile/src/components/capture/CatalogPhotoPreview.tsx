@@ -53,6 +53,16 @@ export function CatalogPhotoPreview({ summary: c, importJobId, detectionId }: { 
           {catalogPhotoLabel(c)}
         </Text>
       </View>
+      {running && c.preview ? (
+        <View style={styles.row} testID={`detection-${detectionId}-catalog-preview`}>
+          <View style={[styles.previewThumb, { backgroundColor: colors.photo }]}>
+            <CutoutImage image={c.preview} variant="thumb" inset={0.04} compactLabel />
+          </View>
+          <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+            Vista previa de la foto de estudio. La estamos comprobando con tu foto.
+          </Text>
+        </View>
+      ) : null}
       {c.message && !running ? (
         <Text variant="caption" tone={c.status === 'needs_user' ? 'warning' : 'muted'}>
           {c.message}
@@ -102,6 +112,7 @@ export function CatalogPhotoPreview({ summary: c, importJobId, detectionId }: { 
 }
 
 const styles = StyleSheet.create({
+  previewThumb: { width: 56, height: 70, borderRadius: 8, overflow: 'hidden' },
   box: { borderRadius: radius.md, padding: space.md, gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   option: { width: 88, gap: 4, alignItems: 'center' },

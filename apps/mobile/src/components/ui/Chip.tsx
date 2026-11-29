@@ -79,6 +79,8 @@ export interface ChipGroupProps<T extends string> {
   testIDPrefix?: string;
   accessibilityLabel?: string;
   max?: number;
+  /** Horizontal inset of a scrolling row that bleeds to the screen edges. */
+  inset?: number;
 }
 
 export function ChipGroup<T extends string>({
@@ -91,6 +93,7 @@ export function ChipGroup<T extends string>({
   testIDPrefix,
   accessibilityLabel,
   max,
+  inset,
 }: ChipGroupProps<T>) {
   const selected = Array.isArray(value) ? value : value ? [value] : [];
   const toggle = (id: T) => {
@@ -122,7 +125,7 @@ export function ChipGroup<T extends string>({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, inset ? { paddingHorizontal: inset } : null]}
         accessibilityRole={multiple ? undefined : 'radiogroup'}
         accessibilityLabel={accessibilityLabel}
       >

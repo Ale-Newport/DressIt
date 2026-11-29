@@ -44,7 +44,7 @@ export default function OutfitsScreen() {
   const onRefresh = () => (segment === 'suggested' ? suggested.refetch() : listQuery.refetch());
 
   return (
-    <Screen edges={['top']} refreshing={refreshing} onRefresh={onRefresh} testID="outfits-screen">
+    <Screen refreshing={refreshing} onRefresh={onRefresh} testID="outfits-screen">
       <ScreenHeader overline={t('overline')} title={t('title')} />
       <OfflineBanner />
       <EntryTiles />

@@ -1,7 +1,8 @@
 import type { FeedbackRequest, GarmentDto, GarmentStatus, OutfitDto, RecommendationRequest } from '@dressit/shared';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
@@ -16,8 +17,7 @@ import {
   toggleAdjustment,
 } from '@/components/home/MoreOptionsSheet';
 import { AssistantEntry, PendingReviewsBanner, TodayPlanCard, UpcomingEvents } from '@/components/home/HomeSections';
-import { OutfitActions } from '@/components/home/OutfitActions';
-import { OutfitCard } from '@/components/OutfitCard';
+import { LookCard } from '@/components/home/LookCard';
 import { AlternativesSheet } from '@/components/outfits/AlternativesSheet';
 import { RejectSheet } from '@/components/outfits/RejectSheet';
 import {
@@ -28,9 +28,8 @@ import {
   ErrorState,
   Icon,
   OfflineBanner,
+  ProfileButton,
   Screen,
-  ScreenHeader,
-  SectionHeader,
   Skeleton,
   SkeletonCard,
   SkeletonGroup,
@@ -67,6 +66,10 @@ export default function HomeScreen() {
   const [rejectOutfit, setRejectOutfit] = useState<OutfitDto | null>(null);
   const [moreOutfit, setMoreOutfit] = useState<OutfitDto | null>(null);
   const [markingGarmentId, setMarkingGarmentId] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const { width } = useWindowDimensions();
+  const listRef = useRef<FlatList<OutfitDto>>(null);
+  const cardWidth = width - space.xl * 2;
 
   const suggested = home.data?.suggestedOccasion;
   const occasion = pickedOccasion ?? suggested?.id ?? undefined;
@@ -101,7 +104,10 @@ export default function HomeScreen() {
   };
 
   const regenerate = () => {
+    Haptics.selectionAsync().catch(() => {});
     setSeed(Math.floor(Math.random() * 1_000_000));
+    setPage(0);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
   };
 
   const sendFeedback = (outfit: OutfitDto, body: FeedbackRequest, successMessage: string, after?: () => void) => {
@@ -127,7 +133,10 @@ export default function HomeScreen() {
     wear.mutate(
       { id: outfit.id, date },
       {
-        onSuccess: () => toast.show({ message: t('toasts.worn'), tone: 'success' }),
+        onSuccess: () => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          toast.show({ message: t('toasts.worn'), tone: 'success' });
+        },
         onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
       },
     );
@@ -172,7 +181,7 @@ export default function HomeScreen() {
   if (home.data === undefined && home.isError) {
     return (
       <Screen edges={['top']} testID="home-screen" onRefresh={onRefresh} refreshing={refreshing}>
-        <ScreenHeader overline={capitalize(formatLongDate(date))} title={t('title')} />
+        <HomeHeader overline={capitalize(formatLongDate(date))} title={t('title')} />
         <OfflineBanner />
         <ErrorState error={home.error} onRetry={() => home.refetch()} title={t('errors.homeTitle')} />
         <AssistantEntry />
@@ -198,19 +207,17 @@ export default function HomeScreen() {
   return (
     <Screen edges={['top']} testID="home-screen" onRefresh={onRefresh} refreshing={refreshing}>
       <View testID="home-greeting">
-        <ScreenHeader overline={capitalize(formatLongDate(date))} title={greetingTitle(greeting) ?? t('greetingFallback')} subtitle={greetingSubtitle(greeting)} />
+        <HomeHeader overline={capitalize(formatLongDate(date))} title={greetingTitle(greeting) ?? t('greetingFallback')} subtitle={greetingSubtitle(greeting)} />
       </View>
       <OfflineBanner />
 
       <WeatherSummary weather={weather} weatherError={weatherError} />
 
-      {homeData.pendingReviewCount > 0 ? <PendingReviewsBanner count={homeData.pendingReviewCount} /> : null}
-
       {homeData.todayPlan ? <TodayPlanCard plan={homeData.todayPlan} /> : null}
 
       {!hasGarments ? (
         <EmptyState
-          icon="grid"
+          icon="camera"
           title={t('emptyWardrobe.title')}
           body={t('emptyWardrobe.body')}
           actionLabel={t('emptyWardrobe.action')}
@@ -221,48 +228,44 @@ export default function HomeScreen() {
         />
       ) : (
         <View style={{ gap: space.lg }}>
-          <View style={{ gap: space.sm }}>
-            <Text variant="smallStrong">{t('occasionsLabel')}</Text>
+          <View style={styles.sectionHead}>
+            <Text variant="title" style={{ flex: 1 }} accessibilityRole="header">
+              {t('look.title')}
+            </Text>
+            {recs.isFetching ? <ActivityIndicator size="small" color={colors.inkMuted} /> : null}
+            <Pressable onPress={regenerate} disabled={recs.isFetching} accessibilityRole="button" accessibilityLabel={t('outfits.regenerate')} accessibilityHint={t('outfits.regenerateHint')} hitSlop={8} testID="home-regenerate">
+              <Text variant="smallStrong" tone={recs.isFetching ? 'subtle' : 'default'}>
+                {t('look.more')}
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.bleed}>
             <ChipGroup
               options={options.occasions}
               value={occasion ?? null}
               onChange={(v) => {
-                if (typeof v === 'string') setPickedOccasion(v);
+                if (typeof v === 'string') {
+                  Haptics.selectionAsync().catch(() => {});
+                  setPickedOccasion(v);
+                  setPage(0);
+                }
               }}
               allowDeselect={false}
               scroll
               testIDPrefix="home-occasion"
               accessibilityLabel={t('occasionsLabel')}
+              inset={space.xl}
             />
-            {suggested?.fromEventId && occasion === suggested.id ? (
-              <Text variant="caption" tone="muted">
-                {t('occasionFromEvent', { label: suggested.label })}
-              </Text>
-            ) : null}
           </View>
-
-          <SectionHeader
-            overline={t('outfits.overline')}
-            title={recs.data?.occasion.label ? capitalize(recs.data.occasion.label) : t('outfits.title')}
-            action={
-              <Button
-                label={t('outfits.regenerate')}
-                size="sm"
-                variant="secondary"
-                icon="refresh-cw"
-                onPress={regenerate}
-                disabled={recs.isFetching}
-                accessibilityHint={t('outfits.regenerateHint')}
-                testID="home-regenerate"
-              />
-            }
-          />
+          {suggested?.fromEventId && occasion === suggested.id ? (
+            <Text variant="caption" tone="muted">
+              {t('occasionFromEvent', { label: suggested.label })}
+            </Text>
+          ) : null}
 
           {activeAdjustments.length ? (
             <View style={styles.adjustRow} accessibilityLabel={t('adjustments.overline')}>
-              <Text variant="overline" tone="muted">
-                {t('adjustments.overline')}
-              </Text>
               {activeAdjustments.map((k: AdjustmentKey) => (
                 <Chip
                   key={k}
@@ -275,15 +278,6 @@ export default function HomeScreen() {
                   testID={`home-adjust-active-${k}`}
                 />
               ))}
-            </View>
-          ) : null}
-
-          {recs.isFetching && recs.data ? (
-            <View style={styles.fetching} accessibilityLiveRegion="polite">
-              <ActivityIndicator size="small" color={colors.inkMuted} />
-              <Text variant="small" tone="muted">
-                {t('toasts.regenerating')}
-              </Text>
             </View>
           ) : null}
 
@@ -307,7 +301,7 @@ export default function HomeScreen() {
             recs.isError ? (
               <ErrorState error={recs.error} onRetry={() => recs.refetch()} title={t('outfits.errorTitle')} compact />
             ) : (
-              <SkeletonCard height={380} testID="home-outfits-loading" />
+              <SkeletonCard height={cardWidth * 1.25} testID="home-outfits-loading" />
             )
           ) : visibleOutfits.length === 0 ? (
             <EmptyState
@@ -320,40 +314,53 @@ export default function HomeScreen() {
               testID="home-outfits-empty"
             />
           ) : (
-            <View style={{ gap: space.xl }} testID="home-outfits">
+            <View style={{ gap: space.md }} testID="home-outfits">
               {recs.isError ? <Text variant="small" tone="danger">{errorMessage(recs.error)}</Text> : null}
-              {visibleOutfits.map((outfit, i) => {
-                const testID = `home-outfit-${i}`;
-                return (
-                  <OutfitCard
-                    key={outfit.id}
-                    outfit={outfit}
-                    testID={testID}
-                    title={outfit.name ?? t('outfits.outfitLabel', { index: i + 1 })}
-                    onPress={() => router.push({ pathname: '/outfit/[id]', params: { id: outfit.id } })}
-                    footer={
-                      <OutfitActions
-                        outfit={outfit}
-                        testID={testID}
-                        busy={busyFor(outfit.id)}
-                        onAccept={() => sendFeedback(outfit, { action: 'accept' }, t('toasts.accepted'))}
-                        onReject={() => setRejectOutfit(outfit)}
-                        onToggleSave={() =>
-                          sendFeedback(outfit, { action: outfit.isSaved ? 'unsave' : 'save' }, outfit.isSaved ? t('toasts.unsaved') : t('toasts.saved'))
-                        }
-                        onSwap={() => setSwapOutfit(outfit)}
-                        onWear={() => onWear(outfit)}
-                        onMore={() => setMoreOutfit(outfit)}
-                        onOpen={() => router.push({ pathname: '/outfit/[id]', params: { id: outfit.id } })}
-                      />
-                    }
-                  />
-                );
-              })}
+              <View style={styles.bleed}>
+                <FlatList
+                  ref={listRef}
+                  data={visibleOutfits}
+                  keyExtractor={(o) => o.id}
+                  horizontal
+                  pagingEnabled={false}
+                  snapToInterval={cardWidth + space.md}
+                  decelerationRate="fast"
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: space.xl, gap: space.md }}
+                  onMomentumScrollEnd={(e) => {
+                    const p = Math.round(e.nativeEvent.contentOffset.x / (cardWidth + space.md));
+                    if (p !== page) Haptics.selectionAsync().catch(() => {});
+                    setPage(p);
+                  }}
+                  renderItem={({ item: outfit, index: i }) => (
+                    <LookCard
+                      outfit={outfit}
+                      width={cardWidth}
+                      testID={`home-outfit-${i}`}
+                      busy={busyFor(outfit.id) === 'wear' ? 'wear' : busyFor(outfit.id) === 'save' ? 'save' : busyFor(outfit.id) === 'reject' ? 'reject' : null}
+                      onOpen={() => router.push({ pathname: '/outfit/[id]', params: { id: outfit.id } })}
+                      onWear={() => onWear(outfit)}
+                      onToggleSave={() => sendFeedback(outfit, { action: outfit.isSaved ? 'unsave' : 'save' }, outfit.isSaved ? t('toasts.unsaved') : t('toasts.saved'))}
+                      onSwap={() => setSwapOutfit(outfit)}
+                      onReject={() => setRejectOutfit(outfit)}
+                      onMore={() => setMoreOutfit(outfit)}
+                    />
+                  )}
+                />
+              </View>
+              {visibleOutfits.length > 1 ? (
+                <View style={styles.dots} accessibilityLabel={t('look.page', { current: Math.min(page, visibleOutfits.length - 1) + 1, total: visibleOutfits.length })}>
+                  {visibleOutfits.map((o, i) => (
+                    <View key={o.id} style={[styles.dot, { backgroundColor: i === page ? colors.ink : colors.lineStrong, width: i === page ? 16 : 6 }]} />
+                  ))}
+                </View>
+              ) : null}
             </View>
           )}
         </View>
       )}
+
+      {homeData.pendingReviewCount > 0 ? <PendingReviewsBanner count={homeData.pendingReviewCount} /> : null}
 
       <UpcomingEvents events={homeData.upcomingEvents} />
 
@@ -375,7 +382,34 @@ export default function HomeScreen() {
   );
 }
 
+/** Date, greeting and the profile button: the top of Hoy. */
+function HomeHeader({ overline, title, subtitle }: { overline: string; title: string; subtitle?: string | null }) {
+  return (
+    <View style={styles.header}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="overline" tone="muted">
+          {overline}
+        </Text>
+        <Text variant="title" accessibilityRole="header">
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text variant="small" tone="muted">
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      <ProfileButton />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingTop: space.md },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  bleed: { marginHorizontal: -space.xl },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { height: 6, borderRadius: 3 },
   adjustRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   fetching: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   warnings: { padding: space.md, borderRadius: radius.md, gap: space.xs },
