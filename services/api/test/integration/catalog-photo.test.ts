@@ -313,7 +313,7 @@ describe('catalogue photo: garments found by the vision-language model (as Alta 
 });
 
 describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
-  it('names the garment, makes its studio photo while it is recognised and checks that photo first, then uses it with no extra tap', async () => {
+  it('shows an express preview within seconds, then makes the final photo at full quality and uses it with no extra tap', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
     catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
@@ -322,20 +322,21 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
       .composite([{ input: await packshot(), left: 64, top: 80 }])
       .png()
       .toBuffer();
+    catalogState.outputs = [await packshot()];
     const imp = await importPhoto(u.auth);
     const det = imp.detections[0] as unknown as { id: string; predicted: { vlm?: { name: string } }; catalogPhoto: { id: string } };
-    // The quick look named the detection, and the express photo was drawn for that name.
+    // The quick look named the detection, and the express preview was drawn for that name.
     expect(det.predicted.vlm?.name).toBe('Blue Cotton T-Shirt');
     expect(catalogState.mlxEditPrompts).toHaveLength(1);
     expect(catalogState.mlxEditPrompts![0]).toMatch(/exact blue cotton t-shirt from the reference photo/);
     const cp = await getJob(u.auth, det.catalogPhoto.id);
-    // The job generated nothing: its first attempt was the express photo, and it passed.
-    expect(catalogState.prompts).toHaveLength(0);
+    // The preview is never the final photo: the final one was generated, checked and passed.
+    expect(catalogState.prompts).toHaveLength(1);
     expect(cp.attempts).toHaveLength(1);
-    expect(cp.attempts[0]).toMatchObject({ provider: 'mlx', model: expect.stringMatching(/exprés/) });
+    expect(cp.attempts[0].model).not.toMatch(/exprés/);
     expect(cp).toMatchObject({ status: 'ready', preview: null });
-    expect(cp.generated).toBeTruthy();
-    // Adding the garment uses the checked studio photo at once (the user's own photo is kept).
+    expect(cp.generated.generatedBy).toBe('fake-packshot');
+    // Adding the garment uses the checked final photo at once (the user's own photo is kept).
     const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
     const g = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
     expect(g.image.id).toBe(cp.generated.id);

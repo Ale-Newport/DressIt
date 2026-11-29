@@ -270,7 +270,7 @@ export function buildPackshotPrompt(g: GarmentDescription, corrections: string[]
   return { prompt, negative, style, version: PROMPT_VERSION };
 }
 
-export const STUDIO_PROMPT_VERSION = '2026-11-28.3';
+export const STUDIO_PROMPT_VERSION = '2026-11-29.1';
 
 /** Where the hem of shorts or a skirt falls on the invisible body, per length seen at detection. */
 const HEM: Record<string, string> = {
@@ -464,7 +464,7 @@ export function kindFromName(name: string, category: string, fallback: Presentat
  */
 export function buildStudioPrompt(
   g: GarmentDescription,
-  opts: { multi?: boolean; corrections?: string[]; name?: { name: string; category: string } | null; description?: string | null; partial?: boolean; fixes?: string[]; length?: string | null; topHandle?: boolean | null } = {},
+  opts: { multi?: boolean; corrections?: string[]; name?: { name: string; category: string } | null; description?: string | null; partial?: boolean; fixes?: string[]; length?: string | null; topHandle?: boolean | null; detailReference?: boolean; fidelity?: boolean } = {},
 ): PackshotPrompt {
   // A vision-language model's name ("navy blue puffer jacket") beats the classifier's label and measured
   // colours: it reads a black polo under flash as black, and a backpack the classifier took for a scarf
@@ -511,7 +511,15 @@ export function buildStudioPrompt(
   // The vision-language model's description of the COMPLETE item (closures, trims, lining, prints…):
   // what the editor needs to rebuild parts the photo hides (the body of a hoodie worn under its hood).
   const said = clutch ? (opts.description ?? '').replace(/[^.]*\bhandles?\b[^.]*\.?/gi, '').trim() : opts.description;
-  const details = named && said ? `: ${said.trim().replace(/[.\s]+$/, '')}` : '';
+  // fidelity: the description stays, without its claims that a colour is flat ("in a solid tan colour"
+  // painted a heathered cardigan flat tan); colours, mixes of colours, prints and logos are copied as the
+  // photo shows them. Removing every colour word was worse: the red "C" of a cap came out orange, and
+  // naming "faded" or "washed" made klein invent wear (docs/evidence/foto-estudio-calidad-2026-11-29.md).
+  const kept = opts.fidelity && said ? said.replace(/\b(?:solid|plain|uniform)\s+(?=(?:[a-z-]+\s+){0,3}(?:colou?r|tone|shade)\b|[a-z]+\b)/gi, '') : said;
+  const details = named && kept ? `: ${kept.trim().replace(/[.\s]+$/, '')}` : '';
+  const copied = opts.fidelity
+    ? `Copy its colours exactly as they look in the reference photo${opts.detailReference ? 's' : ''}: the same hue and shade, and where the yarn or fabric mixes several colours, the same mix. Copy every logo, letter, print, pattern, embroidery, stitch, button and trim exactly, at the same size and position. Do not add wear, fading, stains or any texture the reference does not show.${opts.detailReference ? ' The second reference image is a close-up of the same item: take every small detail from it.' : ''}`
+    : '';
   const hidden = opts.partial
     ? 'Only part of it is visible in the reference (worn by someone, covered by something or cut by the frame): show the COMPLETE item, every hidden part as described above and consistent with the visible ones.'
     : 'Hidden parts plain and consistent with the visible ones.';
@@ -523,6 +531,7 @@ export function buildStudioPrompt(
   const fixes = [...new Set((opts.fixes ?? []).map((f) => f.trim().replace(/[.\s]+$/, '')).filter(Boolean))].map((f) => `It must be exactly like this: ${f}.`);
   const prompt = [
     `Professional e-commerce studio product photo of the exact ${description} from the reference photo${details}.${which}`,
+    copied,
     ...fixes,
     `${fill(KIND_INSTRUCTIONS[kind].text)} ${kind === 'shoes' || kind === 'bag' || kind === 'accessory' ? '' : 'Neatly arranged by a stylist, smooth, no crumples. '}`.trim(),
     `The ${noun} alone on a plain, seamless, evenly lit very light grey (almost white) studio background, no cast shadow, no person, no hands, no hanger, no furniture, no other clothes or objects.`,

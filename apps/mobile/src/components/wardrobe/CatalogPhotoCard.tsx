@@ -101,7 +101,7 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
               <Tile label="Tu foto" selected={false} testID="catalog-original">
                 {j.original ? <CutoutImage image={j.original} variant="full" inset={0.06} /> : null}
               </Tile>
-              <Tile label="Vista previa" badge="Comprobando" badgeTone="warning" selected={false} testID="catalog-preview">
+              <Tile label="Vista previa" badge="Alta calidad en camino" badgeTone="warning" selected={false} testID="catalog-preview">
                 <CutoutImage image={j.preview} variant="full" inset={0.06} />
               </Tile>
             </View>

@@ -26,7 +26,8 @@ Both are loaded once and kept in memory.
     POST /v1/restore {"cutout": <base64 PNG with alpha>, "name": str, "description": str, "strength": 0.65}
                     → image/png (the item's own cutout cleaned into a studio photo)
     POST /v1/edit   {"image": <base64 JPEG/PNG>, "prompt": str, "seed": int, "width": int, "height": int,
-                     "steps": int = 4, "reference_mp": float = 0.5, "pad_text": bool = true}
+                     "steps": int = 4, "reference_mp": float = 0.5, "pad_text": bool = true,
+                     "detail": <base64 close-up of the same garment, optional>, "detail_mp": float = 0.4}
                     → image/png (the generated studio photo)
     POST /v1/tryon  {"person": <base64>, "garments": [<base64>, … up to 4], "prompt": str, "seed": int,
                      "person_mp": 0.45, "garment_mp": 0.15, "output_mp": 0.5}
@@ -419,7 +420,12 @@ def _generate(body: dict) -> tuple[bytes, float]:
     ref = reference(
         base64.b64decode(body["image"]), float(body.get("reference_mp", 0.5))
     )
-    return _edit(body, [ref], 832, 1040)
+    refs = [ref]
+    # detail: a close-up of the same garment (its own region of the photo at full resolution), a second
+    # reference the editor copies texture, stitching, logos and lettering from.
+    if body.get("detail"):
+        refs.append(reference(base64.b64decode(body["detail"]), float(body.get("detail_mp", 0.4))))
+    return _edit(body, refs, 832, 1040)
 
 
 def tryon(body: dict) -> tuple[bytes, float]:

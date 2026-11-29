@@ -5,7 +5,8 @@
  */
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxStudioSettings } from '../../src/modules/catalog-photo/generate.ts';
+import { loadConfig } from '../../src/config.ts';
+import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings } from '../../src/modules/catalog-photo/generate.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
 import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
@@ -287,6 +288,21 @@ describe('studio prompt (studio photo first, cutout afterwards)', () => {
     // Without a name the description is not used (the classifier's label and colours are).
     expect(buildStudioPrompt(g('sudadera'), { description }).prompt).not.toMatch(/kangaroo/);
   });
+  it('the final photo copies colours, mixes of colours, prints and logos from the photo without inventing wear', () => {
+    // "in a solid tan colour" painted a heathered cardigan flat tan; the description stays, its claim of a flat colour goes.
+    const name = { name: 'Tan Cable Knit Cardigan', category: 'top' };
+    const description = 'A cropped cardigan in a solid tan colour with five dark buttons and a small "SUN" patch.';
+    const p = buildStudioPrompt(g('cardigan'), { name, description, fidelity: true }).prompt;
+    expect(p).toMatch(/^Professional e-commerce studio product photo of the exact tan cable knit cardigan from the reference photo: A cropped cardigan in a tan colour with five dark buttons and a small "SUN" patch\. Copy its colours exactly as they look in the reference photo: /);
+    expect(p).toMatch(/where the yarn or fabric mixes several colours, the same mix/);
+    expect(p).toMatch(/Copy every logo, letter, print, pattern, embroidery, stitch, button and trim exactly/);
+    expect(p).toMatch(/Do not add wear, fading, stains or any texture the reference does not show\./);
+    expect(p).not.toMatch(/second reference/);
+    // With the garment's close-up as a second reference.
+    expect(buildStudioPrompt(g('cardigan'), { name, description, fidelity: true, detailReference: true }).prompt).toMatch(/as they look in the reference photos: .*The second reference image is a close-up of the same item: take every small detail from it\./s);
+    // Without the option, none of it.
+    expect(buildStudioPrompt(g('cardigan'), { name, description }).prompt).not.toMatch(/Copy its colours|second reference/);
+  });
   it('a shoe described without laces is said to have none; one with laces is not', () => {
     const shoe = { ...g('tacones'), category: 'footwear' };
     const pumps = buildStudioPrompt(shoe, { name: { name: 'White Pointed Pumps', category: 'footwear' }, description: 'white leather slip-on pumps with a mid heel' }).prompt;
@@ -502,16 +518,34 @@ describe('enough information to rebuild the garment', () => {
 
 describe('express studio photo (2026-11-29)', () => {
   const png = () => sharp({ create: { width: 576, height: 720, channels: 3, background: '#e8e8e8' } }).png().toBuffer();
-  it('makes every MLX studio photo at the fast settings: 576×720, 2 steps, 0.2 MP reference, unpadded prompt', async () => {
+  it('makes the express preview at the fast settings and the final photo at full quality with the garment’s close-up', async () => {
     const image = await png();
     const { f, calls } = fakeFetch(() => new Response(new Uint8Array(image), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '4.8' } }));
-    const studio = mlxStudioSettings({ MLX_STUDIO_SIZE: '580x725', MLX_STUDIO_STEPS: 2, MLX_STUDIO_REFERENCE_MP: 0.2 });
-    expect(studio).toEqual({ width: 576, height: 720, steps: 2, referenceMp: 0.2 });
-    const gen = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, studio, fetcher: f });
-    expect(gen.canvas).toEqual({ width: 576, height: 720 });
-    const out = await gen.generate({ photo: await photo(), mime: 'image/jpeg', prompt: { prompt: 'p', negative: '', style: 's', version: 'v' }, seed: 3, ...gen.canvas });
-    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ width: 576, height: 720, steps: 2, reference_mp: 0.2, pad_text: false, seed: 3 });
+    const express = mlxExpressSettings({ MLX_EXPRESS_SIZE: '580x725', MLX_EXPRESS_STEPS: 2, MLX_EXPRESS_REFERENCE_MP: 0.2 });
+    const studio = mlxStudioSettings({ MLX_STUDIO_SIZE: '1024x1280', MLX_STUDIO_STEPS: 4, MLX_STUDIO_REFERENCE_MP: 0.8, MLX_STUDIO_DETAIL_MP: 0.5 });
+    expect(express).toMatchObject({ width: 576, height: 720, steps: 2, referenceMp: 0.2 });
+    const gen = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, studio, express, fetcher: f });
+    expect(gen.canvas).toEqual({ width: 1024, height: 1280 });
+    expect(gen.expressCanvas).toEqual({ width: 576, height: 720 });
+    const prompt = { prompt: 'p', negative: '', style: 's', version: 'v' };
+    const detail = await photo();
+    const out = await gen.generate({ photo: await photo(), mime: 'image/jpeg', prompt, seed: 3, ...gen.expressCanvas, detail }, { express: true });
+    const first = JSON.parse(String(calls[0]!.init.body));
+    expect(first).toMatchObject({ width: 576, height: 720, steps: 2, reference_mp: 0.2, pad_text: false, seed: 3 });
+    expect(first.detail).toBeUndefined(); // the preview stays fast
     expect(out.seconds).toBe(4.8);
+    await gen.generate({ photo: await photo(), mime: 'image/jpeg', prompt, seed: 4, ...gen.canvas, detail });
+    const second = JSON.parse(String(calls[1]!.init.body));
+    expect(second).toMatchObject({ width: 1024, height: 1280, steps: 4, reference_mp: 0.8, detail_mp: 0.5, pad_text: false });
+    expect(Buffer.from(second.detail, 'base64').equals(detail)).toBe(true);
+  });
+
+  it('by default the final photo copies from the photo at 0.8 MP and the close-up at 0.4 MP, in 3 steps (2 garble lettering)', () => {
+    const cfg = loadConfig({ DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40), IMAGE_URL_SECRET: 'y'.repeat(40) });
+    expect(mlxStudioSettings(cfg)).toEqual({ width: 832, height: 1040, steps: 3, referenceMp: 0.8, detailMp: 0.4 });
+    expect(mlxExpressSettings(cfg)).toMatchObject({ width: 576, height: 720, steps: 2, referenceMp: 0.4 });
+    expect(new MlxPackshot({ url: 'http://mlx', timeoutMs: 1, studio: mlxStudioSettings(cfg) }).usesDetail).toBe(true);
+    expect(new MlxPackshot({ url: 'http://mlx', timeoutMs: 1, studio: mlxStudioSettings({ ...cfg, MLX_STUDIO_DETAIL_MP: 0 }) }).usesDetail).toBe(false);
   });
 
   it('names the main garment of the user’s photo with the quick look, and refuses what is not clothing', async () => {

@@ -112,16 +112,31 @@ const schema = z.object({
     .optional()
     .transform((v) => v === undefined || v === 'true' || v === '1'),
   /**
-   * Size, steps and reference size of every MLX studio photo. 576×720, 2 steps, 0.2 MP: ~5 s on an M2 Max
-   * with the same fidelity as 832×1040, 4 steps, 0.5 MP (~22 s) in the blind comparison of
-   * docs/evidence/foto-estudio-5s-2026-11-29.md. The image is upscaled ×2 when stored.
+   * The express preview (shown within seconds, labelled as a preview): 576×720, 2 steps, 0.4 MP reference,
+   * ~6 s on an M2 Max with the GPU free (0.2 MP: ~5 s, with worse shapes and lettering). Never kept as the
+   * final photo: small lettering, knit texture and exact shades suffer at 2 steps
+   * (docs/evidence/foto-estudio-calidad-2026-11-29.md).
+   */
+  MLX_EXPRESS_SIZE: z
+    .string()
+    .regex(/^\d{3,4}x\d{3,4}$/)
+    .default('576x720'),
+  MLX_EXPRESS_STEPS: z.coerce.number().int().min(1).max(8).default(2),
+  MLX_EXPRESS_REFERENCE_MP: z.coerce.number().min(0.05).max(1).default(0.4),
+  /**
+   * The final studio photo: size, steps, size of the user's photo as reference and of the garment's own
+   * close-up as a second reference (0 = none). 832×1040, 3 steps, 0.8 + 0.4 MP: ~24 s on an M2 Max, with
+   * the lettering, logos and details of 4 steps (~31 s); 2 steps garble small lettering, and without the
+   * close-up klein misspells text and simplifies collars. Chosen on detail crops at 100 % in
+   * docs/evidence/foto-estudio-calidad-2026-11-29.md.
    */
   MLX_STUDIO_SIZE: z
     .string()
     .regex(/^\d{3,4}x\d{3,4}$/)
-    .default('576x720'),
-  MLX_STUDIO_STEPS: z.coerce.number().int().min(1).max(8).default(2),
-  MLX_STUDIO_REFERENCE_MP: z.coerce.number().min(0.05).max(1).default(0.2),
+    .default('832x1040'),
+  MLX_STUDIO_STEPS: z.coerce.number().int().min(1).max(8).default(3),
+  MLX_STUDIO_REFERENCE_MP: z.coerce.number().min(0.05).max(1.2).default(0.8),
+  MLX_STUDIO_DETAIL_MP: z.coerce.number().min(0).max(1).default(0.4),
   PACKSHOT_TIMEOUT_MS: z.coerce.number().default(15 * 60_000),
   /** Cost control: per-user daily limits and a monthly budget (cents) for all paid providers together. */
   CATALOG_DAILY_SEARCHES_PER_USER: z.coerce.number().int().default(40),

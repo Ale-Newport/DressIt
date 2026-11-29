@@ -212,7 +212,7 @@ export default {
     cameraDenied: 'Sin permiso de cámara. Puedes elegir una foto de la galería.',
   },
   detail: {
-    checking: 'la estamos comprobando',
+    checking: 'llega la versión en alta calidad',
     loadingLabel: 'Cargando prenda',
     demoNotice: 'Prenda de demostración: sirve para probar DressIt y puedes borrarla cuando quieras.',
     favorite: 'Favorita',

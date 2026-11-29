@@ -29,6 +29,8 @@ export interface PackshotInput {
   seed: number;
   width: number;
   height: number;
+  /** The garment's own region of the photo at full resolution, a second reference for its details (MLX). */
+  detail?: Buffer | null;
 }
 
 export interface PackshotOutput {
@@ -340,12 +342,14 @@ export function attributesOf(v: unknown): GarmentAttributes | null {
  * generates one image at a time. Same weights as the ComfyUI `packshot-fast` workflow, without
  * ComfyUI's graph, GGUF dequantisation and MPS overhead.
  */
-/** How the MLX server makes studio photos (MLX_STUDIO_*): output size, denoising steps, reference megapixels. */
+/** How the MLX server makes studio photos (MLX_STUDIO_* / MLX_EXPRESS_*): output size, denoising steps, reference megapixels. */
 export interface MlxStudioSettings {
   width: number;
   height: number;
   steps: number;
   referenceMp: number;
+  /** Size of the garment's close-up as a second reference; 0 = none. */
+  detailMp?: number;
 }
 
 interface MlxOptions {
@@ -353,8 +357,10 @@ interface MlxOptions {
   timeoutMs: number;
   /** Try-on steps (default 4). */
   steps?: number;
-  /** Studio photos; without it, the earlier 832×1040, 4 steps, 0.5 MP, padded prompt. */
+  /** Final studio photos; without it, the earlier 832×1040, 4 steps, 0.5 MP, padded prompt. */
   studio?: MlxStudioSettings;
+  /** The express preview made at import (MLX_EXPRESS_*); defaults to the final settings. */
+  express?: MlxStudioSettings;
   fetcher?: Fetcher;
 }
 
@@ -366,11 +372,16 @@ export class MlxPackshot implements PackshotGenerator {
   readonly configured: boolean;
   readonly estimatedCostCents = 0;
   readonly canvas: { width: number; height: number };
+  readonly expressCanvas: { width: number; height: number };
+  /** Whether final photos take the garment's close-up as a second reference (MLX_STUDIO_DETAIL_MP > 0). */
+  readonly usesDetail: boolean;
   private readonly opts: MlxOptions;
   constructor(opts: MlxOptions) {
     this.opts = opts;
     this.configured = !!opts.url;
     this.canvas = opts.studio ? { width: opts.studio.width, height: opts.studio.height } : { width: 832, height: 1040 };
+    this.expressCanvas = opts.express ? { width: opts.express.width, height: opts.express.height } : this.canvas;
+    this.usesDetail = !!opts.studio?.detailMp;
   }
   async available() {
     if (!this.opts.url) return false;
@@ -534,9 +545,10 @@ export class MlxPackshot implements PackshotGenerator {
       return null;
     }
   }
-  async generate(input: PackshotInput): Promise<PackshotOutput> {
+  async generate(input: PackshotInput, opts: { express?: boolean } = {}): Promise<PackshotOutput> {
     if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
-    const studio = this.opts.studio;
+    const studio = opts.express ? (this.opts.express ?? this.opts.studio) : this.opts.studio;
+    const detail = !opts.express && studio?.detailMp && input.detail ? { detail: input.detail.toString('base64'), detail_mp: studio.detailMp } : {};
     let res: Response;
     try {
       res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/edit`, {
@@ -549,6 +561,7 @@ export class MlxPackshot implements PackshotGenerator {
           width: input.width,
           height: input.height,
           ...(studio ? { steps: studio.steps, reference_mp: studio.referenceMp, pad_text: false } : { steps: 4 }),
+          ...detail,
         }),
         signal: AbortSignal.timeout(this.opts.timeoutMs),
       });
@@ -584,9 +597,19 @@ export class MlxPackshot implements PackshotGenerator {
   }
 }
 
-export function mlxStudioSettings(cfg: Pick<Config, 'MLX_STUDIO_SIZE' | 'MLX_STUDIO_STEPS' | 'MLX_STUDIO_REFERENCE_MP'>): MlxStudioSettings {
-  const [w, h] = cfg.MLX_STUDIO_SIZE.split('x').map(Number) as [number, number];
-  return { width: Math.floor(w / 16) * 16, height: Math.floor(h / 16) * 16, steps: cfg.MLX_STUDIO_STEPS, referenceMp: cfg.MLX_STUDIO_REFERENCE_MP };
+const toSettings = (size: string, steps: number, referenceMp: number, detailMp = 0): MlxStudioSettings => {
+  const [w, h] = size.split('x').map(Number) as [number, number];
+  return { width: Math.floor(w / 16) * 16, height: Math.floor(h / 16) * 16, steps, referenceMp, detailMp };
+};
+
+/** The final studio photo (MLX_STUDIO_*). */
+export function mlxStudioSettings(cfg: Pick<Config, 'MLX_STUDIO_SIZE' | 'MLX_STUDIO_STEPS' | 'MLX_STUDIO_REFERENCE_MP'> & Partial<Pick<Config, 'MLX_STUDIO_DETAIL_MP'>>): MlxStudioSettings {
+  return toSettings(cfg.MLX_STUDIO_SIZE, cfg.MLX_STUDIO_STEPS, cfg.MLX_STUDIO_REFERENCE_MP, cfg.MLX_STUDIO_DETAIL_MP ?? 0);
+}
+
+/** The express preview made at import (MLX_EXPRESS_*). */
+export function mlxExpressSettings(cfg: Pick<Config, 'MLX_EXPRESS_SIZE' | 'MLX_EXPRESS_STEPS' | 'MLX_EXPRESS_REFERENCE_MP'>): MlxStudioSettings {
+  return toSettings(cfg.MLX_EXPRESS_SIZE, cfg.MLX_EXPRESS_STEPS, cfg.MLX_EXPRESS_REFERENCE_MP);
 }
 
 export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, fetcher?: Fetcher): PackshotGenerator[] {
@@ -594,7 +617,7 @@ export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, 
     fashn: new FashnPackshot({ apiKey: cfg.FASHN_API_KEY, mode: cfg.FASHN_GENERATION_MODE, resolution: cfg.FASHN_RESOLUTION, centsPerCredit: cfg.FASHN_CENTS_PER_CREDIT, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     fal: new FalPackshot({ apiKey: cfg.FAL_KEY, endpoint: cfg.FAL_PACKSHOT_MODEL, costCents: cfg.FAL_COST_CENTS, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     comfy: new ComfyPackshot(imagegen, cfg.IMAGEGEN_PACKSHOT_WORKFLOW, !!cfg.IMAGEGEN_COMFY_URL),
-    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), fetcher }),
+    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), express: mlxExpressSettings(cfg), fetcher }),
   };
   const order = cfg.PACKSHOT_PROVIDERS.split(',')
     .map((s) => s.trim())

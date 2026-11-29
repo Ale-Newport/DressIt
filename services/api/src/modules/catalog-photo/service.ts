@@ -103,6 +103,8 @@ interface StoredAttempt extends CatalogAttemptDto {
   /** What the vision-language model saw differ from the user's photo (English, for diagnosis). */
   problems?: string[];
   imageId?: string | null;
+  /** Milliseconds of each step of the attempt: drawing it, the vision check, the namer and the verifier. */
+  timings?: { generateMs: number; checkMs?: number; identifyMs?: number; verifyMs?: number };
 }
 
 interface GenerationState {
@@ -113,6 +115,8 @@ interface GenerationState {
   skipped?: string | null;
   /** The garment's name from the local vision-language model, used in the prompt. */
   name?: GarmentName | null;
+  /** Milliseconds the complete description took (after an express preview, which only had the name). */
+  describeMs?: number;
   /** Express studio photo made at import (expressStudio), checked as the first attempt. */
   preview?: StoredPreview | null;
 }
@@ -283,11 +287,11 @@ export async function expressStudio(ctx: AppContext, userId: string, photo: Buff
   const nameMs = Date.now() - tName;
   if (!name || !CATEGORIES.has(name.category === 'swimwear' ? 'top' : name.category)) return null;
   const desc: GarmentDescription = { category: name.category === 'swimwear' ? 'top' : name.category, subcategory: '', colors: [], pattern: null, materials: [], text: null, brand: null };
-  const prompt = buildStudioPrompt(desc, { name: { name: name.name, category: name.category }, partial: !name.whole });
+  const prompt = buildStudioPrompt(desc, { name: { name: name.name, category: name.category }, partial: !name.whole, fidelity: true });
   let out;
   const tEdit = Date.now();
   try {
-    out = await mlx.generate({ photo: await studioInput(photo, null, false), mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...mlx.canvas });
+    out = await mlx.generate({ photo: await studioInput(photo, null, false), mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...mlx.expressCanvas }, { express: true });
   } catch {
     return null;
   }
@@ -1094,12 +1098,25 @@ const studio = (k: CatalogCheckResult) => !k.presentation.codes.some((c) => ['ba
 // --- generation -------------------------------------------------------------
 
 /** Stores a packshot for the garment the job belongs to *now* (the detection may have been accepted meanwhile). */
-/** Bytes of an image this job stored before (the express preview). */
-async function loadStored(ctx: AppContext, userId: string, imageId: string): Promise<Buffer | null> {
-  return withUser(ctx.db, userId, async (trx) => {
-    const row = await trx.selectFrom('garment_images').select('storage_key').where('id', '=', imageId).executeTakeFirst();
-    return row ? ctx.storage.get(row.storage_key) : null;
-  });
+/**
+ * The complete description of the garment by the local vision-language model (the same detection as a
+ * multi-garment import: name, description of every part, length, sleeves, closures…), the item whose box
+ * overlaps this garment's the most. Null when the model is unavailable or finds nothing.
+ */
+async function describeFully(ctx: AppContext, m: Material): Promise<NonNullable<Material['vlm']> | null> {
+  const vlm = localVlm(ctx);
+  if (!vlm) return null;
+  const found = await vlm.garments(await studioInput(m.photo, null, false));
+  if (!found?.length) return null;
+  const area = (b: [number, number, number, number]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const overlap = (a: [number, number, number, number], b: [number, number, number, number]) => {
+    const inter = area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]);
+    return inter / (area(a) + area(b) - inter || 1);
+  };
+  const box = m.bbox && m.bbox.every((v) => v <= 1.0001) ? m.bbox : null;
+  const best = [...found].sort((a, b) => (box ? overlap(b.box, box) - overlap(a.box, box) : area(b.box) - area(a.box)))[0]!;
+  if (box && overlap(best.box, box) < 0.2 && m.multiInPhoto) return null;
+  return { name: best.name, nameEs: best.nameEs, description: best.description, visible: best.visible, category: best.category, attributes: best.attributes ?? null };
 }
 
 /**
@@ -1137,8 +1154,9 @@ async function storePackshot(ctx: AppContext, userId: string, jobId: string, m: 
 }
 
 /** The instruction for the generator: studio photo first (default) or the earlier white packshot. */
-function studioPrompt(ctx: AppContext, desc: GarmentDescription, multi: boolean, corrections: string[] = [], name: GarmentName | null = null, description: string | null = null, partial = false, fixes: string[] = [], traits: { length?: string | null; topHandle?: boolean | null } = {}) {
-  if (ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio') return buildStudioPrompt(desc, { multi, corrections, name, description, partial, fixes, ...traits });
+function studioPrompt(ctx: AppContext, desc: GarmentDescription, multi: boolean, corrections: string[] = [], name: GarmentName | null = null, description: string | null = null, partial = false, fixes: string[] = [], traits: { length?: string | null; topHandle?: boolean | null; detailReference?: boolean } = {}) {
+  // fidelity: colours, mixes of colours, prints and logos copied as the photo shows them (the final photo).
+  if (ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio') return buildStudioPrompt(desc, { multi, corrections, name, description, partial, fixes, fidelity: true, ...traits });
   const prompt = buildPackshotPrompt(desc, corrections);
   if (multi) prompt.prompt += ' The photograph shows several items: use ONLY this garment and ignore the others.';
   return prompt;
@@ -1170,11 +1188,18 @@ export function checkTarget(ctx: Pick<AppContext, 'cfg'>, m: Pick<Material, 'des
   return { kind: 'studio', category: m.desc.category, subcategory: m.desc.subcategory };
 }
 
-/** What a generated studio cutout shows, named by the local vision-language model (on grey, as a product photo); null if unavailable. */
-async function identifyShown(ctx: AppContext, cutout: Buffer): Promise<GarmentName | null> {
+/** A promise's value and how long it took (for the attempt's timings). */
+async function timed<T>(fn: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const t0 = Date.now();
+  const value = await fn();
+  return { value, ms: Date.now() - t0 };
+}
+
+/** What a studio photo (or a cutout, laid on the studio grey) shows, named by the local vision-language model; null if unavailable. */
+async function identifyShown(ctx: AppContext, image: Buffer): Promise<GarmentName | null> {
   const vlm = localVlm(ctx);
   if (!vlm) return null;
-  const onGrey = await sharp(cutout).flatten({ background: '#e8e8e8' }).jpeg({ quality: 90 }).toBuffer().catch(() => null);
+  const onGrey = await sharp(image).flatten({ background: '#e8e8e8' }).jpeg({ quality: 90 }).toBuffer().catch(() => null);
   return onGrey ? vlm.identify(onGrey) : null;
 }
 
@@ -1250,6 +1275,23 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
   // The garment as the vision-language model saw it: at import, in the whole photo (name, description
   // of the complete item, partly visible?), or now, from the marked region (~1 s). The editor draws
   // what the prompt names and describes, and the classifier's label is often wrong.
+  // The express preview only needed the garment's name: the final photo needs the whole description
+  // (closures, trims, prints, colour of every part) and the attributes the checks compare.
+  let describeMs: number | undefined;
+  if (studio && m.vlm && m.vlm.description === m.vlm.name) {
+    const tDescribe = Date.now();
+    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: 'Estudiando cada detalle de tu prenda…' } });
+    const full = await describeFully(ctx, m).catch(() => null);
+    describeMs = Date.now() - tDescribe;
+    if (full) {
+      m.vlm = full;
+      await withUser(ctx.db, userId, (trx) =>
+        m.job.detection_id
+          ? trx.updateTable('import_detections').set({ predicted: sql`jsonb_set(predicted, '{vlm}', ${JSON.stringify(full)}::jsonb)` }).where('id', '=', m.job.detection_id).execute()
+          : Promise.resolve([]),
+      ).catch(() => undefined);
+    }
+  }
   const name: GarmentName | null = !studio
     ? null
     : m.vlm
@@ -1293,8 +1335,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // Only when it drew another kind of item: for details (a handle, a hatband) the restored cutouts were
     // no better in the blind check, and a cutout in pieces is refused by the server.
     let restoring = studio && gen.id === 'mlx' && n === total && n > 1 && !partial && !!name && laidOut && corrections.includes('identity');
-    const checkingPreview = n === 1 && prevAttempts === 0 && !!preview;
-    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: checkingPreview ? 'Comprobando la foto de estudio…' : n === 1 ? 'Creando la foto de estudio de tu prenda…' : `Mejorando la foto (intento ${n} de ${total})…` } });
+    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: n === 1 ? (preview ? 'Creando la foto final en alta calidad…' : 'Creando la foto de estudio de tu prenda…') : `Mejorando la foto (intento ${n} de ${total})…` } });
     const blocked = await withUser(ctx.db, userId, (trx) => allowance(ctx, trx, 'generation', gen.estimatedCostCents, gen.id === 'mlx' || gen.id === 'comfy'));
     if (blocked) {
       // A paid provider's limit or budget does not stop the free local ones (they have their own quota).
@@ -1303,20 +1344,23 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
       continue;
     }
     const traits = attributesOf(m.vlm?.attributes);
-    const prompt = studioPrompt(ctx, desc, located, corrections, name, description, partial, fixes, { length: traits?.length ?? null, topHandle: traits ? traits.top_handle : null });
+    // The garment's own region at full resolution as a second reference (MLX only): logos, lettering and
+    // knit or weave read at the size they are drawn.
+    const detail = gen instanceof MlxPackshot && gen.usesDetail && m.bbox ? await cropAround(m.photo, m.bbox, 1536, 0.04).catch(() => null) : null;
+    const prompt = studioPrompt(ctx, desc, located, corrections, name, description, partial, fixes, { length: traits?.length ?? null, topHandle: traits ? traits.top_handle : null, detailReference: !!detail });
     const t0 = Date.now();
     let out;
     try {
       const seed = Math.floor(Math.random() * 2 ** 31);
-      // The express studio photo made at import is the first attempt: checked like any other, nothing generated.
-      const express = checkingPreview ? await loadStored(ctx, userId, preview!.imageId) : null;
-      // Stored with a transparent background for the app: checked on the studio grey it was made on.
-      out = express ? { image: await sharp(express).flatten({ background: '#ebebeb' }).png().toBuffer(), model: preview!.model, costCents: 0 } : null;
-      if (!out) out = restoring && gen instanceof MlxPackshot ? await gen.restore({ cutout: m.cutout, name: name!.name, description, seed }).catch(() => null) : null;
+      // The express preview is never the final photo (it is smoother and loses fine detail): the final one
+      // is made at full quality, with the garment's own close-up as a second reference for its details.
+      out = restoring && gen instanceof MlxPackshot ? await gen.restore({ cutout: m.cutout, name: name!.name, description, seed }).catch(() => null) : null;
       if (!out) {
         restoring = false; // not restorable (a cutout in pieces): a normal attempt
-        out = await gen.generate({ photo: m.generatorInput, mime: 'image/jpeg', prompt, seed, ...(gen.canvas ?? CANVAS) });
-        out = { ...out, image: gen.id === 'mlx' ? await upscaleStudio(out.image) : out.image };
+        out = await gen.generate({ photo: m.generatorInput, mime: 'image/jpeg', prompt, seed, ...(gen.canvas ?? CANVAS), detail });
+        // ×2 before the checks and storing: the OCR check cannot read small lettering at 832 px (a printed
+        // checklist on a tee read as no text at all, and every attempt failed), and the app shows it full width.
+        if (gen.id === 'mlx') out = { ...out, image: await upscaleStudio(out.image) };
         await recordUsage(ctx, userId, gen.id, out.costCents);
         await update(ctx, userId, id, { cost_cents: sql`cost_cents + ${out.costCents}` });
       }
@@ -1330,8 +1374,13 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // (A studio photo is colour-matched on its cutout by the vision check instead: this fix assumes a white background.)
     const tone = ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio' ? null : await fixDarkGarmentTone(m.cutout, out.image).catch(() => null);
     if (tone) out = { ...out, image: tone.image };
+    const timings: NonNullable<StoredAttempt['timings']> = { generateMs: Date.now() - t0 };
     await update(ctx, userId, id, { stage: { step: 3, total: 3, label: 'Comprobando que es fiel a tu prenda…' } });
     let check: CatalogCheckResult;
+    const tCheck = Date.now();
+    // What the studio photo shows, named by the vision-language model (GPU) while the vision service (CPU)
+    // checks it: the photo is already on the studio grey the namer is shown cutouts on.
+    const identifying = studio && name && !restoring ? timed(() => identifyShown(ctx, out.image).catch(() => null)) : null;
     try {
       check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text, partial });
     } catch {
@@ -1339,6 +1388,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
       unchecked = { image: out.image, model: out.model, n: prevAttempts + n, ms: Date.now() - t0, provider: gen.id };
       break;
     }
+    timings.checkMs = Date.now() - tCheck;
     // Is it the same kind of item? The vision-language model names what the studio photo shows and it
     // is compared with the garment's name (black heels drawn as brown loafers, shorts drawn as jeans, a
     // tailcoat drawn as an overcoat). The colour-and-texture check cannot see that.
@@ -1346,13 +1396,17 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // The restored photo is the garment's own cutout: it is this item by construction (the namer called
     // the real tailcoat "a jacket"), so only its presentation and colours are checked.
     if (studio && name && !restoring) {
-      const shown = check.cutout_png_base64 ? await identifyShown(ctx, Buffer.from(check.cutout_png_base64, 'base64')) : null;
+      const named = identifying ? await identifying : null;
+      const shown = named?.value ?? null;
+      if (named) timings.identifyMs = named.ms;
       if (shown && sameKindOfItem(name.name, shown.name, { garment: m.desc.category, shown: shown.category }) === false) {
         check = { ...check, fidelity: { ...check.fidelity, passed: false, codes: [...check.fidelity.codes, 'identity'], reasons: [...check.fidelity.reasons, `Muestra otra prenda (${shown.name}).`] } };
       } else if (check.cutout_png_base64) {
         // Same kind of item: does it look like THIS one (length, cut, details)? What differs goes, as
         // the look it must have, into the next attempt's prompt.
+        const tVerify = Date.now();
         const verdict = await verifyShown(ctx, m, name, partial, Buffer.from(check.cutout_png_base64, 'base64'));
+        timings.verifyMs = Date.now() - tVerify;
         if (verdict && !verdict.ok) {
           // Another kind of item, or a whole other garment drawn with it (a tailcoat as a suit with
           // trousers), counts as identity: only that sends the last attempt to the restored cutout.
@@ -1364,7 +1418,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
       }
     }
     const codes = [...check.presentation.codes, ...check.fidelity.codes];
-    const attemptRow: StoredAttempt = { n: prevAttempts + n, provider: checkingPreview && out.model === preview?.model ? 'mlx' : gen.id, model: out.model, ms: Date.now() - t0, check: checkDto(check), error: null, codes, ...(problems.length ? { problems } : {}) };
+    const attemptRow: StoredAttempt = { n: prevAttempts + n, provider: gen.id, model: out.model, ms: Date.now() - t0, check: checkDto(check), error: null, codes, timings, ...(problems.length ? { problems } : {}) };
     attempts.push(attemptRow);
     // Fidelity failures weigh more than presentation ones: a pretty photo of another garment is worse.
     const score = (check.fidelity.passed ? 2 : 0) + (check.presentation.passed ? 1 : 0) + check.fidelity.similarity - 0.05 * codes.length;
@@ -1388,7 +1442,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
   const cutoutPng = best.check.cutout_png_base64 ? Buffer.from(best.check.cutout_png_base64, 'base64') : best.image;
   const imageId = await storePackshot(ctx, userId, id, m, cutoutPng, best.model);
   best.attempt.imageId = imageId;
-  const generation: GenerationState = { attempts: allAttempts, passed, model: best.model, promptVersion: studioPrompt(ctx, desc, located).version, name };
+  const generation: GenerationState = { attempts: allAttempts, passed, model: best.model, promptVersion: studioPrompt(ctx, desc, located).version, name, ...(describeMs !== undefined ? { describeMs } : {}) };
   if (!(await update(ctx, userId, id, { generated_image_id: imageId }))) return; // dismissed meanwhile
   if (passed) {
     const completed = partial ? ' Parte de la prenda no se veía en tu foto: la hemos completado; comprueba que es como la tuya.' : '';

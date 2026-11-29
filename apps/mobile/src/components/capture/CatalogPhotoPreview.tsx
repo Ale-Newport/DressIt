@@ -59,7 +59,7 @@ export function CatalogPhotoPreview({ summary: c, importJobId, detectionId }: { 
             <CutoutImage image={c.preview} variant="thumb" inset={0.04} compactLabel />
           </View>
           <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-            Vista previa de la foto de estudio. La estamos comprobando con tu foto.
+            Vista previa de la foto de estudio. En menos de un minuto llega la versión final en alta calidad.
           </Text>
         </View>
       ) : null}
