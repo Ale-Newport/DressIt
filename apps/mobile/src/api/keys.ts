@@ -49,4 +49,8 @@ export const qk = {
     simulate: (kind: string, id: string, occasion?: string) => ['shopping', 'simulate', kind, id, occasion ?? ''] as const,
   },
   wishlist: ['wishlist'] as const,
+  calendar: {
+    all: ['calendar'] as const,
+    looks: (from: string, to: string) => ['calendar', 'looks', from, to] as const,
+  },
 };
