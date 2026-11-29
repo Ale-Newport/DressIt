@@ -162,6 +162,10 @@ foto final, [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-
    pasa las comprobaciones **sustituye sola a la vista previa y a la foto de la prenda** (la del usuario se
    conserva); si no, se genera otra con las correcciones. Comparativa y tiempos:
    [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-calidad-2026-11-29.md).
+4. **Colores, texturas y zapatos** (29/11, noche): el VLM describe el tono exacto (claridad, apagado o
+   vivo, jaspeado o lavado), la textura y el corte del pantalón; regenerar describe la prenda entera como
+   al importar; una prenda clara no se oscurece al corregir el color; los zapatos van en par, separados y
+   con las punteras hacia la cámara (en tres cuartos klein los solapaba).
 
 Un prompt que no nombra la prenda no sirve: klein compone un conjunto entero alrededor (vaqueros con
 camisa vaquera, sombrero y zapatillas). Con el nombre corto basta para colocar cada tipo de prenda.

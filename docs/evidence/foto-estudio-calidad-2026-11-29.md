@@ -128,3 +128,47 @@ intento de ~35 s:
   foto, que puede no ser el real de la prenda.
 - La medida es de un Mac con la GPU libre; con macOS indexando (`mediaanalysisd`) o un simulador
   arrancado, todo tarda más.
+
+## 6. Segunda ronda: fotos reales del iPhone (29/11, noche)
+
+Al probarlo en el móvil quedaban tres problemas: tonos y texturas que no eran los de la prenda, vaqueros
+genéricos (color y forma) y zapatos colocados de forma rara, con un pie encima del otro. Se revisaron las
+fotos reales de la cuenta del usuario (foto, vista previa y foto final de cada prenda). Esas fotos no se
+copian a este repositorio. Las pruebas se hicieron con copias en la cuenta de pruebas.
+
+Causas encontradas:
+
+- **Regenerar desde la prenda no describía la prenda**: el trabajo solo tenía el nombre («Blue and White High
+  Top Sneakers»), y klein dibujó unas botas de lona azul marino para unas zapatillas de piel blanca con ante
+  azul claro. Ahora se describe entera antes de generar, como al importar.
+- **El VLM nombraba los colores con palabras sencillas** («white», «blue», «tan», «olive green»), por
+  instrucción del prompt, y klein pinta el color de catálogo de esa palabra. Ahora pide el tono exacto:
+  claridad, si es apagado o vivo, si es jaspeado, lavado o desteñido, cómo se vería con luz de día; en
+  vaqueros, el lavado; en pantalones, el corte de la pierna. También la textura de la superficie (felpa,
+  punto, sarga, ante, lona…). La descripción puede tener hasta 600 caracteres (antes 400).
+- **«Smooth» y «even»** en la descripción hacían que klein alisara el jaspeado y las rayas finas: se quitan de
+  la descripción (salvo en piel, ante y similares), y la frase del estilista ya no pide «smooth» sino
+  conservar la textura del tejido.
+- **La corrección de color oscurecía prendas claras fotografiadas con poca luz**: la sudadera gris claro
+  mide en la foto lo mismo que un polo negro con flash, y salía gris medio. Una prenda que el VLM llama clara
+  (blanca, gris claro, beis…) ya no se oscurece.
+- **Zapatos**: en vista de tres cuartos, klein solapa un zapato con el otro. Ahora el par va lado a lado,
+  separado, con las punteras hacia la cámara. Se probó un solo zapato de perfil cuando la foto es lateral,
+  pero el VLM no distingue bien si la foto es lateral o cenital, y un perfil inventado salió peor.
+  Comparativa: [generacion/zapatos-par-separado-2026-11-29.jpg](generacion/zapatos-par-separado-2026-11-29.jpg).
+
+Resultado en 11 fotos (8 del usuario y 3 del conjunto de evaluación), con el flujo completo por el túnel:
+
+- Bien: las dos parejas de zapatillas (separadas, con los detalles de la foto: plantilla de cuadros, piel
+  blanca y ante azul claro), la camisa (azul claro con rayas finas; antes azul medio liso), el chino (tostado;
+  antes salía crema), las dos sudaderas (claras, jaspeadas; antes una salía gris medio y otra blanco puro),
+  los vaqueros doblados (lavado oscuro con desgaste) y las botas.
+- Sigue fallando: el pantalón de chándal sale gris azulado (el VLM lo ve así en esa foto; es verde grisáceo)
+  y las chanclas con logo en relieve salen con un logo dorado inventado.
+- Compromiso: un zapato fotografiado de lado (las zapatillas de lucha) pierde en la vista frontal parte del
+  dibujo lateral (las rayas se ven menos y la firma no se ve).
+- El VLM duda en colores límite: la misma foto del chino salió una vez «light beige» y otra «tan» según
+  pequeñas diferencias de píxeles.
+- Tiempos de esta ronda: no son comparables con los de arriba, porque el Mac tenía un simulador de iPhone
+  arrancado, Spotlight indexando y `mediaanalysisd` analizando fotos. La vista previa tardó 10-14 s y la
+  foto final 65-95 s con un intento (más con reintentos).
