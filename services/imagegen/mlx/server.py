@@ -9,11 +9,13 @@
 
 Both are loaded once and kept in memory.
 
-    POST /v1/garments {"image": <base64 JPEG/PNG of the whole photo>}
+    POST /v1/garments {"image": <base64 JPEG/PNG of the whole photo>, "fast": bool = false}
                     → {"items": [{"box": [x0, y0, x1, y1] (0–1), "name", "name_es", "description",
                                    "category", "visible": "whole"|"partial", "attributes"}], "seconds": float}
     POST /v1/identify {"image": <base64 studio photo of one item>} → {"name", "colour", "category", ...}
-                    (what a generated photo actually shows, to check it against the garment)
+                    (what a generated photo actually shows, to check it against the garment); with
+                    "photo": true, the main item of the user's own photo (+ "name_es"), ~1 s, for the
+                    express studio photo
     POST /v1/describe {"image": <base64 JPEG/PNG with the item inside a red rectangle>}
                     → {"name": str, "colour": str, "category": str, "whole": bool, "seconds": float}
     POST /v1/verify {"photo": <base64, the garment in a red rectangle>, "image": <base64 studio photo>,
@@ -24,7 +26,7 @@ Both are loaded once and kept in memory.
     POST /v1/restore {"cutout": <base64 PNG with alpha>, "name": str, "description": str, "strength": 0.65}
                     → image/png (the item's own cutout cleaned into a studio photo)
     POST /v1/edit   {"image": <base64 JPEG/PNG>, "prompt": str, "seed": int, "width": int, "height": int,
-                     "steps": int = 4, "reference_mp": float = 0.5}
+                     "steps": int = 4, "reference_mp": float = 0.5, "pad_text": bool = true}
                     → image/png (the generated studio photo)
     POST /v1/tryon  {"person": <base64>, "garments": [<base64>, … up to 4], "prompt": str, "seed": int,
                      "person_mp": 0.45, "garment_mp": 0.15, "output_mp": 0.5}
@@ -53,7 +55,7 @@ from PIL import Image, ImageOps
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from attrs import TARGET_MARKED, TARGET_PRODUCT, attributes_prompt, compare_attributes, fix_from, item_aspect, parse_attributes
-from garments import GARMENTS_PROMPT, TRANSLATE_PROMPT, TRYON_CHECK_PROMPT, clean_garments, looks_spanish, parse_worn
+from garments import FAST_GARMENTS_PROMPT, GARMENTS_PROMPT, TRANSLATE_PROMPT, TRYON_CHECK_PROMPT, clean_garments, looks_spanish, parse_worn
 
 MODEL_NAME = "FLUX.2 klein 4B (MLX)"
 QUANTIZE = int(os.environ.get("MLX_QUANTIZE", "0")) or None  # fp16, unquantised: fastest and best (14 s vs 16 s q8)
@@ -85,6 +87,19 @@ IDENTIFY_PROMPT = (
     '{"name": "<2-5 word product name with colour and type, e.g. Red Hooded Sweatshirt, Black Pointed Toe Heels>", '
     '"colour": "<main colour in plain words>", '
     '"category": "<top|bottom|one_piece|outerwear|footwear|accessory|swimwear|not_clothing>", "whole": true}'
+)
+
+# The express studio photo needs only the garment's name (the editor draws what the prompt names): read
+# from a small copy of the user's photo with a short answer, ~1 s, before the full detection.
+NAME_PROMPT = (
+    "This photo shows clothes or a fashion accessory: laid out, hanging, displayed or worn by a person. Name the "
+    "single main item (the largest, most central one; for a person, their most visible garment). Reply with JSON "
+    'only: {"name": "<2-5 word English shop name with colour and type, e.g. Red Hooded Sweatshirt, Light Blue '
+    'Straight Jeans; plain colour words as it looks>", "name_es": "<the same name as a shop in Spain writes it, '
+    'e.g. Cárdigan de punto trenzado marrón, Sudadera con capucha negra, Vaqueros rectos azul claro; a cardigan '
+    'is a cárdigan, a vest or waistcoat a chaleco>", "colour": '
+    '"<main colour>", "category": "<top|bottom|one_piece|outerwear|footwear|accessory|swimwear|not_clothing>", '
+    '"whole": <true if the complete item is visible; false if part of it is hidden or cut by the frame>}'
 )
 
 _model = None
@@ -197,15 +212,16 @@ def _vlm_image(image_b64: str, side: int) -> Image.Image:
     return img
 
 
-def _ask_vlm(image_b64: str | list[str], question: str, max_tokens: int) -> tuple[str, float]:
-    """One deterministic answer of the VLM about one or more images (runs on the worker thread)."""
+def _ask_vlm(image_b64: str | list[str], question: str, max_tokens: int, side: int | None = None) -> tuple[str, float]:
+    """One deterministic answer of the VLM about one or more images (runs on the worker thread). ``side``:
+    longest side the photo is shrunk to (1024 by default; the fast detection uses 768)."""
     from mlx_vlm import generate as vlm_generate
     from mlx_vlm.prompt_utils import apply_chat_template
 
     if VLM_ID == "none":
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
     images = [image_b64] if isinstance(image_b64, str) else image_b64
-    imgs = [_vlm_image(b, 1024 if len(images) == 1 else 768) for b in images]
+    imgs = [_vlm_image(b, side or (1024 if len(images) == 1 else 768)) for b in images]
     m, processor = vlm()
     # Qwen3.5 reasons aloud before answering unless thinking is off; the answer must be JSON only.
     extra = {"enable_thinking": False} if "qwen" in VLM_ID.lower() else {}
@@ -244,6 +260,16 @@ def identify(body: dict) -> dict:
 
 
 def _identify(body: dict) -> dict:
+    # photo: the user's own photo (express studio photo), not a studio photo: a small copy is enough.
+    if body.get("photo"):
+        text, dt = _ask_vlm(body["image"], NAME_PROMPT, 90, 512)
+        out = parse_description(text)
+        try:
+            d = json.loads(text[text.find("{") : text.rfind("}") + 1])
+            out["name_es"] = str(d.get("name_es") or "").strip()[:80]
+        except (ValueError, json.JSONDecodeError):
+            out["name_es"] = ""
+        return {**out, "seconds": dt}
     text, dt = _ask_vlm(body["image"], IDENTIFY_PROMPT, 120)
     return {**parse_description(text), "seconds": dt}
 
@@ -320,6 +346,7 @@ def _restore(body: dict) -> tuple[bytes, float]:
     if not 0.3 <= strength <= 0.9:
         raise ValueError("strength between 0.3 and 0.9")
     m = img2img_model()
+    m.tokenizers["qwen3"].padding = "max_length"  # shared with the editor, which may have unpadded it
     with tempfile.TemporaryDirectory() as tmp:
         p = os.path.join(tmp, "start.png")
         start.save(p)
@@ -347,7 +374,9 @@ def garments(body: dict) -> dict:
 
 
 def _garments(body: dict) -> dict:
-    text, dt = _ask_vlm(body["image"], GARMENTS_PROMPT, 1800)
+    # fast: a photo of one garment while its express studio photo is made (short answer, smaller image).
+    fast = bool(body.get("fast"))
+    text, dt = _ask_vlm(body["image"], FAST_GARMENTS_PROMPT if fast else GARMENTS_PROMPT, 900 if fast else 1800, 768 if fast else None)
     items = clean_garments(text)
     # The editor only understands English: a name or description written in Spanish is translated.
     for it in items:
@@ -425,6 +454,10 @@ def _edit(body: dict, refs: list[Image.Image], width: int, height: int) -> tuple
     if width * height > MAX_PIXELS or not (1 <= steps <= 12):
         raise ValueError("bad size or steps")
     m = model()
+    # The text encoder pads every prompt to 512 tokens and the transformer attends to all of them at each
+    # step. Unpadded (pad_text false: only the prompt's own ~150-300 tokens) the express photo is ~10 %
+    # faster with the same look (services/imagegen/README.md, "Foto exprés").
+    m.tokenizers["qwen3"].padding = "max_length" if body.get("pad_text", True) else "longest"
     with tempfile.TemporaryDirectory() as tmp:
         paths = []
         for i, r in enumerate(refs):

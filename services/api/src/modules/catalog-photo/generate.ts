@@ -35,6 +35,8 @@ export interface PackshotOutput {
   image: Buffer;
   model: string;
   costCents: number;
+  /** Generation time reported by the server (MLX), without queueing. */
+  seconds?: number;
 }
 
 export interface PackshotGenerator {
@@ -338,6 +340,24 @@ export function attributesOf(v: unknown): GarmentAttributes | null {
  * generates one image at a time. Same weights as the ComfyUI `packshot-fast` workflow, without
  * ComfyUI's graph, GGUF dequantisation and MPS overhead.
  */
+/** How the MLX server makes studio photos (MLX_STUDIO_*): output size, denoising steps, reference megapixels. */
+export interface MlxStudioSettings {
+  width: number;
+  height: number;
+  steps: number;
+  referenceMp: number;
+}
+
+interface MlxOptions {
+  url?: string;
+  timeoutMs: number;
+  /** Try-on steps (default 4). */
+  steps?: number;
+  /** Studio photos; without it, the earlier 832×1040, 4 steps, 0.5 MP, padded prompt. */
+  studio?: MlxStudioSettings;
+  fetcher?: Fetcher;
+}
+
 export class MlxPackshot implements PackshotGenerator {
   readonly id = 'mlx' as const;
   readonly label = 'MLX (este Mac)';
@@ -345,11 +365,12 @@ export class MlxPackshot implements PackshotGenerator {
   readonly requires = ['IMAGEGEN_MLX_URL'];
   readonly configured: boolean;
   readonly estimatedCostCents = 0;
-  readonly canvas = { width: 832, height: 1040 };
-  private readonly opts: { url?: string; timeoutMs: number; steps?: number; fetcher?: Fetcher };
-  constructor(opts: { url?: string; timeoutMs: number; steps?: number; fetcher?: Fetcher }) {
+  readonly canvas: { width: number; height: number };
+  private readonly opts: MlxOptions;
+  constructor(opts: MlxOptions) {
     this.opts = opts;
     this.configured = !!opts.url;
+    this.canvas = opts.studio ? { width: opts.studio.width, height: opts.studio.height } : { width: 832, height: 1040 };
   }
   async available() {
     if (!this.opts.url) return false;
@@ -439,13 +460,14 @@ export class MlxPackshot implements PackshotGenerator {
    * detector, a pair of shoes), with its box and a description of the complete item. Null when the
    * server is unavailable or answers nothing usable: the vision service's detector is used instead.
    */
-  async garments(photo: Buffer): Promise<FoundGarment[] | null> {
+  async garments(photo: Buffer, opts: { fast?: boolean } = {}): Promise<FoundGarment[] | null> {
     if (!this.opts.url) return null;
     try {
       const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/garments`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ image: photo.toString('base64') }),
+        // fast: a photo of one garment; a one-sentence description and the checks' attributes (~3× quicker).
+        body: JSON.stringify({ image: photo.toString('base64'), ...(opts.fast ? { fast: true } : {}) }),
         // The server answers one request at a time: a detection (~20-30 s) waits behind the ones and the
         // studio photos (~20-50 s each) already in line, easily past 2 min when several photos are
         // imported at once. Waiting beats the fallback detector, which names nothing.
@@ -514,20 +536,57 @@ export class MlxPackshot implements PackshotGenerator {
   }
   async generate(input: PackshotInput): Promise<PackshotOutput> {
     if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
+    const studio = this.opts.studio;
     let res: Response;
     try {
       res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/edit`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ image: input.photo.toString('base64'), prompt: input.prompt.prompt, seed: input.seed, width: input.width, height: input.height, steps: this.opts.steps ?? 4 }),
+        body: JSON.stringify({
+          image: input.photo.toString('base64'),
+          prompt: input.prompt.prompt,
+          seed: input.seed,
+          width: input.width,
+          height: input.height,
+          ...(studio ? { steps: studio.steps, reference_mp: studio.referenceMp, pad_text: false } : { steps: 4 }),
+        }),
         signal: AbortSignal.timeout(this.opts.timeoutMs),
       });
     } catch (e) {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
     if (!res.ok) throw new GenerationError(`El generador local MLX respondió ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status >= 500);
-    return { image: Buffer.from(await res.arrayBuffer()), model: this.model, costCents: 0 };
+    return { image: Buffer.from(await res.arrayBuffer()), model: this.model, costCents: 0, seconds: Number(res.headers.get('x-generation-seconds') ?? 0) || undefined };
   }
+  /**
+   * The main garment of the user's own photo, named in ~1 s from a small copy (English name for the
+   * editor, Spanish name for the app): all the express studio photo needs to start. A prompt that names
+   * no garment does not work: the editor then lays out a whole outfit around it.
+   */
+  async quickName(photo: Buffer): Promise<(GarmentName & { nameEs: string }) | null> {
+    if (!this.opts.url) return null;
+    try {
+      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/identify`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ image: photo.toString('base64'), photo: true }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) return null;
+      const d = (await res.json()) as Partial<GarmentName> & { name_es?: string };
+      const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
+      const category = typeof d.category === 'string' ? d.category.trim().toLowerCase() : '';
+      if (!name || category === 'not_clothing') return null;
+      return { name, nameEs: (typeof d.name_es === 'string' && d.name_es.trim().slice(0, 80)) || name, colour: typeof d.colour === 'string' ? d.colour.trim().slice(0, 40) : '', category, whole: d.whole !== false };
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function mlxStudioSettings(cfg: Pick<Config, 'MLX_STUDIO_SIZE' | 'MLX_STUDIO_STEPS' | 'MLX_STUDIO_REFERENCE_MP'>): MlxStudioSettings {
+  const [w, h] = cfg.MLX_STUDIO_SIZE.split('x').map(Number) as [number, number];
+  return { width: Math.floor(w / 16) * 16, height: Math.floor(h / 16) * 16, steps: cfg.MLX_STUDIO_STEPS, referenceMp: cfg.MLX_STUDIO_REFERENCE_MP };
 }
 
 export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, fetcher?: Fetcher): PackshotGenerator[] {
@@ -535,7 +594,7 @@ export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, 
     fashn: new FashnPackshot({ apiKey: cfg.FASHN_API_KEY, mode: cfg.FASHN_GENERATION_MODE, resolution: cfg.FASHN_RESOLUTION, centsPerCredit: cfg.FASHN_CENTS_PER_CREDIT, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     fal: new FalPackshot({ apiKey: cfg.FAL_KEY, endpoint: cfg.FAL_PACKSHOT_MODEL, costCents: cfg.FAL_COST_CENTS, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     comfy: new ComfyPackshot(imagegen, cfg.IMAGEGEN_PACKSHOT_WORKFLOW, !!cfg.IMAGEGEN_COMFY_URL),
-    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
+    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), fetcher }),
   };
   const order = cfg.PACKSHOT_PROVIDERS.split(',')
     .map((s) => s.trim())

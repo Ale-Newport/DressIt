@@ -5,6 +5,7 @@
 import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { recoverInterruptedJobs } from '../../src/modules/catalog-photo/service.ts';
 import { runRetention } from '../../src/modules/maintenance/retention.ts';
 import { catalogState, multipart, registerUser, setupApp, startFixtureStore, testImage, type TestApp } from './helpers.ts';
 
@@ -19,7 +20,7 @@ afterAll(async () => {
   await t?.close();
 });
 beforeEach(() => {
-  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null });
+  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [] });
 });
 
 type Auth = Record<string, string>;
@@ -155,7 +156,7 @@ describe('catalogue photo: official store photo first', () => {
 });
 
 describe('catalogue photo: AI packshot when there is no official photo', () => {
-  it('re-arranges the garment, retries with corrections until it passes, and the user confirms it', async () => {
+  it('re-arranges the garment, retries with corrections until it passes, and uses it once the garment is added', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
     catalogState.failPresentation = 1; // first attempt: sleeves not symmetric
@@ -176,11 +177,14 @@ describe('catalogue photo: AI packshot when there is no official photo', () => {
     expect(catalogState.prompts[1]).toMatch(/previous attempt was not arranged properly/);
     expect(job.generated).toMatchObject({ generatedBy: 'fake-packshot', isCutout: true });
     const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
+    // A studio photo that passed every check becomes the garment's photo with no extra tap (2026-11-29).
+    expect(await getJob(u.auth, job.id)).toMatchObject({ choice: 'generated', status: 'confirmed' });
     let detail = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
-    expect(detail.image.generatedBy).toBeUndefined(); // nothing changes until the user chooses
-    expect((await t.app.inject({ method: 'POST', url: `/v1/catalog-photos/${job.id}/choose`, headers: u.auth, payload: { choice: 'generated' } })).json()).toMatchObject({ choice: 'generated', status: 'confirmed' });
-    detail = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
     expect(detail.image).toMatchObject({ id: job.generated.id, generatedBy: 'fake-packshot' });
+    // The user can go back to their own photo.
+    expect((await t.app.inject({ method: 'POST', url: `/v1/catalog-photos/${job.id}/choose`, headers: u.auth, payload: { choice: 'original' } })).json()).toMatchObject({ choice: 'original' });
+    detail = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
+    expect(detail.image.generatedBy).toBeUndefined();
     expect(detail.images.some((i: { isCutout: boolean; generatedBy?: string }) => i.isCutout && !i.generatedBy)).toBe(true); // original kept
     // Cost and usage are recorded per provider.
     const usage = await asAdmin(async (c) => (await c.query("select calls, cost_cents::float as cost from external_api_usage where user_id = $1 and provider = 'fal'", [u.id])).rows[0]);
@@ -305,5 +309,71 @@ describe('catalogue photo: garments found by the vision-language model (as Alta 
     expect(catalogState.prompts[1]).toMatch(/drew a different kind of item\. It must be exactly this black pointed toe heels/);
     expect(cp.status).toBe('needs_user');
     expect(cp.message).toMatch(/Muestra otra prenda \(Brown Leather Loafers\)/);
+  });
+});
+
+describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
+  it('names the garment, makes its studio photo while it is recognised and checks that photo first, then uses it with no extra tap', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    // A studio photo as klein makes it: the garment on a plain light grey background.
+    catalogState.mlxEdit = await sharp({ create: { width: 576, height: 720, channels: 3, background: '#e9e9e9' } })
+      .composite([{ input: await packshot(), left: 64, top: 80 }])
+      .png()
+      .toBuffer();
+    const imp = await importPhoto(u.auth);
+    const det = imp.detections[0] as unknown as { id: string; predicted: { vlm?: { name: string } }; catalogPhoto: { id: string } };
+    // The quick look named the detection, and the express photo was drawn for that name.
+    expect(det.predicted.vlm?.name).toBe('Blue Cotton T-Shirt');
+    expect(catalogState.mlxEditPrompts).toHaveLength(1);
+    expect(catalogState.mlxEditPrompts![0]).toMatch(/exact blue cotton t-shirt from the reference photo/);
+    const cp = await getJob(u.auth, det.catalogPhoto.id);
+    // The job generated nothing: its first attempt was the express photo, and it passed.
+    expect(catalogState.prompts).toHaveLength(0);
+    expect(cp.attempts).toHaveLength(1);
+    expect(cp.attempts[0]).toMatchObject({ provider: 'mlx', model: expect.stringMatching(/exprés/) });
+    expect(cp).toMatchObject({ status: 'ready', preview: null });
+    expect(cp.generated).toBeTruthy();
+    // Adding the garment uses the checked studio photo at once (the user's own photo is kept).
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
+    const g = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
+    expect(g.image.id).toBe(cp.generated.id);
+    expect(g.studio ?? null).toBeNull();
+    expect((await getJob(u.auth, det.catalogPhoto.id)).choice).toBe('generated');
+  });
+
+  it('without the AI-images consent nothing is generated at import', async () => {
+    const u = await registerUser(t);
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.mlxEdit = await packshot();
+    await importPhoto(u.auth);
+    expect(catalogState.mlxEditPrompts).toHaveLength(0);
+  });
+});
+
+describe('catalogue photo: jobs interrupted by a restart (in-process queue)', () => {
+  it('closes old interrupted jobs with a message and puts recent ones back in the queue', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.outputs = [await packshot(), await packshot()];
+    const imp = await importPhoto(u.auth);
+    const id = imp.detections[0]!.catalogPhoto!.id;
+    // Two jobs "running" when the API stopped: one from yesterday, one from a minute ago.
+    const [oldId, recentId] = await asAdmin(async (c) => {
+      const old = (await c.query(`insert into catalog_photo_jobs (user_id, source_image_id, cutout_image_id, trigger, mode, status, updated_at, created_at) select user_id, source_image_id, cutout_image_id, 'manual', 'generate', 'generating', now() - interval '1 day', now() - interval '1 day' from catalog_photo_jobs where id = $1 returning id`, [id])).rows[0].id as string;
+      await c.query('alter table catalog_photo_jobs disable trigger catalog_photo_jobs_updated');
+      await c.query(`update catalog_photo_jobs set updated_at = now() - interval '1 day' where id = $1`, [old]);
+      await c.query('alter table catalog_photo_jobs enable trigger catalog_photo_jobs_updated');
+      const recent = (await c.query(`insert into catalog_photo_jobs (user_id, source_image_id, cutout_image_id, trigger, mode, status) select user_id, source_image_id, cutout_image_id, 'manual', 'generate', 'generating' from catalog_photo_jobs where id = $1 returning id`, [id])).rows[0].id as string;
+      return [old, recent];
+    });
+    const res = await recoverInterruptedJobs(t.ctx);
+    expect(res).toEqual({ requeued: 1, failed: 1 });
+    await t.queue.drain();
+    expect(await getJob(u.auth, oldId)).toMatchObject({ status: 'failed', message: expect.stringMatching(/Se interrumpió/) });
+    // The recent one was taken by the worker again (its own result does not matter here).
+    expect((await getJob(u.auth, recentId)).status).not.toMatch(/queued|searching|generating/);
+    expect(await asAdmin(async (c) => (await c.query('select attempts from catalog_photo_jobs where id = $1', [recentId])).rows[0].attempts)).toBeGreaterThan(0);
   });
 });

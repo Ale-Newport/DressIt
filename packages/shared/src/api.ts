@@ -203,6 +203,11 @@ export interface GarmentDto {
   spaceId: string | null;
   tags: string[];
   image: ImageRefDto | null;
+  /**
+   * The studio photo being made for this garment: `preview` = `image` is the express studio photo, not
+   * checked yet; `processing` = it is being made (image is the user's own photo); null otherwise.
+   */
+  studio?: 'preview' | 'processing' | null;
   source: GarmentSource;
   sourceUrl: string | null;
   isDemo: boolean;
@@ -1222,6 +1227,11 @@ export interface CatalogPhotoDto {
   alternatives: CatalogMatchDto[];
   /** AI packshot made from the user's photo (labelled as generated). */
   generated: ImageRefDto | null;
+  /**
+   * Express studio photo made within seconds of the upload, shown as a PREVIEW while it is being checked
+   * (status queued/searching/generating). Null once the job has finished: `generated` is then the result.
+   */
+  preview?: ImageRefDto | null;
   generatedCheck: CatalogCheckDto | null;
   attempts: CatalogAttemptDto[];
   providers: CatalogProviderStateDto[];
@@ -1241,6 +1251,8 @@ export interface CatalogPhotoSummaryDto {
   stage: { step: number; total: number; label: string } | null;
   official: { imageUrl: string; retailer: string | null; verdict: 'exact' | 'possible' } | null;
   generated: ImageRefDto | null;
+  /** Express studio photo while it is being checked (see CatalogPhotoDto.preview). */
+  preview?: ImageRefDto | null;
   generatedPassed: boolean;
   choice: 'official' | 'generated' | 'original' | null;
   message: string | null;
@@ -1270,4 +1282,90 @@ export interface CatalogPhotoServiceStatusDto {
   generation: Array<{ id: CatalogGeneratorId; label: string; model: string; configured: boolean; available: boolean; missing: string[] }>;
   webImages: 'link_preview' | 'none';
   limits: { searchesPerDay: number; generationsPerDay: number; monthlyBudgetCents: number; maxAttempts: number };
+}
+
+// ---------------------------------------------------------------------------
+// Visual outfit calendar
+// ---------------------------------------------------------------------------
+
+/**
+ * `ready`: the image is there; `pending`: it is being made (or will be, in the background);
+ * `failed`: the last render failed or was discarded (the user can regenerate it);
+ * `none`: no image (no avatar yet, consent not given, renderer down, or a look that can't be rendered).
+ */
+export type CalendarLookStatus = 'ready' | 'pending' | 'failed' | 'none';
+
+/** The user's avatar wearing a look, always from the same frontal studio base (same face and body every day). */
+export interface CalendarLookRenderDto {
+  status: CalendarLookStatus;
+  /**
+   * Cut out on a transparent background (`isCutout`) with the same framing for every look of the same base:
+   * `thumbUrl` ~360 px tall (calendar cells), `url` ~1200 px tall (day detail). Kept while a newer render is
+   * pending. AI-generated (`generatedBy`).
+   */
+  image: ImageRefDto | null;
+  /** The latest render job of this look (GET /v1/generations/:id). */
+  generationId: string | null;
+  /** Spanish, when `failed`. */
+  error: string | null;
+}
+
+export interface CalendarLookDto {
+  outfitId: string;
+  /** The planner entry (PATCH/DELETE /v1/planner/:id), when planned. */
+  planId: string | null;
+  /** The wear-history entry (DELETE /v1/history/:id), when worn. */
+  usageId: string | null;
+  outfit: OutfitDto;
+  render: CalendarLookRenderDto;
+}
+
+export interface CalendarDayDto {
+  date: string;
+  /** Looks logged as worn that day, latest first. */
+  worn: CalendarLookDto[];
+  /** Garments logged on their own that day (not as an outfit). */
+  wornGarments: GarmentDto[];
+  /** Planned and not worn (yet) that day. */
+  planned: CalendarLookDto[];
+  events: CalendarEventDto[];
+}
+
+export interface CalendarStatsDto {
+  /** Consecutive days with a logged look up to today (up to yesterday while today is not logged yet). */
+  streak: number;
+  /** Longest run in the last year. */
+  bestStreak: number;
+  /** Whether today is already logged. */
+  loggedToday: boolean;
+  /** Days with a logged look this month, up to today. */
+  loggedThisMonth: number;
+  /** The garment worn on most days this month (at least 2), if any. */
+  mostWorn: { garment: GarmentDto; days: number } | null;
+}
+
+export interface CalendarAvatarStateDto {
+  /** Full-body photo, attestations and both consents (`avatar`, `ai_image_generation`): looks are shown on the avatar. */
+  ready: boolean;
+  /** What is missing when not ready. */
+  missing: 'photo' | 'consent' | null;
+  /** The renderer (fast try-on) is reachable now. */
+  rendering: boolean;
+}
+
+/**
+ * `GET /v1/calendar/looks?from=YYYY-MM-DD&to=YYYY-MM-DD` (≤ 62 days). Missing renders of the looks in the
+ * range are made in the background (one at a time per user, nearest day first, reused per outfit and
+ * base); poll while `pending` > 0. `render=0` reads without starting renders (prefetch).
+ */
+export interface CalendarLooksResponse {
+  from: string;
+  to: string;
+  /** Today in the user's timezone. */
+  today: string;
+  days: CalendarDayDto[];
+  stats: CalendarStatsDto;
+  avatar: CalendarAvatarStateDto;
+  /** Looks in the range whose image is still being prepared. */
+  pending: number;
 }

@@ -305,7 +305,10 @@ export const catalogState: {
   /** The MLX server's fast try-on (`/v1/tryon`): the render it returns (null = server down), and the calls. */
   mlxTryon: Buffer | null;
   mlxTryonCalls: Array<{ garments: number; prompt: string }>;
-} = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [] };
+  /** The MLX server's studio photo (`/v1/edit`, the express photo made at import): null = not made. */
+  mlxEdit?: Buffer | null;
+  mlxEditPrompts?: string[];
+} = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [], mlxEdit: null, mlxEditPrompts: [] };
 
 /** The MLX server's HTTP contract, answered from `catalogState.vlm` (503 while it is null). */
 const fakeMlxFetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -321,6 +324,11 @@ const fakeMlxFetch = (async (input: string | URL | Request, init?: RequestInit) 
     return new Response(new Uint8Array(catalogState.mlxTryon), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '20' } });
   }
   if (!vlm) return json({ error: 'down' }, 503);
+  if (url.endsWith('/v1/edit')) {
+    if (!catalogState.mlxEdit) return json({ error: 'not found' }, 404);
+    catalogState.mlxEditPrompts?.push((JSON.parse(String(init?.body ?? '{}')) as { prompt?: string }).prompt ?? '');
+    return new Response(new Uint8Array(catalogState.mlxEdit), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '4.5' } });
+  }
   if (url.endsWith('/v1/garments')) return json({ items: vlm.garments, seconds: 0.1 });
   if (url.endsWith('/v1/identify') || url.endsWith('/v1/describe')) return json({ ...vlm.identify, colour: '', whole: true });
   return json({ error: 'not found' }, 404);

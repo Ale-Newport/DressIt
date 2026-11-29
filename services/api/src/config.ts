@@ -102,6 +102,26 @@ const schema = z.object({
    */
   CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER: z.coerce.number().int().min(1).default(300),
   PACKSHOT_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
+  /**
+   * Express studio photo (2026-11-29): as soon as a photo of ONE garment is imported, FLUX.2 klein makes a
+   * studio photo of it with a generic prompt while the garment is being recognised, so the app shows it
+   * within seconds (labelled as a preview until the checks pass). Off: the photo is made after detection.
+   */
+  EXPRESS_STUDIO: z
+    .string()
+    .optional()
+    .transform((v) => v === undefined || v === 'true' || v === '1'),
+  /**
+   * Size, steps and reference size of every MLX studio photo. 576×720, 2 steps, 0.2 MP: ~5 s on an M2 Max
+   * with the same fidelity as 832×1040, 4 steps, 0.5 MP (~22 s) in the blind comparison of
+   * docs/evidence/foto-estudio-5s-2026-11-29.md. The image is upscaled ×2 when stored.
+   */
+  MLX_STUDIO_SIZE: z
+    .string()
+    .regex(/^\d{3,4}x\d{3,4}$/)
+    .default('576x720'),
+  MLX_STUDIO_STEPS: z.coerce.number().int().min(1).max(8).default(2),
+  MLX_STUDIO_REFERENCE_MP: z.coerce.number().min(0.05).max(1).default(0.2),
   PACKSHOT_TIMEOUT_MS: z.coerce.number().default(15 * 60_000),
   /** Cost control: per-user daily limits and a monthly budget (cents) for all paid providers together. */
   CATALOG_DAILY_SEARCHES_PER_USER: z.coerce.number().int().default(40),

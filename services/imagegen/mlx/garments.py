@@ -61,6 +61,24 @@ GARMENTS_PROMPT = (
     'under or behind something, covered, folded or cut by the edge of the photo>"}]}'
 )
 
+# The same detection for a photo of ONE garment, in about a third of the tokens: the description is one
+# sentence and the attributes the checks need are kept (the answer's length is what the model spends
+# its time on: ~350 tokens per item with GARMENTS_PROMPT). Used while the express studio photo is made.
+FAST_GARMENTS_PROMPT = (
+    'List the clothes and fashion accessories that are the main subject of this photo (laid out, hanging, '
+    'displayed or worn by the main person); ignore other people, body parts, furniture, bedding, hangers, '
+    'reflections and other objects. One entry per physical item; a pair of shoes, socks or gloves is one '
+    'entry. Reply with compact JSON only: {"items": [{"bbox_2d": [x1, y1, x2, y2], "name": "<2-5 word English '
+    'shop name with colour and type>", "name_es": "<the same name in Spanish from Spain>", "description": '
+    '"<ONE short English sentence: exact type, length, sleeves, neckline, colour of each part, material, '
+    'prints, logos or text; the item alone, never the person>", "category": '
+    '"<top|bottom|one_piece|outerwear|footwear|accessory|swimwear|not_clothing>", "length": "<cropped, waist, '
+    'hip, upper-thigh, mid-thigh, knee, midi, ankle, full or n/a>", "sleeves": "<none, short, elbow, long or '
+    'n/a>", "hood": <bool>, "laces": <bool>, "big_graphic_or_text": <bool>, "lettering": <bool>, '
+    '"sheer_or_lace": <bool>, "top_handle": <bool>, "worn": <bool>, "colours": "<colour of each part, short>", '
+    '"visible": "<whole|partial>"}]}'
+)
+
 # The fast try-on's check: does the person in the render wear each garment of the outfit? (klein
 # sometimes keeps the person's own leggings instead of the skirt it was given.)
 TRYON_CHECK_PROMPT = (

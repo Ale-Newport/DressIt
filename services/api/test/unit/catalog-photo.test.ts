@@ -5,11 +5,11 @@
  */
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot } from '../../src/modules/catalog-photo/generate.ts';
+import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxStudioSettings } from '../../src/modules/catalog-photo/generate.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
 import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
-import { checkTarget, insufficientPhoto, studioInput, unclearDetection } from '../../src/modules/catalog-photo/service.ts';
+import { checkTarget, clearStudioBackground, insufficientPhoto, studioInput, unclearDetection, upscaleStudio } from '../../src/modules/catalog-photo/service.ts';
 import { predictedWithVlm } from '../../src/modules/imports/photo-pipeline.ts';
 import { acceptedName } from '../../src/modules/imports/service.ts';
 
@@ -496,5 +496,61 @@ describe('enough information to rebuild the garment', () => {
     expect(insufficientPhoto([0.06, 0.03, 1, 0.9], 'top', { width: 800, height: 900 })).toBeNull(); // one side only
     expect(insufficientPhoto([0, 0, 1, 1], 'footwear', { width: 800, height: 900 })).toBeNull();
     expect(insufficientPhoto(null, 'top', { width: 120, height: 150 })).toMatch(/muy pequeña/);
+  });
+});
+
+
+describe('express studio photo (2026-11-29)', () => {
+  const png = () => sharp({ create: { width: 576, height: 720, channels: 3, background: '#e8e8e8' } }).png().toBuffer();
+  it('makes every MLX studio photo at the fast settings: 576×720, 2 steps, 0.2 MP reference, unpadded prompt', async () => {
+    const image = await png();
+    const { f, calls } = fakeFetch(() => new Response(new Uint8Array(image), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '4.8' } }));
+    const studio = mlxStudioSettings({ MLX_STUDIO_SIZE: '580x725', MLX_STUDIO_STEPS: 2, MLX_STUDIO_REFERENCE_MP: 0.2 });
+    expect(studio).toEqual({ width: 576, height: 720, steps: 2, referenceMp: 0.2 });
+    const gen = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, studio, fetcher: f });
+    expect(gen.canvas).toEqual({ width: 576, height: 720 });
+    const out = await gen.generate({ photo: await photo(), mime: 'image/jpeg', prompt: { prompt: 'p', negative: '', style: 's', version: 'v' }, seed: 3, ...gen.canvas });
+    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ width: 576, height: 720, steps: 2, reference_mp: 0.2, pad_text: false, seed: 3 });
+    expect(out.seconds).toBe(4.8);
+  });
+
+  it('names the main garment of the user’s photo with the quick look, and refuses what is not clothing', async () => {
+    let answer: Record<string, unknown> = { name: 'Black Polo Shirt', name_es: 'Polo negro', colour: 'black', category: 'top', whole: true };
+    const { f, calls } = fakeFetch(() => json(answer));
+    const mlx = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, fetcher: f });
+    expect(await mlx.quickName(await photo())).toEqual({ name: 'Black Polo Shirt', nameEs: 'Polo negro', colour: 'black', category: 'top', whole: true });
+    expect(calls[0]!.url).toBe('http://mlx/v1/identify');
+    expect(JSON.parse(String(calls[0]!.init.body)).photo).toBe(true);
+    answer = { name: 'Wooden Chair', category: 'not_clothing' };
+    expect(await mlx.quickName(await photo())).toBeNull();
+  });
+
+  it('asks for the short detection when told the photo holds one garment', async () => {
+    const { f, calls } = fakeFetch(() => json({ items: [] }));
+    const mlx = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, fetcher: f });
+    await mlx.garments(await photo(), { fast: true });
+    await mlx.garments(await photo());
+    expect(JSON.parse(String(calls[0]!.init.body)).fast).toBe(true);
+    expect(JSON.parse(String(calls[1]!.init.body)).fast).toBeUndefined();
+  });
+
+  it('clears the plain studio background of the preview, keeping the garment (a white tee on light grey too)', async () => {
+    const tee = await sharp({ create: { width: 120, height: 150, channels: 3, background: '#e9e9e9' } })
+      .composite([{ input: await sharp({ create: { width: 60, height: 80, channels: 3, background: '#fbfbfb' } }).png().toBuffer(), left: 30, top: 35 }])
+      .png()
+      .toBuffer();
+    const { data, info } = await sharp(await clearStudioBackground(tee)).raw().toBuffer({ resolveWithObject: true });
+    const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3];
+    expect(info.channels).toBe(4);
+    expect(alpha(2, 2)).toBe(0); // background
+    expect(alpha(60, 75)).toBe(255); // garment
+    expect(alpha(30, 75)).toBe(153); // its softened outline
+  });
+
+  it('stores fast studio photos twice as large, and leaves large ones alone', async () => {
+    const up = await sharp(await upscaleStudio(await png())).metadata();
+    expect([up.width, up.height]).toEqual([1152, 1440]);
+    const big = await sharp({ create: { width: 1200, height: 1500, channels: 3, background: '#fff' } }).png().toBuffer();
+    expect(await upscaleStudio(big)).toBe(big);
   });
 });

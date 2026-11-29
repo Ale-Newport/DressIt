@@ -12,7 +12,7 @@ import type { AttemptInfo, ImageAnalysisJob } from '../../jobs/queue.ts';
 import { hamming, loadImageBytes, storeCutout } from '../images/service.ts';
 import type { VisionAnalysis, VisionItem } from '../vision/client.ts';
 import { getSubcategory } from '@dressit/shared';
-import { createForDetection, localVlm } from '../catalog-photo/service.ts';
+import { attachPreview, createForDetection, expressStudio, localVlm, type ExpressStudio } from '../catalog-photo/service.ts';
 import type { FoundGarment } from '../catalog-photo/generate.ts';
 import { subcategoryFromName } from '../catalog-photo/prompt.ts';
 
@@ -78,18 +78,21 @@ const iou = (a: [number, number, number, number], b: [number, number, number, nu
  *   (best-overlapping box) is attached.
  * Null → the vision service's own detector, without names.
  */
-async function detectWithVlm(ctx: AppContext, body: Buffer, mime: string, mode: 'single' | 'multi'): Promise<{ analysis: VisionAnalysis; foundFor: (item: VisionItem) => FoundGarment | undefined } | null> {
+async function detectWithVlm(ctx: AppContext, body: Buffer, mime: string, mode: 'single' | 'multi', opts: { fast?: boolean; analysis?: Promise<VisionAnalysis> } = {}): Promise<{ analysis: VisionAnalysis; foundFor: (item: VisionItem) => FoundGarment | undefined } | null> {
   const vlm = ctx.cfg.IMPORT_VLM_DETECTION ? localVlm(ctx) : null;
   if (!vlm) return null;
-  const found = await vlm.garments(body);
-  if (!found?.length) return null;
   if (mode === 'single') {
-    const analysis = await ctx.vision.analyze(body, mime, 'single', 1);
+    // The vision service (CPU) works while the model (GPU) looks: both at once.
+    const analysisP = opts.analysis ?? ctx.vision.analyze(body, mime, 'single', 1);
+    const [found, analysis] = await Promise.all([vlm.garments(body, { fast: opts.fast }), analysisP]);
+    if (!found?.length) return null;
     const box = analysis.items[0]?.bbox;
     if (!box) return null;
     const best = found.map((f) => ({ f, o: iou(f.box, box) })).sort((a, b) => b.o - a.o)[0];
     return { analysis, foundFor: () => (best && best.o >= 0.2 ? best.f : undefined) };
   }
+  const found = await vlm.garments(body);
+  if (!found?.length) return null;
   const analysis = await ctx.vision.analyze(body, mime, 'multi', Math.min(12, found.length), { boxes: found.map((f) => ({ box: f.box, category: f.category })) });
   if (!analysis.items.length) return null;
   return { analysis, foundFor: (item) => (item.box_index != null ? found[item.box_index] : undefined) };
@@ -145,7 +148,27 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
   try {
     for (const imageId of input.imageIds) {
       const { body, mime } = await withUser(ctx.db, job.userId, (trx) => loadImageBytes(ctx, trx, imageId));
-      const viaVlm = input.attachGarmentId ? null : await detectWithVlm(ctx, body, mime, input.mode).catch(() => null);
+      // One garment per photo: its express studio photo starts at once (GPU) while the vision service cuts
+      // it out (CPU); the quick look that names it for the studio prompt also names the detection.
+      const single = input.mode === 'single' && !input.attachGarmentId;
+      let express: ExpressStudio | null = null;
+      let viaVlm: Awaited<ReturnType<typeof detectWithVlm>> = null;
+      if (single && ctx.cfg.EXPRESS_STUDIO) {
+        const analysisP = ctx.vision.analyze(body, mime, 'single', 1);
+        analysisP.catch(() => undefined); // awaited below; not an unhandled rejection meanwhile
+        express = await expressStudio(ctx, job.userId, body, imageId).catch(() => null);
+        if (express) {
+          const named = express.name;
+          const analysis = await analysisP;
+          const box = analysis.items[0]?.bbox ?? [0, 0, 1, 1];
+          const found: FoundGarment = { box, name: named.name, nameEs: named.nameEs, description: named.name, category: named.category, visible: named.whole ? 'whole' : 'partial', attributes: null };
+          viaVlm = { analysis, foundFor: () => found };
+        } else {
+          viaVlm = await detectWithVlm(ctx, body, mime, 'single', { fast: true, analysis: analysisP }).catch(() => null);
+        }
+      } else if (!input.attachGarmentId) {
+        viaVlm = await detectWithVlm(ctx, body, mime, input.mode).catch(() => null);
+      }
       const analysis = viaVlm?.analysis ?? (await ctx.vision.analyze(body, mime, input.mode, input.mode === 'multi' ? 8 : 1));
       const imageCatalogJobs = await withUser(ctx.db, job.userId, async (trx) => {
         const created: string[] = [];
@@ -195,6 +218,7 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
           detections++;
           // Catalogue photo (official photo search, then AI packshot), prepared while the user reviews.
           const catalogJob = await createForDetection(ctx, trx, job.userId, inserted.id);
+          if (catalogJob && express) await attachPreview(trx, catalogJob, express);
           if (catalogJob) created.push(catalogJob);
         }
         processed++;

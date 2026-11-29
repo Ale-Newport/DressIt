@@ -138,6 +138,33 @@ una tienda sin acuerdo con ella es una zona gris. `OFFICIAL_PHOTO_WEB_IMAGES=non
 
 ## 3. Prioridad 2: foto de estudio con IA
 
+### Foto exprés en segundos (29/11/2026)
+
+Objetivo del encargo: la foto de estudio en menos de 5 s. Lo que cambia (medidas en
+[evidence/foto-estudio-5s-2026-11-29.md](evidence/foto-estudio-5s-2026-11-29.md)):
+
+1. **En el iPhone, al instante**: la app recorta la prenda con Vision (iOS 17+, en el teléfono) y la
+   muestra en el armario mientras sube la foto. Es una vista previa local, no la foto de estudio.
+2. **Al llegar la foto (importación de una prenda por foto)**, en paralelo:
+   - el modelo de visión y lenguaje nombra la prenda con una pregunta corta sobre una copia pequeña
+     (`/v1/identify` con `photo: true`, ~1 s);
+   - FLUX.2 klein dibuja la foto de estudio con el prompt de estudio para ese nombre a **576×720, 2 pasos,
+     referencia de 0,2 MP y sin rellenar el prompt a 512 tokens** (~5 s con la GPU libre, frente a ~22 s
+     de 832×1040, 4 pasos, 0,5 MP, con el mismo aspecto en la comparación);
+   - el servicio de visión recorta la prenda y la clasifica.
+   La foto se guarda ampliada ×2 como **vista previa** (`preview` en la API) y la app la etiqueta así.
+3. **El trabajo de la foto de catálogo la comprueba como primer intento** (presentación, fidelidad,
+   tipo de prenda y rasgos con el VLM). Si pasa, es la foto final y **sustituye sola a la foto de la
+   prenda** (la del usuario se conserva y se puede volver a ella); si no, se genera otra con las
+   correcciones, como antes. Una foto regenerada a petición la sigue eligiendo el usuario.
+
+Un prompt que no nombra la prenda no sirve: klein compone un conjunto entero alrededor (vaqueros con
+camisa vaquera, sombrero y zapatillas). Con el nombre corto basta para colocar cada tipo de prenda.
+
+**Cuello de botella**: la GPU del M2 Max es una sola para klein, el VLM y los modelos del servicio de
+visión (MPS), y macOS la usa a ratos (`mediaanalysisd`, Spotlight). Con la GPU libre, la foto exprés
+tarda ~6,5 s en el servidor (1,2 s nombre + ~5 s klein + guardar); con esa competencia, 10-17 s.
+
 ### Foto de estudio primero, recorte después (25/11/2026)
 
 Lo que hace Alta (según lo publicado; ver [research/competidores.md](research/competidores.md#cómo-convierte-alta-las-prendas-en-fotos-de-estudio-investigación-del-2026-11-25)),

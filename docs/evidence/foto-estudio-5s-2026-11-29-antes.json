@@ -1,0 +1,151 @@
+{
+  "api": "URL pública del túnel (no se publica)",
+  "summary": {
+    "uploadMs": {
+      "p50": 273,
+      "p95": 534,
+      "n": 8
+    },
+    "recognisedMs": {
+      "p50": 10189,
+      "p95": 51746,
+      "n": 8
+    },
+    "firstPhotoMs": {
+      "p50": 69907,
+      "p95": 167241,
+      "n": 8
+    },
+    "finalMs": {
+      "p50": 69907,
+      "p95": 167241,
+      "n": 8
+    }
+  },
+  "rows": [
+    {
+      "id": "ov_polo_shirt_10",
+      "name": "Black Polo with Purple Logo",
+      "status": "ready",
+      "uploadMs": 371,
+      "recognisedMs": 51746,
+      "firstPhotoMs": 167241,
+      "finalMs": 167241,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 55134
+        },
+        {
+          "provider": "mlx",
+          "ms": 57186
+        }
+      ]
+    },
+    {
+      "id": "ov_white_t_shirt_00",
+      "name": "plain white v-neck t-shirt",
+      "status": "ready",
+      "uploadMs": 248,
+      "recognisedMs": 10334,
+      "firstPhotoMs": 69126,
+      "finalMs": 69126,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 57558
+        }
+      ]
+    },
+    {
+      "id": "wm_hoodies_00",
+      "name": "black hooded sweatshirt",
+      "status": "ready",
+      "uploadMs": 481,
+      "recognisedMs": 14688,
+      "firstPhotoMs": 74090,
+      "finalMs": 74090,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 57845
+        }
+      ]
+    },
+    {
+      "id": "ov_blue_jeans_08",
+      "name": "light blue denim jeans",
+      "status": "ready",
+      "uploadMs": 212,
+      "recognisedMs": 11867,
+      "firstPhotoMs": 72951,
+      "finalMs": 72951,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 59064
+        }
+      ]
+    },
+    {
+      "id": "ov_sneakers_shoes_12",
+      "name": "black and yellow wrestling shoes",
+      "status": "ready",
+      "uploadMs": 271,
+      "recognisedMs": 9092,
+      "firstPhotoMs": 69907,
+      "finalMs": 69907,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 58531
+        }
+      ]
+    },
+    {
+      "id": "ov_handbag_05",
+      "name": "Red leather top handle handbag",
+      "status": "ready",
+      "uploadMs": 534,
+      "recognisedMs": 8923,
+      "firstPhotoMs": 65806,
+      "finalMs": 65806,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 54975
+        }
+      ]
+    },
+    {
+      "id": "ov_cardigan_03",
+      "name": "Tan cable knit cardigan",
+      "status": "ready",
+      "uploadMs": 396,
+      "recognisedMs": 10189,
+      "firstPhotoMs": 70735,
+      "finalMs": 70735,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 58954
+        }
+      ]
+    },
+    {
+      "id": "ov_baseball_cap_12",
+      "name": "blue baseball cap with red C logo",
+      "status": "ready",
+      "uploadMs": 273,
+      "recognisedMs": 8877,
+      "firstPhotoMs": 69546,
+      "finalMs": 69546,
+      "attempts": [
+        {
+          "provider": "mlx",
+          "ms": 57288
+        }
+      ]
+    }
+  ]
+}
