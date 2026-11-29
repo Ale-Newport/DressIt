@@ -12,6 +12,17 @@ export default {
     login: 'Ya tengo cuenta',
     privacy: 'Tus fotos y datos son tuyos: puedes exportarlos o borrarlos cuando quieras.',
   },
+  server: {
+    link: 'Servidor: {{host}} · Cambiar',
+    title: 'Servidor',
+    body: 'Versión de prueba: elige el servidor de DressIt al que se conecta la app. Al cambiarlo se cierra la sesión.',
+    url: 'Dirección del servidor',
+    save: 'Probar y guardar',
+    reset: 'Usar el servidor de esta versión',
+    builtIn: 'Servidor de esta versión: {{url}}',
+    invalid: 'Escribe una dirección https:// válida.',
+    unreachable: 'No responde ningún servidor de DressIt en esa dirección. Revisa que esté encendido y la dirección.',
+  },
   login: {
     title: 'Hola de nuevo',
     subtitle: 'Inicia sesión para ver tu armario.',

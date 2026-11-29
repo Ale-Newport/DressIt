@@ -41,7 +41,7 @@ export function AvatarRenderCard({ outfit }: { outfit: OutfitDto }) {
   const done = jobs.data?.find((j) => j.status === 'done' && j.result);
   const hasGarments = outfit.items.some((i) => i.garment?.image);
   const bases = (profile.data?.bases ?? []).filter((b) => b.status === 'ready');
-  const methods: Method[] = [...(status.data.fast ? (['fast'] as const) : []), ...(status.data.tryon ? (['sequential'] as const) : []), ...(profile.data?.face ? (['joint'] as const) : [])];
+  const methods: Method[] = [...(status.data.fast ? (['fast'] as const) : []), ...(status.data.tryon ? (['sequential'] as const) : []), ...(profile.data?.face && status.data.available ? (['joint'] as const) : [])];
   const chosenMethod: Method = method ?? methods[0] ?? 'sequential';
   const usesBase = chosenMethod !== 'joint';
   const bodyReady = !!(profile.data?.body && profile.data.attestedSelf && profile.data.attestedAdult);

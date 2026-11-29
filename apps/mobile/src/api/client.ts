@@ -1,6 +1,6 @@
 import type { ApiError as ApiErrorBody, AuthTokens } from '@dressit/shared';
 
-import { API_TIMEOUT_MS, resolveApiBaseUrl } from './config';
+import { API_TIMEOUT_MS, apiUrlOverride, resolveApiBaseUrl } from './config';
 import { createSecureTokenStore, type StoredTokens, type TokenStore, toStoredTokens } from './tokens';
 
 /**
@@ -152,7 +152,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     if (typeof opts.baseUrl === 'function') return opts.baseUrl();
     if (typeof opts.baseUrl === 'string') return opts.baseUrl;
     resolvedBase ??= resolveApiBaseUrl();
-    return resolvedBase;
+    return apiUrlOverride() ?? resolvedBase;
   };
 
   let refreshInFlight: Promise<string | null> | null = null;

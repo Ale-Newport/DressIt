@@ -22,6 +22,7 @@ export default function AuthLayout() {
       <Stack.Screen name="welcome" options={{ title: 'Bienvenida' }} />
       <Stack.Screen name="login" options={{ headerShown: true, title: '' }} />
       <Stack.Screen name="register" options={{ headerShown: true, title: '' }} />
+      <Stack.Screen name="server" options={{ headerShown: true, title: '' }} />
     </Stack>
   );
 }

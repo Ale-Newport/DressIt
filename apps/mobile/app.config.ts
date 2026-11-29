@@ -11,6 +11,8 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * - Calendar is read-only. On Android the app requests READ_CALENDAR only.
  */
 const BUNDLE_ID = process.env.DRESSIT_BUNDLE_ID ?? 'com.dressit.app';
+/** Store builds need a new, higher build number for every upload (scripts/testflight.sh sets it). */
+const BUILD_NUMBER = process.env.DRESSIT_BUILD_NUMBER ?? '1';
 /** Set DRESSIT_ALLOW_HTTP=1 for a dev build that talks to the API over plain HTTP on a LAN IP. */
 const ALLOW_HTTP = process.env.DRESSIT_ALLOW_HTTP === '1';
 
@@ -51,6 +53,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   backgroundColor: '#F6F2EC',
   ios: {
     bundleIdentifier: BUNDLE_ID,
+    buildNumber: BUILD_NUMBER,
     supportsTablet: false,
     config: { usesNonExemptEncryption: false },
     infoPlist: {
@@ -81,6 +84,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: BUNDLE_ID,
+    versionCode: Number.parseInt(BUILD_NUMBER, 10) || 1,
     adaptiveIcon: {
       backgroundColor: '#F6F2EC',
       foregroundImage: './assets/images/android-icon-foreground.png',

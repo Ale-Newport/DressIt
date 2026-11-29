@@ -232,6 +232,7 @@ The technical documentation is in Spanish.
 | Privacy and security | [`docs/privacidad-seguridad.md`](docs/privacidad-seguridad.md) |
 | Mobile app | [`docs/mobile.md`](docs/mobile.md) |
 | Deployment and app stores | [`docs/despliegue.md`](docs/despliegue.md) |
+| Test on an iPhone with TestFlight (backend hosted on this Mac) | [`docs/testflight.md`](docs/testflight.md) |
 | Research (stack, competitors, stores) | [`docs/research/`](docs/research/) |
 | Roadmap · limitations | [`docs/roadmap.md`](docs/roadmap.md) · [`docs/limitaciones.md`](docs/limitaciones.md) |
 

@@ -30,6 +30,8 @@ Región recomendada: UE (p. ej. `eu-south-2` Madrid o `eu-west-3`) por RGPD.
 
 ## App Store y Google Play
 
+Para probar en un iPhone con TestFlight y el backend en un Mac, ver [testflight.md](testflight.md).
+
 - iOS: `eas build -p ios --profile production`; requiere cuenta Apple Developer, identificador
   definitivo (sustituir `com.dressit.app`), textos de permisos en español (ya incluidos), etiquetas de
   privacidad de App Store coherentes con [privacidad-seguridad.md](privacidad-seguridad.md) y la

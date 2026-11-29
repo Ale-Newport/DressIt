@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { api } from '@/api/client';
+import { SERVER_SWITCH } from '@/api/config';
 import { Badge, Button, Divider, Icon, type IconName, Text } from '@/components/ui';
 import { useSession } from '@/state/session';
 import { space, useTheme } from '@/theme';
@@ -82,6 +84,13 @@ export default function WelcomeScreen() {
           <Text variant="caption" tone="muted" align="center">
             {t('welcome.privacy')}
           </Text>
+          {SERVER_SWITCH ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push('/server')} hitSlop={8} testID="welcome-server">
+              <Text variant="caption" tone="subtle" align="center">
+                {t('server.link', { host: api.baseUrl().replace(/^https?:\/\//, '') })}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </SafeAreaView>

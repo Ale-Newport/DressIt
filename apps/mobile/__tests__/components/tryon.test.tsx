@@ -120,6 +120,18 @@ describe('AvatarRenderCard', () => {
     await fireEvent.press(screen.getByTestId('avatar-render-method-joint'));
     expect(screen.queryByTestId('avatar-render-base-b1')).toBeNull();
   });
+
+  it('does not offer the one-pass method when its generator (ComfyUI) is down', async () => {
+    routes = [
+      ['GET', /\/v1\/generation\/status$/, { ...status, available: false, studio: false, tryon: false, fast: true }],
+      ['GET', /\/v1\/me\/avatar$/, profile],
+      ['GET', /\/v1\/outfits\/o1\/avatar$/, []],
+    ];
+    const withPhotos = outfit({ id: 'o1', items: [{ slot: 'base', garment: garment({ id: 'g1', image: { ...img('g1'), isCutout: true } }), candidateProduct: null }] });
+    await renderUi(<AvatarRenderCard outfit={withPhotos} />);
+    expect(await screen.findByTestId('avatar-render-create')).toBeOnTheScreen();
+    expect(screen.queryByTestId('avatar-render-method-joint')).toBeNull();
+  });
 });
 
 describe('manual cutout correction', () => {
