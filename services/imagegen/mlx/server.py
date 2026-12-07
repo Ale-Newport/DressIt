@@ -61,6 +61,12 @@ from garments import FAST_GARMENTS_PROMPT, GARMENTS_PROMPT, TRANSLATE_PROMPT, TR
 MODEL_NAME = "FLUX.2 klein 4B (MLX)"
 QUANTIZE = int(os.environ.get("MLX_QUANTIZE", "0")) or None  # fp16, unquantised: fastest and best (14 s vs 16 s q8)
 SMALL_TEXT_ENCODER = os.environ.get("MLX_SMALL_TEXT_ENCODER", "0") == "1"
+# FLUX.2 small decoder (Apache-2.0, black-forest-labs/FLUX.2-small-decoder). Off: on the M2 Max it decoded
+# 832x1040 in 1.31 s against 1.32 s for the full VAE (docs/evidence/alta-benchmark-2026-12.md).
+SMALL_DECODER = os.environ.get("MLX_SMALL_DECODER", "0") == "1"
+# LoRAs on klein (comma-separated paths or HF repo ids, scales alike), e.g. a few-step distillation LoRA.
+LORA_PATHS = [p for p in os.environ.get("MLX_LORA_PATHS", "").split(",") if p.strip()]
+LORA_SCALES = [float(v) for v in os.environ.get("MLX_LORA_SCALES", "").split(",") if v.strip()] or None
 MAX_PIXELS = 1536 * 1536
 MAX_TRYON_GARMENTS = 4
 
@@ -146,10 +152,13 @@ def model():
                 if os.environ.get("MLX_FP16", "1") == "1"
                 else None,
                 small_text_encoder=SMALL_TEXT_ENCODER,
+                small_decoder=SMALL_DECODER,
+                lora_paths=LORA_PATHS or None,
+                lora_scales=LORA_SCALES,
             )
             _release()  # the bf16 weights that quantisation replaced
             print(
-                f"[mlx] model loaded in {time.time() - t0:.1f}s (q={QUANTIZE})",
+                f"[mlx] model loaded in {time.time() - t0:.1f}s (q={QUANTIZE}, small decoder={SMALL_DECODER}, loras={LORA_PATHS})",
                 flush=True,
             )
         return _model
@@ -462,6 +471,43 @@ def _tryon(body: dict) -> tuple[bytes, float]:
     return _edit(body, refs, round(person.width * s), round(person.height * s))
 
 
+class _StageTimer:
+    """mflux callback: when the denoising loop starts, each step ends and the loop ends. MLX evaluates
+    lazily: each step's latents are evaluated here before the mark (mflux evaluates them right after
+    anyway), and the first step also carries the prompt and reference encoding."""
+
+    def __init__(self) -> None:
+        self.marks: list[tuple[str, float]] = []
+
+    def reset(self) -> None:
+        self.marks = [("start", time.time())]
+
+    def call_before_loop(self, *args, **kwargs) -> None:
+        self.marks.append(("loop", time.time()))
+
+    def call_in_loop(self, *args, **kwargs) -> None:
+        latents = kwargs.get("latents")
+        if latents is not None:
+            import mlx.core as mx
+
+            mx.eval(latents)
+        self.marks.append(("step", time.time()))
+
+    def call_after_loop(self, *args, **kwargs) -> None:
+        self.marks.append(("decode", time.time()))
+
+    def summary(self, end: float) -> dict:
+        t = self.marks
+        if len(t) < 3:
+            return {}
+        steps = [round(b[1] - a[1], 3) for a, b in zip(t[1:], t[2:]) if b[0] in ("step",)]
+        after = next((m[1] for m in t if m[0] == "decode"), end)
+        return {"prepare": round(t[1][1] - t[0][1], 3), "steps": steps, "decode": round(end - after, 3)}
+
+
+_timer = _StageTimer()
+
+
 def _edit(body: dict, refs: list[Image.Image], width: int, height: int) -> tuple[bytes, float]:
     prompt = str(body["prompt"])
     seed = int(body.get("seed", 0))
@@ -471,6 +517,9 @@ def _edit(body: dict, refs: list[Image.Image], width: int, height: int) -> tuple
     if width * height > MAX_PIXELS or not (1 <= steps <= 12):
         raise ValueError("bad size or steps")
     m = model()
+    if _timer not in m.callbacks.in_loop:
+        m.callbacks.register(_timer)
+    _timer.reset()
     # The text encoder pads every prompt to 512 tokens and the transformer attends to all of them at each
     # step. Unpadded (pad_text false: only the prompt's own ~150-300 tokens) the express photo is ~10 %
     # faster with the same look (services/imagegen/README.md, "Foto exprés").
@@ -481,17 +530,35 @@ def _edit(body: dict, refs: list[Image.Image], width: int, height: int) -> tuple
             paths.append(os.path.join(tmp, f"ref{i}.png"))
             r.save(paths[-1])
         t0 = time.time()
-        out = m.generate_image(
-            seed=seed,
-            prompt=prompt,
-            num_inference_steps=steps,
-            width=width,
-            height=height,
-            image_paths=paths,
-        )
+        # kv_cache: the reference images' keys and values computed at the first step and reused at the next
+        # ones (mflux enables it only for klein 9B-KV; on 4B it is an approximation, benchmarked in
+        # docs/evidence/alta-benchmark-2026-12.md). mflux 0.24 hands the cache object to an mx.compile'd
+        # step function, which rejects it: such runs (and no_compile ones) use the step function uncompiled.
+        # Experiment knobs only (MLX_EXPERIMENTS=1, set by bench/exp-server.sh): they patch mx.compile for
+        # the whole process while the request runs.
+        experiments = os.environ.get("MLX_EXPERIMENTS") == "1"
+        kv = experiments and bool(body.get("kv_cache", False))
+        import mlx.core as mx
+
+        compile_fn = mx.compile
+        if kv or (experiments and body.get("no_compile")):
+            mx.compile = lambda f, *a, **k: f
+        try:
+            out = m.generate_image(
+                seed=seed,
+                prompt=prompt,
+                num_inference_steps=steps,
+                width=width,
+                height=height,
+                image_paths=paths,
+                use_kv_cache=kv if experiments and "kv_cache" in body else None,
+            )
+        finally:
+            mx.compile = compile_fn
         dt = time.time() - t0
     buf = io.BytesIO()
     out.image.save(buf, format="PNG")
+    body["_timings"] = {**_timer.summary(t0 + dt), "png": round(time.time() - t0 - dt, 3)}
     _release()
     return buf.getvalue(), dt
 
@@ -569,11 +636,13 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/v1/restore"
                 else generate(body)
             )
+            # Where the seconds went (prepare, each denoising step, decode, PNG), set by _edit.
+            extra = {"x-timings": json.dumps(body["_timings"])} if "_timings" in body else {}
             self._send(
                 200,
                 png,
                 "image/png",
-                {"x-generation-seconds": f"{dt:.2f}", "x-model": MODEL_NAME},
+                {"x-generation-seconds": f"{dt:.2f}", "x-model": MODEL_NAME, **extra},
             )
         except UnusableCutout as e:
             self._send(422, json.dumps({"error": str(e)}).encode(), "application/json")
