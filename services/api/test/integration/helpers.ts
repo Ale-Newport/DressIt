@@ -248,13 +248,13 @@ export function fakeVision(): VisionClient {
         presentation: {
           background_l: 99, background_l_std: 0.2, background_chroma: 0.3, margin: 0.05, extent: 0.9,
           symmetry: presOk ? 0.96 : 0.71, tilt: 0.5, components: 1, neat: presOk ? 0.8 : 0.2, worn: 0.05,
-          passed: presOk, reasons: presOk ? [] : ['La prenda no está bien colocada: mangas, perneras o laterales no quedan simétricos.'], codes: presOk ? [] : ['asymmetric'],
+          passed: presOk, reasons: presOk ? [] : [catalogState.presentationCode === 'background' ? 'El fondo no es un fondo de estudio liso y claro.' : 'La prenda no está bien colocada: mangas, perneras o laterales no quedan simétricos.'], codes: presOk ? [] : [catalogState.presentationCode ?? 'asymmetric'],
         },
         fidelity: {
           similarity: fidOk ? 0.95 : 0.4, category: opts.category ?? 'top', subcategory: null, same_category: true, pattern: 'liso', reference_pattern: 'liso',
           palette_emd: fidOk ? 2 : 25, lightness_shift: 0, missing_colors: [], extra_colors: [], texture_chi2: 0.01,
           reference_text: null, candidate_text: null, text_match: null,
-          passed: fidOk, reasons: fidOk ? [] : ['Ha cambiado los colores de la prenda.'], codes: fidOk ? [] : ['color'],
+          passed: fidOk, reasons: fidOk ? [] : [catalogState.fidelityCode === 'type' ? 'Muestra otro tipo de prenda.' : 'Ha cambiado los colores de la prenda.'], codes: fidOk ? [] : [catalogState.fidelityCode ?? 'color'],
         },
         bbox: [0.05, 0.05, 0.95, 0.95],
         cutout_png_base64: (await sharp(candidate).png().toBuffer()).toString('base64'),
@@ -294,6 +294,9 @@ export const catalogState: {
   checks: string[];
   failPresentation: number;
   failFidelity: number;
+  /** The code a forced failure reports (default asymmetric / color: soft ones, kept without a retry). */
+  presentationCode?: string;
+  fidelityCode?: string;
   ocr: string;
   generatorAvailable: boolean;
   /**
@@ -420,7 +423,8 @@ export async function setupApp() {
   await admin.query(`truncate users, retailers, catalog_products, weather_snapshots, catalog_sync_runs cascade`);
   await admin.end();
   const storageDir = mkdtempSync(join(tmpdir(), 'dressit-test-'));
-  const cfg = loadConfig({ ...process.env, STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LINK_IMPORT_ALLOW_PRIVATE: 'true', NODE_ENV: 'test', TRYON_MIN_SIMILARITY: '-1' });
+  // The local .env may tune the visual search (fewer queries, a lower daily cap): the tests assume the defaults.
+  const cfg = loadConfig({ ...process.env, CATALOG_SEARCH_QUERIES: 'crop,full', CATALOG_DAILY_SEARCHES_PER_USER: '40', STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LINK_IMPORT_ALLOW_PRIVATE: 'true', NODE_ENV: 'test', TRYON_MIN_SIMILARITY: '-1' });
   const { db: weatherDb } = createDb(cfg.DATABASE_URL, 2);
   const queue = new InlineJobQueue(1);
   const built = await buildApp({ cfg, queue, inlineWorker: true, overrides: { weather: new WeatherService(weatherDb, undefined, fakeWeatherFetch as typeof fetch), vision: fakeVision(), imagegen: fakeImageGenerator(), tryon: fakeTryon(), catalogPhoto: fakeCatalogPhoto() } });

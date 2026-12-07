@@ -117,6 +117,8 @@ interface GenerationState {
   name?: GarmentName | null;
   /** Milliseconds the complete description took (after an express preview, which only had the name). */
   describeMs?: number;
+  /** Whether every automatic check passed (`passed`: kept and applied, which soft failures allow). */
+  checksPassed?: boolean;
   /** Express studio photo made at import (expressStudio), checked as the first attempt. */
   preview?: StoredPreview | null;
 }
@@ -1394,8 +1396,15 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // What the studio photo shows, named by the vision-language model (GPU) while the vision service (CPU)
     // checks it: the photo is already on the studio grey the namer is shown cutouts on.
     const identifying = studio && name && !restoring ? timed(() => identifyShown(ctx, out.image).catch(() => null)) : null;
+    // And whether it is THIS garment (length, cut, other garments added), on the studio photo cut out of its
+    // plain grey in a few milliseconds: it no longer waits for the vision check's cutout (~9 s on the CPU).
+    const verifying =
+      studio && name && !restoring && ctx.cfg.PACKSHOT_VLM_VERIFY
+        ? timed(async () => verifyShown(ctx, m, name, partial, await clearStudioBackground(out!.image)).catch(() => null))
+        : null;
     try {
-      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text, partial, light: namedLight(name?.name) });
+      // The OCR comparison (~10 s on the CPU) only feeds the 'text' code: read only if it can send the photo back.
+      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text && ctx.cfg.PACKSHOT_RETRY_ON.has('text'), partial, light: namedLight(name?.name), extraCheck: !verifying });
     } catch {
       // The image is kept (it was paid for) but unverified: the user decides, nothing is regenerated.
       unchecked = { image: out.image, model: out.model, n: prevAttempts + n, ms: Date.now() - t0, provider: gen.id };
@@ -1414,12 +1423,12 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
       if (named) timings.identifyMs = named.ms;
       if (shown && sameKindOfItem(name.name, shown.name, { garment: m.desc.category, shown: shown.category }) === false) {
         check = { ...check, fidelity: { ...check.fidelity, passed: false, codes: [...check.fidelity.codes, 'identity'], reasons: [...check.fidelity.reasons, `Muestra otra prenda (${shown.name}).`] } };
-      } else if (check.cutout_png_base64) {
+      } else if (verifying) {
         // Same kind of item: does it look like THIS one (length, cut, details)? What differs goes, as
         // the look it must have, into the next attempt's prompt.
-        const tVerify = Date.now();
-        const verdict = await verifyShown(ctx, m, name, partial, Buffer.from(check.cutout_png_base64, 'base64'));
-        timings.verifyMs = Date.now() - tVerify;
+        const verified = await verifying;
+        const verdict = verified.value;
+        timings.verifyMs = verified.ms;
         if (verdict && !verdict.ok) {
           // Another kind of item, or a whole other garment drawn with it (a tailcoat as a suit with
           // trousers), counts as identity: only that sends the last attempt to the restored cutout.
@@ -1437,6 +1446,8 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     const score = (check.fidelity.passed ? 2 : 0) + (check.presentation.passed ? 1 : 0) + check.fidelity.similarity - 0.05 * codes.length;
     if (!best || score > best.score) best = { attempt: attemptRow, check, image: out.image, model: out.model, score };
     if (check.presentation.passed && check.fidelity.passed) break;
+    // Only a serious failure is worth another attempt (PACKSHOT_RETRY_ON): softer ones are kept as they are.
+    if (!codes.some((c) => ctx.cfg.PACKSHOT_RETRY_ON.has(c))) break;
     corrections = [...new Set([...corrections, ...codes])];
   }
   const allAttempts = [...((m.job.generation as GenerationState)?.attempts ?? []), ...attempts];
@@ -1451,11 +1462,13 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     await finish(hasOfficial ? 'ready' : 'needs_user', `No se ha podido generar la foto: ${attempts.at(-1)?.error ?? 'error del generador'}`, { attempts: allAttempts, passed: false });
     return;
   }
-  const passed = best.check.presentation.passed && best.check.fidelity.passed;
+  const checksPassed = best.check.presentation.passed && best.check.fidelity.passed;
+  // Kept (and applied to the garment) unless a serious failure remains; what the checks saw stays recorded.
+  const passed = checksPassed || !best.attempt.codes.some((c) => ctx.cfg.PACKSHOT_RETRY_ON.has(c));
   const cutoutPng = best.check.cutout_png_base64 ? Buffer.from(best.check.cutout_png_base64, 'base64') : best.image;
   const imageId = await storePackshot(ctx, userId, id, m, cutoutPng, best.model);
   best.attempt.imageId = imageId;
-  const generation: GenerationState = { attempts: allAttempts, passed, model: best.model, promptVersion: studioPrompt(ctx, desc, located).version, name, ...(describeMs !== undefined ? { describeMs } : {}) };
+  const generation: GenerationState = { attempts: allAttempts, passed, checksPassed, model: best.model, promptVersion: studioPrompt(ctx, desc, located).version, name, ...(describeMs !== undefined ? { describeMs } : {}) };
   if (!(await update(ctx, userId, id, { generated_image_id: imageId }))) return; // dismissed meanwhile
   if (passed) {
     const completed = partial ? ' Parte de la prenda no se veía en tu foto: la hemos completado; comprueba que es como la tuya.' : '';

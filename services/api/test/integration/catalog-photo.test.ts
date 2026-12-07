@@ -20,7 +20,7 @@ afterAll(async () => {
   await t?.close();
 });
 beforeEach(() => {
-  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [] });
+  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [] });
 });
 
 type Auth = Record<string, string>;
@@ -156,28 +156,26 @@ describe('catalogue photo: official store photo first', () => {
 });
 
 describe('catalogue photo: AI packshot when there is no official photo', () => {
-  it('re-arranges the garment, retries with corrections until it passes, and uses it once the garment is added', async () => {
+  it('keeps the first photo when the checks only find a soft problem, and uses it once the garment is added', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
-    catalogState.failPresentation = 1; // first attempt: sleeves not symmetric
+    catalogState.failPresentation = 1; // sleeves not quite symmetric: recorded, not worth another attempt
     catalogState.outputs = [await packshot(), await packshot()];
     const imp = await importPhoto(u.auth);
     const det = imp.detections[0]!;
     expect(det.catalogPhoto).toMatchObject({ status: 'ready', generatedPassed: true });
     const job = await getJob(u.auth, det.catalogPhoto!.id);
-    expect(job.attempts).toHaveLength(2);
+    expect(job.attempts).toHaveLength(1);
     expect(job.attempts[0].check).toMatchObject({ passed: false, presentationPassed: false });
-    expect(job.attempts[1].check).toMatchObject({ passed: true, similarity: 0.95 });
+    expect(catalogState.prompts).toHaveLength(1);
     // Studio photo first (CATALOG_STUDIO_PROMPT=studio): the garment named, specialised for the
-    // category, on light grey to be cut out afterwards; the retry adds the correction.
+    // category, on light grey to be cut out afterwards.
     expect(catalogState.prompts[0]).toMatch(/^Professional e-commerce studio product photo of the exact /);
     expect(catalogState.prompts[0]).toMatch(/both sleeves unfolded and laid out symmetrically/);
     expect(catalogState.prompts[0]).toMatch(/very light grey \(almost white\) studio background/);
-    expect(catalogState.prompts[0]).not.toMatch(/previous attempt/);
-    expect(catalogState.prompts[1]).toMatch(/previous attempt was not arranged properly/);
     expect(job.generated).toMatchObject({ generatedBy: 'fake-packshot', isCutout: true });
     const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
-    // A studio photo that passed every check becomes the garment's photo with no extra tap (2026-11-29).
+    // The kept studio photo becomes the garment's photo with no extra tap.
     expect(await getJob(u.auth, job.id)).toMatchObject({ choice: 'generated', status: 'confirmed' });
     let detail = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
     expect(detail.image).toMatchObject({ id: job.generated.id, generatedBy: 'fake-packshot' });
@@ -188,12 +186,29 @@ describe('catalogue photo: AI packshot when there is no official photo', () => {
     expect(detail.images.some((i: { isCutout: boolean; generatedBy?: string }) => i.isCutout && !i.generatedBy)).toBe(true); // original kept
     // Cost and usage are recorded per provider.
     const usage = await asAdmin(async (c) => (await c.query("select calls, cost_cents::float as cost from external_api_usage where user_id = $1 and provider = 'fal'", [u.id])).rows[0]);
-    expect(usage).toEqual({ calls: 2, cost: 7 });
+    expect(usage).toEqual({ calls: 1, cost: 3.5 });
   });
 
-  it('asks the user when every attempt changes the garment, and only uses it if they accept the warning', async () => {
+  it('retries a serious failure with corrections until it passes', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
+    catalogState.presentationCode = 'background'; // not a studio background: worth another attempt
+    catalogState.failPresentation = 1;
+    catalogState.outputs = [await packshot(), await packshot()];
+    const imp = await importPhoto(u.auth);
+    const job = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+    expect(job.attempts).toHaveLength(2);
+    expect(job.attempts[0].check).toMatchObject({ passed: false, presentationPassed: false });
+    expect(job.attempts[1].check).toMatchObject({ passed: true, similarity: 0.95 });
+    expect(catalogState.prompts[0]).not.toMatch(/previous attempt|plain light grey studio background only/);
+    expect(catalogState.prompts[1]).toMatch(/plain light grey studio background only/);
+    expect(job.status).toBe('ready');
+  });
+
+  it('asks the user when every attempt draws another kind of item, and only uses it if they accept the warning', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.fidelityCode = 'type';
     catalogState.failFidelity = 3;
     catalogState.outputs = [await packshot({ r: 200, g: 30, b: 30 }), await packshot({ r: 200, g: 30, b: 30 }), await packshot({ r: 200, g: 30, b: 30 })];
     const imp = await importPhoto(u.auth);
@@ -201,8 +216,8 @@ describe('catalogue photo: AI packshot when there is no official photo', () => {
     const job = await getJob(u.auth, det.catalogPhoto!.id);
     expect(job.status).toBe('needs_user');
     expect(job.attempts).toHaveLength(3);
-    expect(job.message).toMatch(/Tras 3 intentos.*colores.*hacer otra foto/);
-    expect(catalogState.prompts[2]).toMatch(/changed the colours/);
+    expect(job.message).toMatch(/Tras 3 intentos.*otro tipo de prenda.*hacer otra foto/);
+    expect(catalogState.prompts[2]).toMatch(/same type of garment/);
     const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
     const refused = await t.app.inject({ method: 'POST', url: `/v1/catalog-photos/${job.id}/choose`, headers: u.auth, payload: { choice: 'generated' } });
     expect(refused.statusCode).toBe(400);

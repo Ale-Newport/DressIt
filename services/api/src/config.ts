@@ -103,6 +103,26 @@ const schema = z.object({
   CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER: z.coerce.number().int().min(1).default(300),
   PACKSHOT_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
   /**
+   * The vision-language model's second look at each studio photo (length, cut, other garments added; ~7 s of
+   * GPU after the photo). Off: the vision service's garment detector looks for added garments on the CPU
+   * while the model names the photo, ~3 s sooner; the softer findings it gave no longer send photos back.
+   */
+  PACKSHOT_VLM_VERIFY: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+  /**
+   * The checks' codes that send a studio photo back for another attempt: only serious failures (another
+   * kind of item, other garments or a person in it, no studio background, the garment cut off). Softer ones
+   * (colour, texture, text, symmetry, details) are recorded and the photo is kept: in a blind comparison on
+   * 29 photos, the first attempt alone was judged as good as the best of up to three, which took twice as
+   * long (docs/evidence/alta-benchmark-2026-12.md).
+   */
+  PACKSHOT_RETRY_ON: z
+    .string()
+    .default('identity,type,extra_garment,multiple,worn,background,cropped')
+    .transform((v) => new Set(v.split(',').map((s) => s.trim()).filter(Boolean))),
+  /**
    * Express studio photo (2026-11-29): as soon as a photo of ONE garment is imported, FLUX.2 klein makes a
    * studio photo of it with a generic prompt while the garment is being recognised, so the app shows it
    * within seconds (labelled as a preview until the checks pass). Off: the photo is made after detection.
