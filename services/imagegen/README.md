@@ -57,6 +57,15 @@ sin ComfyUI (~36 GB en total):
 - `MLX_WIRED_GB` (40) deja klein y el VLM fijos en la memoria de la GPU: sin él, macOS sacaba el modelo
   parado y la primera llamada tras cambiar de modelo tardaba 8 s más (0 = sin límite).
 - `MLX_VLM` elige el modelo de visión y lenguaje (`none` lo desactiva); `MLX_QUANTIZE=8` cuantiza klein.
+- `MLX_SMALL_DECODER=1` usa el decodificador pequeño de FLUX.2 y `MLX_LORA_PATHS` / `MLX_LORA_SCALES` cargan LoRAs en
+  klein (rutas o repos de Hugging Face, separados por comas). Apagados: en este Mac no aceleraron sin perder
+  calidad ([docs/evidence/alta-benchmark-2026-12.md](../../docs/evidence/alta-benchmark-2026-12.md)).
+- Cada respuesta de `/v1/edit` lleva `x-timings`: preparación, cada paso de difusión, decodificación y PNG.
+- Banco frente a ALTA en [`bench/`](bench/): `exp-server.sh` arranca un servidor de pruebas con otras opciones
+  (`MLX_EXPERIMENTS=1` habilita `kv_cache` y `no_compile` por petición) y devuelve después el servicio de
+  launchd; `services/api/scripts/bench-variants.ts` genera cada variante de `bench/variants/`; `recut.py`
+  recorta como la app; `alta.py` monta las hojas y los pares ciegos; `judged.py` descifra los veredictos;
+  `metrics.py` (ΔE, paleta, silueta), `matte_bench.py` (recortes) y `latency_table.py` (p50/p95 por etapa).
 - Pruebas sin modelos: `.mflux-venv/bin/python -m pytest services/imagegen/mlx/test_garments.py`.
 - Bancos de pruebas sin la API: [`mlx/bench.py`](mlx/bench.py) (tiempos y variantes de klein),
   [`mlx/loop_bench.py`](mlx/loop_bench.py) (generar → comprobar → reintentar → restaurar, como la API),

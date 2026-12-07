@@ -111,10 +111,14 @@ for (const id of ids) {
   console.log(JSON.stringify(row));
   const H2 = 480;
   const panels = [await sharp(file).rotate().resize({ height: H2 }).jpeg().toBuffer()];
-  for (const u of [firstUrl, finalUrl]) {
+  for (const [u, kind] of [[firstUrl, 'first'], [finalUrl, 'final']] as const) {
     if (!u) continue;
     const r = await fetch(u, { headers: H });
-    if (r.ok) panels.push(await sharp(Buffer.from(await r.arrayBuffer())).resize({ height: H2 }).flatten({ background: '#ededeb' }).jpeg().toBuffer());
+    if (!r.ok) continue;
+    const bytes = Buffer.from(await r.arrayBuffer());
+    // The image exactly as the app receives it (a cutout with transparency), for comparisons.
+    writeFileSync(join(out, `${id}-${kind}.png`), await sharp(bytes).png().toBuffer());
+    panels.push(await sharp(bytes).resize({ height: H2 }).flatten({ background: '#ededeb' }).jpeg().toBuffer());
   }
   const widths = await Promise.all(panels.map(async (p) => (await sharp(p).metadata()).width!));
   let x = 0;

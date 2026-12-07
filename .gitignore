@@ -29,3 +29,8 @@ services/imagegen/.mflux-venv/
 services/tryon/models/
 services/tryon/vendor/
 services/tryon/.venv/
+
+# Local benchmark data (personal photos, third-party results): never committed
+bench-data/
+# Built on first use from subject-mask.swift (services/vision/app/models/apple_mask.py)
+services/vision/macos/subject-mask
