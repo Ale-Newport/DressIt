@@ -30,6 +30,7 @@ import dataclasses
 import difflib
 import io
 import re
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -155,6 +156,8 @@ class CatalogCheck:
     fidelity: Fidelity
     bbox: list[float]
     cutout_png_base64: str | None
+    # Seconds per step of the check (studio photos), for the timing benchmarks.
+    timings: dict[str, float] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -710,18 +713,32 @@ def _check_studio(
     colour_fix: bool = True,
     partial: bool = False,
     light: bool = False,
+    extra_check: bool = True,
 ) -> CatalogCheck:
     """A generated studio photo: one item on a plain light grey background. The cutout comes from a
     matting model on the whole image (no detector: there is only one item) and is what the user
     gets, so presentation (except the background) and fidelity are judged on that cutout, after its
     colour is matched to the real garment (``colour_fix``)."""
     s = dataclasses.replace(settings, normalize_cutout=False, upright_correction=False)
+    tm: dict[str, float] = {}
+    t = time.perf_counter()
+
+    def lap(name: str) -> None:
+        nonlocal t
+        now = time.perf_counter()
+        tm[name] = round(now - t, 3)
+        t = now
+
     decoded = decode_image(candidate_bytes)
     full, _ = resize_max_side(decoded.rgb, 1024)
     full = full.convert("RGB")
     rgb = np.asarray(full)
     h, w = rgb.shape[:2]
+    lap("decode")
     alpha = np.clip(backend.matte_studio(full), 0.0, 1.0)
+    lap("matte")
+    if getattr(backend, "last_studio_matte", None) == "apple":
+        tm["matte_apple"] = 1.0
     # As for user photos: specks (dust, a vignette corner) and faint haze (a contact shadow) must not
     # set the frame or reach the user's catalogue photo, and edges lose the grey background's halo.
     hard = clean_mask(alpha, 0.5)
@@ -745,11 +762,14 @@ def _check_studio(
     )
     # Not for a garment seen only in part: its reference also holds skin and other clothes, and matching
     # to it would tint the studio photo with them.
+    lap("cutout")
     if colour_fix and not partial:
         cutout, _ = match_garment_colour(cutout, reference, light=light)
+    lap("colour")
     ref_emb, cand_emb = backend.embed_images(
         [embedding_view(reference), embedding_view(cutout)]
     )
+    lap("embed")
     heads = get_heads(backend, settings)
     ref_attrs, cand_attrs = classify_embeddings(
         heads, np.stack([ref_emb, cand_emb]), settings.thresholds, worn=False
@@ -759,6 +779,7 @@ def _check_studio(
     probs = presentation_probs(
         backend, composite_on_white(cutout), noun, settings.logit_scale
     )
+    lap("presentation")
     studio_limits = dataclasses.replace(
         limits,
         min_background_l=limits.studio_min_background_l,
@@ -784,7 +805,10 @@ def _check_studio(
         probs,
         studio_limits,
     )
-    extra = added_garments(candidate_bytes, category or cand_category, backend, s)
+    lap("judge")
+    # extra_check false: the caller has the vision-language model look for added garments instead (~4 s less).
+    extra = added_garments(candidate_bytes, category or cand_category, backend, s) if extra_check else []
+    lap("extra_garments")
     if extra:
         pres.passed = False
         pres.reasons.append(
@@ -819,10 +843,12 @@ def _check_studio(
         cand_text=cand_text,
         limits=studio_limits,
     )
+    lap("fidelity" if not ocr else "fidelity_ocr")
     buf = io.BytesIO()
     cutout.save(buf, format="PNG")
     box = [round(x0 / w, 4), round(y0 / h, 4), round(x1 / w, 4), round(y1 / h, 4)]
-    return CatalogCheck(pres, fid, box, base64.b64encode(buf.getvalue()).decode())
+    lap("png")
+    return CatalogCheck(pres, fid, box, base64.b64encode(buf.getvalue()).decode(), tm)
 
 
 def _no_garment(
@@ -867,6 +893,7 @@ def check_catalog_photo(
     colour_fix: bool = True,
     partial: bool = False,
     light: bool = False,
+    extra_check: bool = True,
 ) -> CatalogCheck:
     """``kind``: ``generated`` (a packshot made from the user's photo), ``studio`` (a studio photo
     made from it, cut out here afterwards) or ``official`` (a store photo, possibly worn by a model:
@@ -876,7 +903,7 @@ def check_catalog_photo(
         return _check_studio(
             reference, candidate_bytes, category=category, subcategory=subcategory,
             backend=backend, settings=settings, ocr=ocr, limits=limits, colour_fix=colour_fix,
-        partial=partial, light=light,
+        partial=partial, light=light, extra_check=extra_check,
         )  # fmt: skip
     # The candidate keeps its pixels and orientation: no colour normalisation (it is already a
     # product photo) and no upright correction (a tilted packshot must be caught, not fixed).

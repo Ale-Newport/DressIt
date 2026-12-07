@@ -226,7 +226,7 @@ def test_endpoint_contract(client):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"presentation", "fidelity", "bbox", "cutout_png_base64"}
+    assert set(body) == {"presentation", "fidelity", "bbox", "cutout_png_base64", "timings"}
     assert {"symmetry", "neat", "codes", "passed"} <= set(body["presentation"])
     assert {"similarity", "palette_emd", "lightness_shift", "codes", "passed"} <= set(
         body["fidelity"]
@@ -343,6 +343,40 @@ def test_studio_photo_on_light_grey_is_cut_out_and_judged(client):
             "codes"
         ]
     )
+
+
+def test_studio_check_skips_the_garment_detector_when_asked(client, monkeypatch):
+    """extra_check=false: the caller has the vision-language model look for added garments, so the
+    detector (~4 s on the CPU) is not run and cannot add its code; by default it is, and does."""
+    from app.pipeline import catalog_check as cc
+
+    calls = []
+
+    def fake_added(*_a, **_k):
+        calls.append(1)
+        return ["pantalon_vestir"]
+
+    monkeypatch.setattr(cc, "added_garments", fake_added)
+    m = tee_mask()
+    buf = io.BytesIO()
+    cutout(m).save(buf, "PNG")
+
+    def check(**extra) -> dict:
+        r = client.post(
+            "/v1/catalog/check",
+            files={
+                "reference": ("r.png", buf.getvalue(), "image/png"),
+                "candidate": ("c.png", png_bytes(on_background(m, bg=(200, 200, 200))), "image/png"),
+            },
+            data={"kind": "studio", "category": "top", "subcategory": "camiseta", **extra},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    assert "extra_garment" in check()["presentation"]["codes"] and calls == [1]
+    skipped = check(extra_check="false")
+    assert "extra_garment" not in skipped["presentation"]["codes"] and calls == [1]
+    assert "extra_garments" in skipped["timings"]
 
 
 def _solid(lab, mask=None):

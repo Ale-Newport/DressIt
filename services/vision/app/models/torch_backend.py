@@ -211,6 +211,17 @@ class TorchBackend:
         return np.asarray(mask, dtype=np.float32) / 255.0
 
     def matte_studio(self, image: Image.Image) -> np.ndarray:
+        # BiRefNet-lite on the CPU (~4-7 s). Opt-in (VISION_STUDIO_MATTE_APPLE): Apple Vision first (~0.7 s
+        # with its refinement, macOS only) when it holds the whole item; its edges are coarser (see config).
+        if self.settings.studio_matte_apple:
+            from . import apple_mask
+
+            mask, info = apple_mask.trusted_mask(image)
+            self.last_studio_matte = "apple" if mask is not None else ("birefnet" if info.get("apple") else "birefnet (no helper)")
+            if mask is not None:
+                return mask
+        else:
+            self.last_studio_matte = "birefnet"
         session = self._studio.get()
         with self._studio.run_lock:
             masks = session.predict(image.convert("RGB"))
