@@ -16,7 +16,7 @@ tercero. Aquí quedan los scripts, las métricas y las conclusiones; las imágen
 | Mejorar sobre el punto de partida | +0,07 de nota global, casos 15-13; color +0,49 y estampado +0,64; fotos listas sin preguntar al usuario: 20 → 27 de 29 | Sí, en color, estampado y reintentos |
 | ≤ 5 s p95 por imagen final | Foto final de principio a fin: 70 s de mediana y 184 s de p95 con el Mac cargado; solo la generación, 25-35 s. Por debajo de 5 s nada se acerca a ALTA: 512×640 en 2 pasos (4,8 / 5,4 s solo la generación) queda −1,00 por caso por debajo de ALTA, y el LoRA Sprint en 1 paso (4,1 / 4,5 s), −2,10 | **No** (§9) |
 | Todo gratis, local y con licencia comercial | Sí: klein 4B y Qwen3.5 (Apache 2.0) en el Mac; sin APIs de pago ni cuotas | Sí |
-| Sin simuladores iOS | Ninguno abierto; los cambios son del servidor y la app del iPhone no cambia | Sí |
+| Sin simuladores iOS | Ninguno abierto. La app solo cambia por el modo de máxima calidad (§11), y se compiló para TestFlight sin simulador | Sí |
 
 **Qué cambia en producción**: solo se repite la foto por fallos graves; el OCR solo se compara cuando puede
 pedir otro intento; el VLM nombra los tonos sin «taupe» ni «greige»; la segunda mirada del VLM y el recorte de Apple
@@ -26,12 +26,15 @@ descartó: o no mejoraba o perdía calidad.
 
 **La única opción local que mejora la calidad** es Qwen-Image-Edit-2511 (Apache 2.0): frente a ALTA, +0,83 por
 caso (de −0,10 a +1,72; casos 17-12), y frente a la foto de klein de producción, +0,86 (de +0,15 a +1,60; casos
-18-11). Pero tarda 170 s de mediana y 239 s de p95 por imagen, y no cabe en memoria junto a producción: no
-se activa sin una decisión del dueño (§6).
+18-11). Pero tarda 170 s de mediana y 239 s de p95 por imagen, solo la generación, y no cabe en memoria junto
+a producción. Por decisión del dueño es un **modo opcional de máxima calidad** (§6): la API reparte la GPU entre
+los dos servidores, y la foto final llega en unos 5 minutos de principio a fin (4,3-6,5 min en las tres últimas
+pruebas). Mientras Qwen dibuja, las demás fotos esperan a que acabe la foto en marcha: hasta unos 4-5
+minutos.
 
 **Lo que sigue sin resolver** (§10): texto y logotipos deformados (como en ALTA), forma y detalles algo por
 debajo de ALTA por errores de descripción del VLM, la prenda equivocada en fotos con varias prendas en modo
-de una prenda, la mejor opción de calidad (Qwen-Image-Edit) fuera de producción por lentitud, y el tiempo: en este Mac, cada paso de difusión a la resolución que iguala a ALTA ya cuesta 5 s
+de una prenda, la mejor opción de calidad (Qwen-Image-Edit) solo como modo opcional, porque tarda minutos, y el tiempo: en este Mac, cada paso de difusión a la resolución que iguala a ALTA ya cuesta 5 s
 o más.
 
 ## 1. Auditoría
@@ -142,7 +145,7 @@ cargado por otros procesos; cada comparación se hizo en las mismas condiciones.
 | B6 | Describir la prenda sobre un recorte en vez de la foto entera | igual | cambia 9 nombres, sin mejora clara (09 pasa de «Special Edition» a «Samba», ninguno es «Spezial») | No adoptado |
 | B6b | Prompt del VLM sin «mauve» y con una pista para distinguir piel lisa de ante (`desc-hue2`, solo las descripciones) | igual | 01 sigue siendo «ante»; 15 pasa a «morado apagado» y 24 a «gris parduzco»: peor | Descartado sin generar |
 | B7 | LoRA Sana-Sprint de klein (radames/FLUX.2-klein-Sana-Sprint, destilación a 1-2 pasos, Apache 2.0), con una referencia recortada como B2 | 512×640 1 paso 2,9 / 3,0 s · 640×800 1 paso 4,1 / 4,5 s · 640×800 2 pasos 8,0 / 8,9 s · 832×1040 2 pasos 16,0 / 16,9 s | 640×800 1 paso frente a ALTA (337 px, 2 jueces): 3,53 frente a 5,63, ALTA gana 23 casos a 5, −2,10 por caso (de −2,82 a −1,37): peor que B4. 832×1040 2 pasos frente a B1 (640 px): 4,36 frente a 5,21, B1 gana 18 a 7, −0,84 (de −1,41 a −0,31); texto 2,62 frente a 3,98. Con 1 paso las letras salen dobles («RATIO 17:1»), la insignia CK y las tiras de las Samba se emborronan | Descartado |
-| B8 | Qwen-Image-Edit-2511 (Q4_K_M + LoRA Lightning de 4 pasos, ComfyUI) | 169,5 / 239,3 s (29 casos; 4 pasos de unos 39 s cada uno; el servidor MLX parado para que quepa en memoria) | Frente a ALTA (337 px, 3 jueces): 5,75 frente a 4,92, casos 17-12, +0,83 por caso (de −0,10 a +1,72). Frente a B1 (640 px, 3 jueces): 5,66 frente a 4,80, casos 18-11, +0,86 (de +0,15 a +1,60): mejor en color, forma, detalles y presentación, peor en textura. Detalle en §6 | **La mejor calidad medida, no adoptado por defecto**: unas 34-48 veces el objetivo de 5 s y unos 22 GB más de memoria. Decisión del dueño (§6) |
+| B8 | Qwen-Image-Edit-2511 (Q4_K_M + LoRA Lightning de 4 pasos, ComfyUI) | 169,5 / 239,3 s (29 casos; 4 pasos de unos 39 s cada uno; el servidor MLX parado para que quepa en memoria) | Frente a ALTA (337 px, 3 jueces): 5,75 frente a 4,92, casos 17-12, +0,83 por caso (de −0,10 a +1,72). Frente a B1 (640 px, 3 jueces): 5,66 frente a 4,80, casos 18-11, +0,86 (de +0,15 a +1,60): mejor en color, forma, detalles y presentación, peor en textura. Detalle en §6 | **La mejor calidad medida, no por defecto**: unas 34-48 veces el objetivo de 5 s y unos 22 GB más de memoria. Desde el 8/12, modo opcional de máxima calidad (§6) |
 
 Descartados sin probar por licencia: FLUX.2 klein 9B, FLUX.1 Kontext dev y OmniGen2 (no comerciales).
 
@@ -190,7 +193,8 @@ partida con licencia que hoy no existe. La destilación sí se probó, con un Lo
 
 ## 6. La versión final frente a ALTA y frente al punto de partida
 
-**Qué cambia en la app** (todo en el servidor; la app del iPhone no cambia):
+**Qué cambia en la app** (todo en el servidor; el modo de máxima calidad, al final de esta sección, sí cambia la
+app):
 
 1. Solo se repite la foto por fallos graves: otra prenda, prendas añadidas, varias, puesta, sin fondo de
    estudio o cortada (`PACKSHOT_RETRY_ON`). Los fallos menores (color, textura, texto, simetría, detalles)
@@ -236,7 +240,7 @@ klein obedece:
 
 En texto y logotipos los dos fallan (≤ 3,9 sobre 10: «ZNBA», «SOUIND MCEHNE»).
 
-### La opción de más calidad: Qwen-Image-Edit-2511 (no está en producción)
+### La opción de más calidad: Qwen-Image-Edit-2511 (modo opcional de máxima calidad)
 
 Qwen-Image-Edit-2511 (20 000 millones de parámetros, Apache 2.0) en ComfyUI, GGUF Q4_K_M con el LoRA
 Lightning de 4 pasos, a 832×1040, con el mismo prompt que klein y la foto como única referencia
@@ -267,10 +271,46 @@ Lightning de 4 pasos, a 832×1040, con el mismo prompt que klein y la foto como 
   en este Mac no cabe junto al servidor de klein y el VLM: para medirlo hubo que pararlo.
 
 **Decisión**: no se activa por defecto. Es unas 34-48 veces el objetivo de 5 s y unas 6-8 veces la regla anterior de 30 s
-por imagen, y no cabe en memoria con producción. La app ya puede usarlo (`PACKSHOT_PROVIDERS` con `comfy`),
-pero no se ha probado de principio a fin en la app con esta configuración. Un modo de máxima calidad (por
-ejemplo, rehacer en segundo plano la foto de klein con Qwen y cambiarla si pasa la comprobación) es una
-decisión del dueño.
+por imagen, y no cabe en memoria con producción. El dueño decidió ofrecerlo como **modo opcional de máxima
+calidad** (8/12/2026): cada usuario lo elige en Perfil → Fotos de catálogo, o para una prenda desde su tarjeta.
+Cómo funciona: [foto-catalogo.md](../foto-catalogo.md), «Máxima calidad, opcional».
+
+**De principio a fin por la API** (§13, paso 8), con el turno de GPU entre ComfyUI y el servidor MLX: 3 fotos en
+máxima calidad (24, 28 y 05) en una cuenta de pruebas y, 100 s después, 2 en estándar (06 y 10) en otra. El Mac
+tenía otras cargas: un juego de Unity a pantalla completa y pruebas de Xcode de otro proyecto. Tiempo de la
+subida a la foto final lista:
+
+| Prueba | Máxima calidad, mediana / máximo (3 fotos) | Solo Qwen, por foto | Estándar a la vez (2 fotos) | Swap máximo |
+|---|---|---|---|---|
+| 1, antes de esperar a que ComfyUI libere la memoria | 352 / 365 s | 219-282 s | 334 y 356 s | 39,3 GB (partía de 25,9) |
+| 2, esperando a que ComfyUI libere la memoria | 321 / 331 s | 215-228 s | 505 y 321 s | 28,6 GB (partía de 27,2) |
+| 3, y el MLX acaba primero lo que tiene a medias (hasta 2 min; cede tras 5 s sin trabajo) | 316 / 327 s | 208-222 s | 249 y 315 s | 27,9 GB (partía de 24,5) |
+| 4, versión final: cede tras 20 s sin trabajo | 292 / 388 s | 205-226 s | 288 y 74 s | 21,4 GB (partía de 20,3) |
+
+- **Memoria**: en la prueba 1, ComfyUI respondió a `/free` en 7 ms, pero soltó sus ~17 GB unos 20 s después.
+  Para entonces el MLX ya había vuelto a cargar 20 GB, y el *swap* subió de 25,9 a 39,3 GB. Desde la prueba 2, la
+  API espera a que ComfyUI libere la memoria de verdad (5-10 s en cada cambio) antes de darle la GPU al MLX, y
+  el *swap* no subió más de 1,4 GB (prueba 2), 3,4 GB (prueba 3) y 1,1 GB (prueba 4) sobre el de partida.
+- **Las fotos estándar de otros usuarios esperan** a que acabe la foto de Qwen en marcha, que no se puede
+  interrumpir. En la prueba 1 tardaron 334 y 356 s, en vez de alrededor de un minuto. En la prueba 2, una foto
+  de Qwen se coló entre dos pasos de la 06 (nombrar la prenda, la vista previa, la foto y sus comprobaciones
+  son llamadas al MLX seguidas), que esperó dos fotos de Qwen en lugar de una: 505 s. Desde la prueba 3, cuando
+  llega una foto de Qwen, el MLX sigue atendiendo llamadas hasta 2 minutos y le cede la GPU en cuanto lleva un
+  rato sin trabajo. En la prueba 3, ese rato era de 5 s, y cada foto estándar esperó una sola foto de Qwen
+  (138 y 207 s) y después se hizo de una vez (55-60 s). Una revisión posterior vio que 5 s no bastan: entre un
+  intento y su repetición, la comprobación de visión trabaja en la CPU 10-20 s, y Qwen podía colarse ahí. En
+  la versión final son 20 s (prueba 4): la 06 esperó la foto de Qwen en marcha y se hizo en 288 s, y la 10 se
+  hizo entera en el turno del MLX, en 74 s, como sin máxima calidad. A cambio, las fotos de máxima calidad
+  esperan más: 5-41 s cada una en la prueba 3 y 20-120 s en la 4, donde la 28 esperó los 2 minutos enteros y
+  llegó a 388 s.
+- **Las comprobaciones de la foto de Qwen** (nombrarla y compararla con la original) tardaron 35-40 s cada una
+  en la prueba 1 y 15-24 s en las pruebas 2 a 4. Incluyen esperar el turno de GPU y volver a cargar los modelos
+  del MLX.
+- Las 12 fotos de Qwen de las cuatro pruebas pasaron la comprobación al primer intento. Por calidad, se parecen a
+  las de la comparación ciega de arriba (mismo modelo y prompt). Las de la prueba 3 se revisaron a ojo: la
+  camisa vaquera 05 conserva el índigo oscuro, los bolsillos y la etiqueta de CK, y las chanclas 28 llevan
+  «THE NORTH FACE» bien escrito (en la vista previa exprés, la camisa salía azul claro y el texto, invertido).
+  No se juzgaron a ciegas otra vez.
 
 ## 7. Tiempos por etapa (p50 / p95)
 
@@ -368,9 +408,11 @@ se ha podido medir aquí.
 - **Calidad: igual que ALTA, no mejor de forma demostrable.** DressIt gana en realismo, presentación,
   estampado, textura y color; ALTA sigue por delante en forma, detalles, texto y en inventar menos. Ninguno de
   los dos es aceptable como foto de tienda en la mayoría de prendas según el juicio absoluto (§8).
-- **La mejor calidad medida no está en producción**: Qwen-Image-Edit supera a la foto de klein de producción
+- **La mejor calidad medida es solo opcional**: Qwen-Image-Edit supera a la foto de klein de producción
   (+0,86, de +0,15 a +1,60) y probablemente a ALTA (+0,83, de −0,10 a +1,72), pero tarda unos 3 minutos por
-  imagen y no cabe en memoria junto a klein y el VLM (§6).
+  imagen y no cabe en memoria junto a klein y el VLM. Es un modo de máxima calidad que cada usuario elige: unos
+  5 minutos por foto de principio a fin, y mientras dibuja, las fotos de los demás esperan su turno, hasta
+  unos 4-5 minutos (§6).
 - **Texto y logotipos**: siguen deformados (3,69 sobre 10; ALTA 3,89). Pegar el texto real de la foto (A2) no
   funciona con fotos de casa: su resolución es menor que la de la foto generada.
 - **Descripciones del VLM**: los fallos grandes vienen de lo que el VLM describe y klein dibuja: ante en lugar
@@ -390,11 +432,15 @@ se ha podido medir aquí.
 
 ## 11. iPhone y TestFlight
 
-Todos los cambios de este encargo están en el servidor (API, servicio de visión, servidor MLX): la app del
-iPhone no cambia y no hace falta una compilación nueva de TestFlight. Los servicios del Mac (`com.dressit.*`)
-ya ejecutan el código nuevo, así que la app instalada usa el proceso final en cuanto añade una prenda. No se
-abrió ningún simulador iOS. Los tiempos de §7 son de la API del Mac (subida → foto final lista); el tiempo hasta
-verla en el iPhone añade la descarga por el túnel, que no se midió en esta sesión.
+Los cambios de la comparación con ALTA (§5-§10) están en el servidor (API, servicio de visión, servidor MLX):
+la app instalada usa el proceso final en cuanto añade una prenda. El modo de máxima calidad (§6) sí cambia la
+app: el ajuste en Perfil → Fotos de catálogo, el botón «Máxima calidad» de cada prenda y el aviso cuando la
+foto no se pudo hacer así. Por eso hay una compilación nueva de TestFlight. Una app anterior sigue funcionando
+con este servidor, y la nueva con un servidor anterior (sin el modo). Los servicios del Mac (`com.dressit.*`,
+con `com.dressit.comfy` nuevo) ya ejecutan el código final. No se abrió ningún simulador iOS, y la app nueva
+no se ha probado a mano en el iPhone: sus pantallas están cubiertas por las pruebas de Jest. Los tiempos de §6
+y §7 son de la API del Mac (subida → foto final lista); el tiempo hasta verla en el iPhone añade la descarga
+por el túnel, que no se midió en esta sesión.
 
 ## 12. Licencias, datos y costes
 
@@ -430,11 +476,17 @@ python3 services/imagegen/bench/judged.py bench-data/alta29/verdicts-<a>-vs-<b>.
 python3 services/imagegen/bench/latency_table.py baseline final
 # 5. Recortes: Apple Vision frente a BiRefNet
 (cd services/vision && uv run python ../imagegen/bench/matte_bench.py q-current)
-# 6. Qwen-Image-Edit en ComfyUI con los prompts de una variante de klein (parar antes el servidor MLX: no caben los dos)
+# 6. Qwen-Image-Edit en ComfyUI con los prompts de una variante de klein. El script habla con ComfyUI
+#    directamente, sin el turno de GPU de la API: parar antes el servidor MLX (no caben los dos). ComfyUI es el
+#    servicio com.dressit.comfy desde el modo de máxima calidad (antes: services/imagegen/run.sh)
 launchctl bootout gui/$(id -u)/com.dressit.mlx
-services/imagegen/run.sh &   # ComfyUI en :8188
 (cd services/api && node --env-file=../../.env scripts/bench-comfy.ts q-current qwen-edit)
-pkill -f "main.py --listen 127.0.0.1 --port 8188"; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dressit.mlx.plist
+curl -s -X POST http://127.0.0.1:8188/free -d '{"unload_models":true,"free_memory":true}'
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dressit.mlx.plist
 # 7. Juicio absoluto (§8): flujo judges/absolute-judge.js (args: items [{id, original, image}], judges) → tabla
 python3 services/imagegen/bench/absolute_table.py bench-data/alta29/absolute-final.json final bench-data/alta29/absolute-alta.json alta bench-data/heldout/absolute-final.json control
+# 8. Modo de máxima calidad de principio a fin por la API (con el turno de GPU), y otra cuenta en estándar a la vez
+#    (el segundo, 100 s después del primero; memoria y swap muestreados cada 5 s con footprint y sysctl vm.swapusage)
+(cd services/api && PHOTOS_DIR=../../bench-data/alta29/orig STUDIO_QUALITY=max node --env-file=../../.env scripts/latency-e2e.ts http://127.0.0.1:3000 ../../bench-data/max-quality-e2e/run4/max 24 28 05)
+(cd services/api && BENCH_EMAIL=latency-bench-2@example.test PHOTOS_DIR=../../bench-data/alta29/orig STUDIO_QUALITY=standard node --env-file=../../.env scripts/latency-e2e.ts http://127.0.0.1:3000 ../../bench-data/max-quality-e2e/run4/standard-during 06 10)
 ```
