@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ComfyClient, fillWorkflow, loadWorkflow } from '../../src/modules/imagegen/comfy.ts';
 import { avatarFidelity, cosine } from '../../src/modules/imagegen/service.ts';
-import { workflowCanvas } from '../../src/modules/imagegen/generator.ts';
+import { ComfyGenerator, workflowCanvas } from '../../src/modules/imagegen/generator.ts';
 import { maskFor, sequentialPlan, stepKey, wornFidelity } from '../../src/modules/imagegen/avatar.ts';
 
 const unit = (i: number, n = 8) => Array.from({ length: n }, (_, k) => (k === i ? 1 : 0));
@@ -24,7 +24,7 @@ describe('ComfyUI workflows', () => {
       expect(json).not.toMatch(/\{\{/);
       const seeds = Object.values(wf).flatMap((n) => [n.inputs.seed, n.inputs.noise_seed]).filter((v) => v !== undefined);
       expect(seeds).toEqual([42]);
-      expect(Object.values(wf).some((n) => n.class_type === 'SaveImage')).toBe(true);
+      expect(Object.values(wf).some((n) => n.class_type === 'SaveImage' || n.class_type === 'PreviewImage')).toBe(true);
       // Every link points at an existing node.
       for (const node of Object.values(wf)) for (const v of Object.values(node.inputs)) if (Array.isArray(v) && typeof v[0] === 'string') expect(wf[v[0]]).toBeDefined();
     });
@@ -33,7 +33,8 @@ describe('ComfyUI workflows', () => {
     const fast = loadWorkflow('packshot-fast');
     expect(Object.values(fast).find((n) => n.class_type === 'ModelComputeDtype')?.inputs.dtype).toBe('fp16');
     expect(workflowCanvas('packshot-fast')).toEqual({ width: 832, height: 1040 });
-    expect(workflowCanvas('packshot')).toBeNull();
+    // Qwen-Image-Edit, at the size it was measured at against ALTA (docs/evidence/alta-benchmark-2026-12.md).
+    expect(workflowCanvas('packshot')).toEqual({ width: 832, height: 1040 });
     // cfg 1.0: the negative of the Qwen workflows is a zeroed copy, not a second 7B encoder pass.
     expect(Object.values(loadWorkflow('packshot')).filter((n) => n.class_type === 'TextEncodeQwenImageEditPlus')).toHaveLength(1);
   });
@@ -143,5 +144,95 @@ describe('ComfyUI client timeouts', () => {
     const { c, calls } = client('mine');
     await expect(c.run({}, 30, 5)).rejects.toThrow(/demasiado/);
     expect(calls).toContain('POST /interrupt');
+  });
+});
+
+describe('ComfyUI freeing its memory', () => {
+  it('returns only once the memory is freed, even when the worker had already taken the next prompt', async () => {
+    // The worker frees memory between prompts, slowly. Here it had already taken the first prompt queued
+    // after /free: that prompt ends first, and the memory is freed after it.
+    let flagged = false;
+    let freed = false;
+    const prompts: string[] = [];
+    const fetcher = (async (url: string | URL | Request) => {
+      const u = String(url).replace('http://comfy', '');
+      if (u === '/free') {
+        flagged = true;
+        return new Response('');
+      }
+      if (u === '/prompt') {
+        prompts.push(`p${prompts.length + 1}`);
+        return Response.json({ prompt_id: prompts.at(-1) });
+      }
+      if (u.startsWith('/history/')) {
+        const id = u.slice('/history/'.length);
+        if (id === 'p1' && flagged) setTimeout(() => (freed = true), 40);
+        const done = id === 'p1' || freed;
+        return Response.json(done ? { [id]: { status: { completed: true }, outputs: { '2': { images: [{ filename: 'b.png', subfolder: '', type: 'temp' }] } } } } : {});
+      }
+      if (u.startsWith('/view')) return new Response(new Uint8Array([1]));
+      return new Response('{}');
+    }) as typeof fetch;
+    await new ComfyClient('http://comfy', fetcher).free();
+    expect(freed).toBe(true);
+    expect(prompts).toEqual(['p1', 'p2']);
+  });
+
+  it('first drops its own prompts left in the queue (an API restart, a timeout), never anyone else’s', async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string | URL | Request, init: RequestInit = {}) => {
+      const u = String(url).replace('http://comfy', '');
+      const method = init.method ?? 'GET';
+      if (method === 'POST' && (u === '/queue' || u === '/interrupt')) calls.push(`${u} ${String(init.body)}`);
+      if (u === '/queue' && method === 'GET') {
+        return Response.json({
+          queue_running: [[1, 'old-max', {}, { client_id: 'dressit-max:1' }, []]],
+          queue_pending: [[2, 'other', {}, { client_id: 'dressit:2' }, []], [3, 'old-max-2', {}, { client_id: 'dressit-max:3' }, []]],
+        });
+      }
+      if (u === '/prompt') return Response.json({ prompt_id: 'b' });
+      if (u.startsWith('/history/')) return Response.json({ b: { status: { completed: true }, outputs: { '2': { images: [{ filename: 'b.png', subfolder: '', type: 'temp' }] } } } });
+      return new Response('{}');
+    }) as typeof fetch;
+    await new ComfyClient('http://comfy', fetcher, 'dressit-max').free();
+    expect(calls).toEqual(['/queue {"delete":["old-max-2"]}', '/interrupt {"prompt_id":"old-max"}']);
+  });
+});
+
+describe('users’ photos on ComfyUI’s disk', () => {
+  it('uploads to its temp folder and blanks the photo and the result once the API has the result', async () => {
+    const uploads: Array<{ name: string; type: string; bytes: number }> = [];
+    let loaded = '';
+    const fetcher = (async (url: string | URL | Request, init: RequestInit = {}) => {
+      const u = String(url).replace('http://comfy', '');
+      if (u === '/upload/image') {
+        const fd = init.body as FormData;
+        const image = fd.get('image') as File;
+        uploads.push({ name: image.name, type: String(fd.get('type')), bytes: image.size });
+        return Response.json({ name: image.name, subfolder: '', type: fd.get('type') });
+      }
+      if (u === '/prompt') {
+        const wf = JSON.parse(String(init.body)).prompt as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+        loaded = String(Object.values(wf).find((n) => n.class_type === 'LoadImage')!.inputs.image);
+        return Response.json({ prompt_id: 'p' });
+      }
+      if (u.startsWith('/history/')) return Response.json({ p: { status: { completed: true }, outputs: { '9': { images: [{ filename: 'dressit_packshot_00001_.png', subfolder: '', type: 'temp' }] } } } });
+      if (u.startsWith('/view')) return new Response(new Uint8Array(5000));
+      return new Response('{}');
+    }) as typeof fetch;
+    const gen = new ComfyGenerator({ url: 'http://comfy', timeoutMs: 5000, studioWorkflow: 'packshot', avatarWorkflow: 'avatar', fetcher });
+    const out = await gen.run('packshot', { INPUT_IMAGE: Buffer.alloc(9000) }, { PROMPT: 'p', SEED: 7, WIDTH: 832, HEIGHT: 1040 });
+    expect(out.length).toBe(5000);
+    expect(loaded).toBe('dressit-packshot-input_image-7.png [temp]');
+    expect(uploads[0]).toEqual({ name: 'dressit-packshot-input_image-7.png', type: 'temp', bytes: 9000 });
+    const blanked = uploads.slice(1);
+    expect(blanked.map((b) => `${b.type}/${b.name}`).sort()).toEqual(['temp/dressit-packshot-input_image-7.png', 'temp/dressit_packshot_00001_.png']);
+    expect(blanked.every((b) => b.bytes < 100)).toBe(true);
+  });
+
+  it('the hosted packshot workflow keeps its result in the temp folder, not in output/', () => {
+    const nodes = Object.values(loadWorkflow('packshot'));
+    expect(nodes.some((n) => n.class_type === 'SaveImage')).toBe(false);
+    expect(nodes.some((n) => n.class_type === 'PreviewImage')).toBe(true);
   });
 });

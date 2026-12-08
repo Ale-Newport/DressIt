@@ -171,7 +171,7 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
       }
       const analysis = viaVlm?.analysis ?? (await ctx.vision.analyze(body, mime, input.mode, input.mode === 'multi' ? 8 : 1));
       const imageCatalogJobs = await withUser(ctx.db, job.userId, async (trx) => {
-        const created: string[] = [];
+        const created: Array<{ id: string; quality: 'standard' | 'max' }> = [];
         // Idempotency: a retried job must not duplicate detections (nor their catalogue photos) for the same image.
         await trx
           .deleteFrom('catalog_photo_jobs')
@@ -218,14 +218,14 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
           detections++;
           // Catalogue photo (official photo search, then AI packshot), prepared while the user reviews.
           const catalogJob = await createForDetection(ctx, trx, job.userId, inserted.id);
-          if (catalogJob && express) await attachPreview(trx, catalogJob, express);
+          if (catalogJob && express) await attachPreview(trx, catalogJob.id, express);
           if (catalogJob) created.push(catalogJob);
         }
         processed++;
         await trx.updateTable('import_jobs').set({ processed }).where('id', '=', job.importJobId).execute();
         return created;
       });
-      for (const id of imageCatalogJobs) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: id, userId: job.userId }); // after commit
+      for (const { id, quality } of imageCatalogJobs) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: id, userId: job.userId, quality }); // after commit
     }
     await withUser(ctx.db, job.userId, (trx) =>
       trx

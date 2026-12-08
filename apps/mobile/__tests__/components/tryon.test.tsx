@@ -3,7 +3,7 @@
  * the method, the manual cutout correction (taps → normalised points sent to the API) and the
  * catalogue photo (official photo / AI packshot, compared and chosen by the user).
  */
-import type { AvatarProfileDto, CatalogMatchDto, CatalogPhotoDto, CatalogPhotoSummaryDto, GarmentDetailDto, GenerationJobDto, GenerationServiceStatusDto } from '@dressit/shared';
+import type { AvatarProfileDto, CatalogMatchDto, CatalogPhotoDto, CatalogPhotoServiceStatusDto, CatalogPhotoSummaryDto, GarmentDetailDto, GenerationJobDto, GenerationServiceStatusDto } from '@dressit/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -193,7 +193,7 @@ describe('catalogue photo', () => {
     similarity: 0.93, evidence: ['La marca leída en la prenda coincide.'], doubts: [], usage: 'link_preview', studioLike: true, ...over,
   });
   const job = (over: Partial<CatalogPhotoDto> = {}): CatalogPhotoDto => ({
-    id: 'c1', garmentId: 'g1', detectionId: null, status: 'ready', stage: null, original: { ...img('cut'), isCutout: true }, official: null, alternatives: [], generated: null, generatedCheck: null, attempts: [],
+    id: 'c1', garmentId: 'g1', detectionId: null, status: 'ready', stage: null, original: { ...img('cut'), isCutout: true }, official: null, alternatives: [], generated: null, generatedCheck: null, quality: 'standard', generatedQuality: null, attempts: [],
     providers: [{ id: 'serpapi_lens', label: 'Google Lens (SerpApi)', status: 'not_configured', message: 'Falta SERPAPI_API_KEY en el servidor.' }],
     recognised: { brand: null, text: null, reference: null }, choice: null, message: null, error: null, createdAt: '2026-11-24T10:00:00Z', finishedAt: '2026-11-24T10:01:00Z', ...over,
   });
@@ -241,6 +241,87 @@ describe('catalogue photo', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/choose'))?.body).toEqual({ choice: 'generated', acceptWarnings: true }));
     await fireEvent.press(screen.getByTestId('catalog-regenerate'));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/catalog-photo'))?.body).toEqual({ mode: 'generate' }));
+  });
+
+  const photoStatus = (maxQuality: Partial<NonNullable<CatalogPhotoServiceStatusDto['maxQuality']>> = {}): CatalogPhotoServiceStatusDto => ({
+    auto: true, search: [], generation: [], webImages: 'link_preview', limits: { searchesPerDay: 40, generationsPerDay: 20, monthlyBudgetCents: 0, maxAttempts: 3 },
+    maxQuality: { configured: true, available: true, model: 'Qwen-Image-Edit-2511', minutes: 5, ...maxQuality },
+  });
+  const prefs = (studioPhotoQuality: 'standard' | 'max') => ({ studioPhotoQuality });
+  const finished = () => job({ generated: { ...img('gen'), isCutout: true, generatedBy: 'FLUX.2 klein 4B (MLX)' }, generatedCheck: check(true) });
+
+  it('offers the max-quality photo when the server can make it now, and asks for it explicitly', async () => {
+    routes = [
+      ['GET', /\/v1\/me\/consents$/, consents],
+      ['GET', /\/v1\/catalog-photos\/status$/, photoStatus()],
+      ['GET', /\/v1\/me\/preferences$/, prefs('standard')],
+      ['GET', /\/v1\/garments\/g1\/catalog-photo$/, finished()],
+      ['POST', /\/v1\/garments\/g1\/catalog-photo$/, job({ status: 'queued', quality: 'max' })],
+    ];
+    await renderUi(<CatalogPhotoCard garment={detail()} />);
+    const button = await screen.findByTestId('catalog-max-quality');
+    expect(screen.getByText('Máxima calidad (≈5 min)')).toBeOnTheScreen();
+    await fireEvent.press(button);
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/catalog-photo'))?.body).toEqual({ mode: 'generate', quality: 'max' }));
+  });
+
+  it('hides the max-quality button when the server cannot make it now', async () => {
+    routes = [
+      ['GET', /\/v1\/me\/consents$/, consents],
+      ['GET', /\/v1\/catalog-photos\/status$/, photoStatus({ available: false })],
+      ['GET', /\/v1\/garments\/g1\/catalog-photo$/, finished()],
+    ];
+    await renderUi(<CatalogPhotoCard garment={detail()} />);
+    expect(await screen.findByTestId('catalog-generated')).toBeOnTheScreen();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/v1/catalog-photos/status'))).toBe(true));
+    expect(screen.queryByTestId('catalog-max-quality')).toBeNull();
+  });
+
+  it('hides the max-quality button when the user’s preference already makes every photo that way', async () => {
+    routes = [
+      ['GET', /\/v1\/me\/consents$/, consents],
+      ['GET', /\/v1\/catalog-photos\/status$/, photoStatus()],
+      ['GET', /\/v1\/me\/preferences$/, prefs('max')],
+      ['GET', /\/v1\/garments\/g1\/catalog-photo$/, finished()],
+    ];
+    await renderUi(<CatalogPhotoCard garment={detail()} />);
+    expect(await screen.findByTestId('catalog-generated')).toBeOnTheScreen();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/v1/me/preferences'))).toBe(true));
+    expect(screen.queryByTestId('catalog-max-quality')).toBeNull();
+  });
+
+  it('names the photo made in max quality', async () => {
+    routes = [
+      ['GET', /\/v1\/me\/consents$/, consents],
+      ['GET', /\/v1\/garments\/g1\/catalog-photo$/, job({ ...finished(), quality: 'max', generatedQuality: 'max' })],
+    ];
+    await renderUi(<CatalogPhotoCard garment={detail()} />);
+    expect(await screen.findByText('Máxima calidad')).toBeOnTheScreen();
+    expect(screen.queryByText('Creada con IA')).toBeNull();
+  });
+
+  it('does not call a photo that fell back to the standard model «Máxima calidad»', async () => {
+    routes = [
+      ['GET', /\/v1\/me\/consents$/, consents],
+      ['GET', /\/v1\/garments\/g1\/catalog-photo$/, job({ ...finished(), quality: 'max', generatedQuality: 'standard' })],
+    ];
+    await renderUi(<CatalogPhotoCard garment={detail()} />);
+    expect(await screen.findByText('Creada con IA')).toBeOnTheScreen();
+    expect(screen.queryByText('Máxima calidad')).toBeNull();
+    expect(screen.getByTestId('catalog-max-fallback')).toHaveTextContent('No se pudo hacer en máxima calidad: esta es la foto estándar.');
+  });
+
+  it('works with a server that does not know about max quality', async () => {
+    const { maxQuality: _, ...older } = photoStatus();
+    routes = [
+      ['GET', /\/v1\/me\/consents$/, consents],
+      ['GET', /\/v1\/catalog-photos\/status$/, older],
+      ['GET', /\/v1\/garments\/g1\/catalog-photo$/, finished()],
+    ];
+    await renderUi(<CatalogPhotoCard garment={detail()} />);
+    expect(await screen.findByTestId('catalog-generated')).toBeOnTheScreen();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/v1/catalog-photos/status'))).toBe(true));
+    expect(screen.queryByTestId('catalog-max-quality')).toBeNull();
   });
 
   it('asks for another photo when the garment is cut by the frame, or generates anyway', async () => {

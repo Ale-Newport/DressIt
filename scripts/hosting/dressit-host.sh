@@ -3,16 +3,20 @@
 # Cloudflare tunnel, so a TestFlight build on an iPhone can use it from anywhere.
 #
 #   scripts/hosting/dressit-host.sh install    # write and start the services
+#   scripts/hosting/dressit-host.sh install comfy   # only the named ones (the others keep running)
 #   scripts/hosting/dressit-host.sh status     # what is running, the public URL, /ready
 #   scripts/hosting/dressit-host.sh url        # print the public URL
 #   scripts/hosting/dressit-host.sh restart    # restart every service
-#   scripts/hosting/dressit-host.sh logs [api|vision|mlx|tunnel]
+#   scripts/hosting/dressit-host.sh logs [api|vision|mlx|comfy|tunnel]
 #   scripts/hosting/dressit-host.sh discovery  # create/update the secret gist test builds read the URL from
 #   scripts/hosting/dressit-host.sh uninstall  # stop and remove the services
 #
 # Services (all on 127.0.0.1 except the API, which the tunnel exposes):
 #   com.dressit.vision  services/vision on :8001 (segmentation, embeddings, colour)
 #   com.dressit.mlx     services/imagegen/mlx on :8189 (FLUX.2 klein 4B + Qwen3.5-35B-A3B, ~36 GB)
+#   com.dressit.comfy   ComfyUI on :8188 with Qwen-Image-Edit-2511 for the max-quality studio photo (~22 GB
+#                       while it works; idle it holds no model). It and the MLX server take turns on the GPU:
+#                       the API frees one's models before the other starts (catalog-photo/gpu.ts).
 #   com.dressit.api     services/api on :3000, with the job worker inside
 #   com.dressit.tunnel  cloudflared: a quick tunnel (random *.trycloudflare.com URL) by default, or a
 #                       named tunnel with a fixed URL when host.env sets PUBLIC_URL and
@@ -26,7 +30,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STATE="$HOME/Library/Application Support/DressIt"
 LOGS="$HOME/Library/Logs/DressIt"
 AGENTS="$HOME/Library/LaunchAgents"
-SERVICES=(vision mlx api tunnel awake)
+SERVICES=(vision mlx comfy api tunnel awake)
 PATH_VALUE="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 DOMAIN="gui/$(id -u)"
 
@@ -37,6 +41,7 @@ program_args() {
   case "$1" in
     vision) printf '%s\n' /opt/homebrew/bin/uv run --directory "$ROOT/services/vision" uvicorn app.main:app --host 127.0.0.1 --port 8001 ;;
     mlx) printf '%s\n' /bin/bash "$ROOT/services/imagegen/run-mlx.sh" ;;
+    comfy) printf '%s\n' /bin/bash "$ROOT/services/imagegen/run.sh" ;;
     api) printf '%s\n' /bin/bash "$ROOT/scripts/hosting/run-api.sh" ;;
     tunnel) printf '%s\n' /bin/bash "$ROOT/scripts/hosting/run-tunnel.sh" ;;
     awake) printf '%s\n' /usr/bin/caffeinate -ims ;;
@@ -50,6 +55,9 @@ write_plist() {
   # The vision models run on the CPU: on the GPU (MPS) they halved the speed of FLUX.2 klein and the VLM
   # working at the same time (express studio photo: 7.7 s + 9.4 s instead of 1.2 s + 5 s, 2026-11-29).
   [ "$svc" = vision ] && extra="    <key>VISION_PRELOAD</key><string>all</string>"$'\n'"    <key>VISION_DEVICE</key><string>cpu</string>"$'\n'
+  # With ComfyUI on the same Mac, the MLX server loads its models only when the API gives it the GPU: if it
+  # restarted while ComfyUI worked, preloading ~36 GB next to it would make the Mac swap.
+  [ "$svc" = mlx ] && [ -x "$ROOT/services/imagegen/comfyui/.venv/bin/python" ] && extra="    <key>MLX_PRELOAD</key><string>0</string>"$'\n'
   cat > "$(plist "$svc")" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -89,9 +97,22 @@ cmd_install() {
   [ -f "$ROOT/.env" ] || { echo "Falta $ROOT/.env (copia .env.example)" >&2; exit 1; }
   brew services start postgresql@17 >/dev/null 2>&1 || true
   brew services start redis >/dev/null 2>&1 || true
-  for svc in "${SERVICES[@]}"; do
+  # Only the named services, if any: reinstalling the tunnel changes the public URL.
+  local only=("$@")
+  if [ ${#only[@]} -eq 0 ]; then
+    for svc in "${SERVICES[@]}"; do
+      # ComfyUI only if installed: without it the service would fail and relaunch forever.
+      if [ "$svc" = comfy ] && [ ! -x "$ROOT/services/imagegen/comfyui/.venv/bin/python" ]; then
+        echo "ComfyUI no está instalado (services/imagegen/setup.sh qwen): sin foto en máxima calidad."
+        continue
+      fi
+      only+=("$svc")
+    done
+  fi
+  for svc in "${only[@]}"; do
+    [[ " ${SERVICES[*]} " == *" $svc "* ]] || { echo "Servicio desconocido: $svc" >&2; exit 2; }
     stop_svc "$svc"
-    case "$svc" in vision) p=8001 ;; mlx) p=8189 ;; api) p=3000 ;; *) p= ;; esac
+    case "$svc" in vision) p=8001 ;; mlx) p=8189 ;; comfy) p=8188 ;; api) p=3000 ;; *) p= ;; esac
     if [ -n "$p" ] && port_busy "$p"; then
       echo "El puerto $p ya está en uso por otro proceso; páralo antes de instalar ($svc)." >&2
       exit 1
@@ -126,6 +147,7 @@ cmd_status() {
   printf 'API local /ready: '; curl -s -m 5 http://127.0.0.1:3000/ready || echo "sin respuesta"; echo
   [ -n "$url" ] && { printf 'API pública /health: '; curl -s -m 10 "$url/health" || echo "sin respuesta"; echo; }
   printf 'MLX /health: '; curl -s -m 5 http://127.0.0.1:8189/health || echo "sin respuesta"; echo
+  printf 'ComfyUI (máxima calidad): '; curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8188/system_stats || echo "sin respuesta"
 }
 
 cmd_logs() { tail -n 80 -f "$LOGS/${1:-api}.log"; }
@@ -156,7 +178,7 @@ cmd_discovery() {
 }
 
 case "${1:-status}" in
-  install) cmd_install ;;
+  install) shift; cmd_install "$@" ;;
   uninstall) cmd_uninstall ;;
   restart) cmd_restart ;;
   status) cmd_status ;;

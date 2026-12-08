@@ -4,10 +4,11 @@
  */
 import pg from 'pg';
 import sharp from 'sharp';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MlxPackshot } from '../../src/modules/catalog-photo/generate.ts';
 import { recoverInterruptedJobs } from '../../src/modules/catalog-photo/service.ts';
 import { runRetention } from '../../src/modules/maintenance/retention.ts';
-import { catalogState, multipart, registerUser, setupApp, startFixtureStore, testImage, type TestApp } from './helpers.ts';
+import { catalogState, fakeMlxFetch, multipart, registerUser, setupApp, startFixtureStore, testImage, type TestApp } from './helpers.ts';
 
 let t: TestApp;
 let store: Awaited<ReturnType<typeof startFixtureStore>>;
@@ -20,7 +21,7 @@ afterAll(async () => {
   await t?.close();
 });
 beforeEach(() => {
-  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [] });
+  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [] });
 });
 
 type Auth = Record<string, string>;
@@ -64,6 +65,8 @@ describe('catalogue photo: configuration', () => {
       { id: 'mlx', label: 'MLX (este Mac)', model: 'FLUX.2 klein 4B (MLX)', configured: true, available: false, missing: [] },
     ]);
     expect(s.limits).toMatchObject({ searchesPerDay: 40, generationsPerDay: 20, maxAttempts: 3 });
+    // The max-quality photo (Qwen-Image-Edit in ComfyUI) is not one of the usual generators: a mode of its own.
+    expect(s.maxQuality).toEqual({ configured: true, available: true, model: 'fake-qwen', minutes: 5 });
     expect(JSON.stringify(s)).not.toMatch(/key=|Bearer/);
   });
 });
@@ -390,28 +393,230 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
   });
 });
 
+describe('catalogue photo: max quality (Qwen-Image-Edit-2511, 2026-12)', () => {
+  const studioPhoto = async () =>
+    sharp({ create: { width: 576, height: 720, channels: 3, background: '#e9e9e9' } })
+      .composite([{ input: await packshot(), left: 64, top: 80 }])
+      .png()
+      .toBuffer();
+  const setQuality = (auth: Auth, studioPhotoQuality: string) => t.app.inject({ method: 'PUT', url: '/v1/me/preferences', headers: auth, payload: { studioPhotoQuality } });
+
+  it('is a preference of each user, standard unless they choose it', async () => {
+    const u = await registerUser(t);
+    expect((await t.app.inject({ method: 'GET', url: '/v1/me/preferences', headers: u.auth })).json().studioPhotoQuality).toBe('standard');
+    expect((await setQuality(u.auth, 'max')).json().studioPhotoQuality).toBe('max');
+    expect((await setQuality(u.auth, 'ultra')).statusCode).toBe(400);
+    const other = await registerUser(t);
+    expect((await t.app.inject({ method: 'GET', url: '/v1/me/preferences', headers: other.auth })).json().studioPhotoQuality).toBe('standard');
+  });
+
+  it('chosen, the final photo of an import is made by Qwen-Image-Edit with klein’s prompt, the GPU changes hands both ways, and it is used with no extra tap', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    await setQuality(u.auth, 'max');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.mlxEdit = await studioPhoto(); // the express preview (klein, seconds) is still shown first
+    catalogState.maxOutputs = [await packshot()];
+    const enqueued = vi.spyOn(t.queue, 'enqueueCatalogPhoto');
+    const imp = await importPhoto(u.auth);
+    const det = imp.detections[0]!;
+    const cp = await getJob(u.auth, det.catalogPhoto!.id);
+    // In the max-quality lane of the queue, not in the standard photos' slots.
+    expect(enqueued).toHaveBeenCalledWith({ catalogPhotoId: det.catalogPhoto!.id, userId: u.id, quality: 'max' });
+    enqueued.mockRestore();
+    expect(catalogState.mlxEditPrompts).toHaveLength(1);
+    expect(catalogState.prompts).toHaveLength(0); // the usual generator was not needed
+    expect(catalogState.maxPrompts).toHaveLength(1);
+    expect(catalogState.maxPrompts![0]).toMatch(/exact blue cotton t-shirt from the reference photo/);
+    expect(cp).toMatchObject({ status: 'ready', quality: 'max', generatedQuality: 'max', generated: { generatedBy: 'fake-qwen' } });
+    expect(cp.attempts).toEqual([expect.objectContaining({ provider: 'comfy', model: 'fake-qwen', error: null })]);
+    // MLX freed its models before Qwen ran, and ComfyUI freed its own before the MLX server named the photo.
+    const ev = catalogState.gpuEvents!;
+    const run = ev.indexOf('comfy run');
+    expect(ev.lastIndexOf('release mlx', run)).toBeGreaterThan(-1);
+    expect(ev.slice(ev.lastIndexOf('release mlx', run) + 1, run).filter((e) => e.startsWith('mlx '))).toEqual([]);
+    expect(ev.indexOf('release comfy', run)).toBeGreaterThan(run);
+    expect(ev.slice(run + 1, ev.indexOf('release comfy', run)).filter((e) => e.startsWith('mlx '))).toEqual([]);
+    expect(ev.slice(ev.indexOf('release comfy', run))).toContain('mlx /v1/identify');
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
+    const g = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
+    expect(g.image.id).toBe(cp.generated.id);
+  });
+
+  it('when Qwen-Image-Edit fails, the photo is made by the usual generator instead (never left without one)', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    await setQuality(u.auth, 'max');
+    catalogState.maxOutputs = []; // it fails
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const cp = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+    expect(cp).toMatchObject({ status: 'ready', quality: 'max', generatedQuality: 'standard', generated: { generatedBy: 'fake-packshot' } });
+    expect(cp.attempts.map((a: { provider: string; error: string | null }) => [a.provider, !!a.error])).toEqual([
+      ['comfy', true],
+      ['fal', false],
+    ]);
+    expect(cp.attempts[0].error).toMatch(/máxima calidad/);
+  });
+
+  it('makes only the first attempt with Qwen: a Qwen photo that fails a serious check is made again by the standard generator', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    await setQuality(u.auth, 'max');
+    catalogState.fidelityCode = 'type';
+    catalogState.failFidelity = 1;
+    catalogState.maxOutputs = [await packshot(), await packshot()];
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const cp = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+    expect(cp.attempts.map((a: { provider: string }) => a.provider)).toEqual(['comfy', 'fal']);
+    expect(catalogState.maxPrompts).toHaveLength(1);
+    expect(cp).toMatchObject({ status: 'ready', quality: 'max', generatedQuality: 'standard', generated: { generatedBy: 'fake-packshot' } });
+  });
+
+  it('Qwen gets the very prompt klein would get, close-up sentence included (as measured against ALTA)', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    await setQuality(u.auth, 'max');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.maxOutputs = [await packshot()];
+    // An MLX server that answers and sends klein a close-up of the garment (production settings).
+    const healthy = (async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).endsWith('/health') ? Response.json({ ok: true }) : fakeMlxFetch(input, init)) as typeof fetch;
+    const klein = new MlxPackshot({ url: 'http://mlx.test', timeoutMs: 5000, fetcher: healthy, studio: { width: 832, height: 1040, steps: 3, referenceMp: 1, detailMp: 1 } });
+    const saved = t.ctx.catalogPhoto.generators;
+    t.ctx.catalogPhoto.generators = [...saved.filter((g) => !(g instanceof MlxPackshot)), klein];
+    try {
+      const imp = await importPhoto(u.auth);
+      const cp = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+      expect(cp).toMatchObject({ status: 'ready', generatedQuality: 'max' });
+    } finally {
+      t.ctx.catalogPhoto.generators = saved;
+    }
+    expect(catalogState.maxPrompts).toHaveLength(1);
+    expect(catalogState.maxPrompts![0]).toMatch(/reference photos: the same hue/);
+    expect(catalogState.maxPrompts![0]).toMatch(/The second reference image is a close-up of the same item/);
+  });
+
+  it('when it does not answer, standard photos are made as usual', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    await setQuality(u.auth, 'max');
+    catalogState.maxAvailable = false;
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const cp = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+    expect(cp).toMatchObject({ status: 'ready', quality: 'max', generatedQuality: 'standard' });
+    expect(catalogState.maxPrompts).toHaveLength(0);
+    expect(catalogState.gpuEvents).not.toContain('release mlx');
+  });
+
+  it('a search alone («Buscar de nuevo») makes no photo: not a max-quality job, nor waiting in their lane', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    expect(await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id)).toMatchObject({ quality: 'standard', generatedQuality: 'standard' });
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${imp.detections[0]!.id}/accept`, headers: u.auth, payload: {} })).json();
+    await setQuality(u.auth, 'max');
+    const enqueued = vi.spyOn(t.queue, 'enqueueCatalogPhoto');
+    const r = await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'search' } });
+    expect(r.statusCode, r.body).toBe(202);
+    expect(enqueued).toHaveBeenCalledWith(expect.objectContaining({ catalogPhotoId: r.json().id, quality: 'standard' }));
+    enqueued.mockRestore();
+    await t.queue.drain();
+    // It keeps the photo made before, and does not say that max quality failed.
+    expect(await getJob(u.auth, r.json().id)).toMatchObject({ quality: 'standard', generatedQuality: 'standard' });
+    expect(catalogState.maxPrompts ?? []).toHaveLength(0);
+  });
+
+  it('one garment at a time on request: made again in max quality, compared and chosen by the user', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const first = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+    expect(first).toMatchObject({ quality: 'standard', generatedQuality: 'standard' });
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${imp.detections[0]!.id}/accept`, headers: u.auth, payload: {} })).json();
+    catalogState.maxOutputs = [await packshot()];
+    const enqueued = vi.spyOn(t.queue, 'enqueueCatalogPhoto');
+    const r = await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'generate', quality: 'max' } });
+    expect(r.statusCode).toBe(202);
+    expect(r.json().quality).toBe('max');
+    expect(enqueued).toHaveBeenCalledWith(expect.objectContaining({ catalogPhotoId: r.json().id, quality: 'max' }));
+    enqueued.mockRestore();
+    await t.queue.drain();
+    const again = await getJob(u.auth, r.json().id);
+    expect(again).toMatchObject({ status: 'ready', quality: 'max', generatedQuality: 'max', choice: null });
+    // Made again on request: the garment keeps its photo until the user picks the new one.
+    const g = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
+    expect(g.image.id).toBe(first.generated.id);
+    const chosen = (await t.app.inject({ method: 'POST', url: `/v1/catalog-photos/${again.id}/choose`, headers: u.auth, payload: { choice: 'generated' } })).json();
+    expect(chosen.choice).toBe('generated');
+    expect((await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json().image.id).toBe(again.generated.id);
+  });
+
+  it('is refused where the server does not host it, and a «max» preference then makes standard photos', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    await setQuality(u.auth, 'max');
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${imp.detections[0]!.id}/accept`, headers: u.auth, payload: {} })).json();
+    const saved = t.ctx.catalogPhoto.maxQuality;
+    t.ctx.catalogPhoto.maxQuality = null;
+    try {
+      const status = (await t.app.inject({ method: 'GET', url: '/v1/catalog-photos/status', headers: u.auth })).json();
+      expect(status.maxQuality).toMatchObject({ configured: false, available: false });
+      const r = await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'generate', quality: 'max' } });
+      expect(r.statusCode).toBe(400);
+      catalogState.outputs = [await packshot()];
+      const std = await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'generate' } });
+      expect(std.json().quality).toBe('standard');
+      await t.queue.drain();
+    } finally {
+      t.ctx.catalogPhoto.maxQuality = saved;
+    }
+  });
+});
+
 describe('catalogue photo: jobs interrupted by a restart (in-process queue)', () => {
   it('closes old interrupted jobs with a message and puts recent ones back in the queue', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
-    catalogState.outputs = [await packshot(), await packshot()];
+    catalogState.outputs = [await packshot(), await packshot(), await packshot()];
     const imp = await importPhoto(u.auth);
     const id = imp.detections[0]!.catalogPhoto!.id;
-    // Two jobs "running" when the API stopped: one from yesterday, one from a minute ago.
-    const [oldId, recentId] = await asAdmin(async (c) => {
+    // Two jobs "running" when the API stopped: one from yesterday, one from a minute ago, and one from
+    // yesterday that was still waiting its turn (a long queue of max-quality photos).
+    const [oldId, recentId, waitingId] = await asAdmin(async (c) => {
       const old = (await c.query(`insert into catalog_photo_jobs (user_id, source_image_id, cutout_image_id, trigger, mode, status, updated_at, created_at) select user_id, source_image_id, cutout_image_id, 'manual', 'generate', 'generating', now() - interval '1 day', now() - interval '1 day' from catalog_photo_jobs where id = $1 returning id`, [id])).rows[0].id as string;
       await c.query('alter table catalog_photo_jobs disable trigger catalog_photo_jobs_updated');
       await c.query(`update catalog_photo_jobs set updated_at = now() - interval '1 day' where id = $1`, [old]);
       await c.query('alter table catalog_photo_jobs enable trigger catalog_photo_jobs_updated');
       const recent = (await c.query(`insert into catalog_photo_jobs (user_id, source_image_id, cutout_image_id, trigger, mode, status) select user_id, source_image_id, cutout_image_id, 'manual', 'generate', 'generating' from catalog_photo_jobs where id = $1 returning id`, [id])).rows[0].id as string;
-      return [old, recent];
+      const waiting = (await c.query(`insert into catalog_photo_jobs (user_id, source_image_id, cutout_image_id, trigger, mode, status, search) select user_id, source_image_id, cutout_image_id, 'manual', 'generate', 'queued', '{"input": {"quality": "max"}}'::jsonb from catalog_photo_jobs where id = $1 returning id`, [id])).rows[0].id as string;
+      await c.query('alter table catalog_photo_jobs disable trigger catalog_photo_jobs_updated');
+      await c.query(`update catalog_photo_jobs set updated_at = now() - interval '1 day' where id = $1`, [waiting]);
+      await c.query('alter table catalog_photo_jobs enable trigger catalog_photo_jobs_updated');
+      return [old, recent, waiting];
     });
+    const enqueued = vi.spyOn(t.queue, 'enqueueCatalogPhoto');
     const res = await recoverInterruptedJobs(t.ctx);
-    expect(res).toEqual({ requeued: 1, failed: 1 });
+    expect(res).toEqual({ requeued: 2, failed: 1 });
+    // Each back in its own lane: the max-quality one in the max-quality lane.
+    expect(enqueued).toHaveBeenCalledWith(expect.objectContaining({ catalogPhotoId: waitingId, quality: 'max' }));
+    expect(enqueued).toHaveBeenCalledWith(expect.objectContaining({ catalogPhotoId: recentId, quality: 'standard' }));
+    enqueued.mockRestore();
     await t.queue.drain();
     expect(await getJob(u.auth, oldId)).toMatchObject({ status: 'failed', message: expect.stringMatching(/Se interrumpió/) });
     // The recent one was taken by the worker again (its own result does not matter here).
     expect((await getJob(u.auth, recentId)).status).not.toMatch(/queued|searching|generating/);
+    // The one that was only waiting was run, not closed by the restart (its own result does not matter here).
+    const waiting = await getJob(u.auth, waitingId);
+    expect(waiting.status).not.toMatch(/queued|searching|generating/);
+    expect(waiting.message ?? '').not.toMatch(/Se interrumpió/);
+    expect(await asAdmin(async (c) => (await c.query('select attempts from catalog_photo_jobs where id = $1', [waitingId])).rows[0].attempts)).toBeGreaterThan(0);
     expect(await asAdmin(async (c) => (await c.query('select attempts from catalog_photo_jobs where id = $1', [recentId])).rows[0].attempts)).toBeGreaterThan(0);
   });
 });

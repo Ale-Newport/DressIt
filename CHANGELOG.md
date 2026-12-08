@@ -8,6 +8,27 @@ All notable changes to DressIt are recorded here. The format follows
 
 ### Added
 
+- **Max-quality studio photos** (December 2026, optional). In Perfil → Fotos de catálogo a user can choose
+  «Máxima calidad»: the final studio photo of each new garment is then made by Qwen-Image-Edit-2511 (GGUF
+  Q4_K_M + Lightning 4 steps, in ComfyUI on the same Mac) instead of FLUX.2 klein. One garment can also be
+  made again this way from its catalogue-photo card. This was the best quality measured against ALTA, but it
+  takes minutes, not seconds: about 5 min per photo (4.3-6.5 min measured) from upload to final photo
+  through the API on this Mac (`docs/evidence/alta-benchmark-2026-12.md`, §6). The express preview appears
+  within seconds unless a max-quality photo is being drawn: while Qwen works, everything that needs the MLX
+  server waits, including other users' previews and standard photos. A standard photo under way is not cut
+  by a max-quality one: the MLX server keeps taking calls for up to 2 minutes once a Qwen photo is waiting,
+  and hands the GPU over after 20 s without MLX work (between an attempt and its retry, the vision check
+  runs on the CPU for 10-20 s). Max-quality photos run one at a time in a queue of their own
+  (`catalog-photo-max`), so they never hold the standard photos' slots. A Qwen photo that fails a serious
+  check, or a ComfyUI that does not answer, falls back to klein, and the app says so; after a timeout or any
+  failure (a missing model, say) ComfyUI is not offered for 15 minutes. ComfyUI (~22 GB) and the MLX server
+  (~36 GB) do not fit in memory together: the API gives the GPU to one at a time (`catalog-photo/gpu.ts`),
+  and each frees its models before the other starts (MLX `POST /v1/release`; ComfyUI `/free`, waiting until
+  its memory is really freed). Photos sent to ComfyUI go to its temp folder and are blanked as soon as the
+  API has the result. The Mac hosts ComfyUI as `com.dressit.comfy`; on a Mac that already runs the services,
+  `scripts/hosting/dressit-host.sh install comfy mlx` adds it (a plain `install` also reinstalls the tunnel,
+  which changes the quick-tunnel URL).
+
 - **Catalogue photo** (`docs/foto-catalogo.md`), replacing the studio photo. A home photo
   (wrinkled T-shirt on a bed, folded jeans, a worn jacket…) becomes a professional product photo,
   not just a cut-out:
@@ -93,6 +114,13 @@ All notable changes to DressIt are recorded here. The format follows
 - ~~Official store photo from connected catalogues~~: now part of the catalogue photo search.
 - **Upright correction** of tops, bottoms, dresses and coats photographed at an angle (symmetry
   search, ±25°).
+
+### Fixed
+
+- The in-process job queue (used by the hosted Mac) ran catalogue photos one at a time and ignored
+  `CATALOG_PHOTO_CONCURRENCY`; it now runs them two at a time, in order.
+- After an API restart, catalogue jobs that had waited more than 2 hours in the queue without starting were
+  closed as failed; now only interrupted jobs that were running are.
 
 ### Changed
 

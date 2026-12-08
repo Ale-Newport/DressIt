@@ -17,6 +17,7 @@
 import type { Config } from '../../config.ts';
 import type { ImageGenerator } from '../imagegen/generator.ts';
 import { ComfyError, workflowCanvas } from '../imagegen/generator.ts';
+import type { GpuArbiter } from './gpu.ts';
 import type { PackshotPrompt } from './prompt.ts';
 
 export type GeneratorId = 'fashn' | 'fal' | 'comfy' | 'mlx';
@@ -294,15 +295,25 @@ export class FalPackshot implements PackshotGenerator {
 export class ComfyPackshot implements PackshotGenerator {
   readonly id = 'comfy' as const;
   readonly label = 'ComfyUI (servidor propio)';
-  readonly requires = ['IMAGEGEN_COMFY_URL'];
+  readonly requires: string[];
   readonly configured: boolean;
   readonly estimatedCostCents = 0;
   private readonly imagegen: ImageGenerator;
   private readonly workflow: string;
-  constructor(imagegen: ImageGenerator, workflow: string, configured: boolean) {
+  private readonly gpu: GpuArbiter | null;
+  private readonly cooldownMs: number;
+  private downUntil = 0;
+  /**
+   * `cooldownMs`: after ComfyUI times out, fails or cannot free its memory, it is not offered for that long,
+   * so the next jobs use another generator instead of taking the GPU from the MLX server for nothing.
+   */
+  constructor(imagegen: ImageGenerator, workflow: string, configured: boolean, opts: { gpu?: GpuArbiter | null; requires?: string[]; cooldownMs?: number } = {}) {
     this.imagegen = imagegen;
     this.workflow = workflow;
     this.configured = configured;
+    this.gpu = opts.gpu ?? null;
+    this.requires = opts.requires ?? ['IMAGEGEN_COMFY_URL'];
+    this.cooldownMs = opts.cooldownMs ?? 0;
   }
   get model(): string {
     return this.imagegen.workflowModel(this.workflow) ?? 'Qwen-Image-Edit-2511';
@@ -311,16 +322,39 @@ export class ComfyPackshot implements PackshotGenerator {
     return workflowCanvas(this.workflow) ?? undefined;
   }
   async available() {
-    return this.configured && this.imagegen.hasWorkflow(this.workflow) && (await this.imagegen.info()).available;
+    return this.configured && Date.now() >= this.downUntil && this.imagegen.hasWorkflow(this.workflow) && (await this.imagegen.info()).available;
   }
   async generate(input: PackshotInput): Promise<PackshotOutput> {
     try {
-      const image = await this.imagegen.run(this.workflow, { INPUT_IMAGE: input.photo }, { PROMPT: input.prompt.prompt, SEED: input.seed, WIDTH: input.width, HEIGHT: input.height });
-      return { image, model: this.model, costCents: 0 };
+      // On a Mac shared with the MLX server, only once it has freed its models (GpuArbiter).
+      const run = async () => {
+        const t0 = Date.now();
+        const image = await this.imagegen.run(this.workflow, { INPUT_IMAGE: input.photo }, { PROMPT: input.prompt.prompt, SEED: input.seed, WIDTH: input.width, HEIGHT: input.height });
+        return { image, seconds: (Date.now() - t0) / 1000 };
+      };
+      const { image, seconds } = this.gpu ? await this.gpu.use('comfy', run) : await run();
+      return { image, model: this.model, costCents: 0, seconds };
     } catch (e) {
+      // Whatever the failure (a timeout, or a request it rejects, such as a model missing after an update),
+      // the next photos would most likely fail the same way, each taking the GPU from the MLX server first.
+      this.down();
       if (e instanceof ComfyError) throw new GenerationError(e.message, e.retryable);
       throw e;
     }
+  }
+  /** Unloads ComfyUI's models and waits until their memory is really freed (the GPU goes back to the MLX server). */
+  async release(): Promise<void> {
+    try {
+      await this.imagegen.free?.();
+    } catch (e) {
+      // A ComfyUI that is not running holds no memory (at boot the API may start before it): only one that
+      // answers but could not free its memory is taken out of service.
+      if (await this.imagegen.info().then((i) => i.available, () => false)) this.down();
+      throw e;
+    }
+  }
+  private down(): void {
+    if (this.cooldownMs) this.downUntil = Date.now() + this.cooldownMs;
   }
 }
 
@@ -362,6 +396,8 @@ interface MlxOptions {
   /** The express preview made at import (MLX_EXPRESS_*); defaults to the final settings. */
   express?: MlxStudioSettings;
   fetcher?: Fetcher;
+  /** Shares the GPU with ComfyUI (the max-quality photo): every call waits until MLX holds it. */
+  gpu?: GpuArbiter | null;
 }
 
 export class MlxPackshot implements PackshotGenerator {
@@ -393,6 +429,26 @@ export class MlxPackshot implements PackshotGenerator {
     }
   }
   /**
+   * A POST to the server once it holds the GPU (GpuArbiter): its timeout runs from then, not while a
+   * max-quality photo is being made in ComfyUI.
+   */
+  private post(path: string, body: unknown, timeoutMs: number): Promise<Response> {
+    const go = () =>
+      (this.opts.fetcher ?? fetch)(`${this.opts.url}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    return this.opts.gpu ? this.opts.gpu.use('mlx', go) : go();
+  }
+  /** Frees the server's models (POST /v1/release) so ComfyUI can use the memory; they load again on the next call. */
+  async release(): Promise<void> {
+    if (!this.opts.url) return;
+    const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/release`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(300_000) });
+    if (!res.ok) throw new Error(`MLX /v1/release respondió ${res.status}`);
+  }
+  /**
    * Names the item inside the red rectangle of `marked` with the server's small vision-language model
    * ("Navy Blue Puffer Jacket"). Null when the namer is unavailable: the classifier's labels are used.
    */
@@ -406,12 +462,7 @@ export class MlxPackshot implements PackshotGenerator {
   private async name(path: string, image: Buffer): Promise<GarmentName | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ image: image.toString('base64') }),
-        signal: AbortSignal.timeout(60_000),
-      });
+      const res = await this.post(path, { image: image.toString('base64') }, 60_000);
       if (!res.ok) return null;
       const d = (await res.json()) as Partial<GarmentName>;
       const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
@@ -430,12 +481,7 @@ export class MlxPackshot implements PackshotGenerator {
   async verify(marked: Buffer, studio: Buffer, garment: { name: string; category: string; partial: boolean; lengthUnseen?: boolean; original: GarmentAttributes | null }): Promise<StudioVerdict | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/verify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ photo: marked.toString('base64'), image: studio.toString('base64'), name: garment.name, category: garment.category, partial: garment.partial, length_unseen: !!garment.lengthUnseen, ...(garment.original ? { original: garment.original } : {}) }),
-        signal: AbortSignal.timeout(120_000),
-      });
+      const res = await this.post('/v1/verify', { photo: marked.toString('base64'), image: studio.toString('base64'), name: garment.name, category: garment.category, partial: garment.partial, length_unseen: !!garment.lengthUnseen, ...(garment.original ? { original: garment.original } : {}) }, 120_000);
       if (!res.ok) return null;
       const d = (await res.json()) as Partial<StudioVerdict>;
       if (typeof d.ok !== 'boolean') return null;
@@ -454,12 +500,7 @@ export class MlxPackshot implements PackshotGenerator {
     if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
     let res: Response;
     try {
-      res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/restore`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cutout: input.cutout.toString('base64'), name: input.name, description: input.description ?? '', seed: input.seed }),
-        signal: AbortSignal.timeout(this.opts.timeoutMs),
-      });
+      res = await this.post('/v1/restore', { cutout: input.cutout.toString('base64'), name: input.name, description: input.description ?? '', seed: input.seed }, this.opts.timeoutMs);
     } catch (e) {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
@@ -474,16 +515,15 @@ export class MlxPackshot implements PackshotGenerator {
   async garments(photo: Buffer, opts: { fast?: boolean } = {}): Promise<FoundGarment[] | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/garments`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
+      const res = await this.post(
+        '/v1/garments',
         // fast: a photo of one garment; a one-sentence description and the checks' attributes (~3× quicker).
-        body: JSON.stringify({ image: photo.toString('base64'), ...(opts.fast ? { fast: true } : {}) }),
+        { image: photo.toString('base64'), ...(opts.fast ? { fast: true } : {}) },
         // The server answers one request at a time: a detection (~20-30 s) waits behind the ones and the
         // studio photos (~20-50 s each) already in line, easily past 2 min when several photos are
         // imported at once. Waiting beats the fallback detector, which names nothing.
-        signal: AbortSignal.timeout(Math.min(this.opts.timeoutMs, 300_000)),
-      });
+        Math.min(this.opts.timeoutMs, 300_000),
+      );
       if (!res.ok) return null;
       const body = (await res.json()) as { items?: Array<Record<string, unknown>> };
       const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
@@ -516,12 +556,7 @@ export class MlxPackshot implements PackshotGenerator {
     if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
     let res: Response;
     try {
-      res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/tryon`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ person: input.person.toString('base64'), garments: input.garments.map((g) => g.toString('base64')), prompt: input.prompt, seed: input.seed, steps: this.opts.steps ?? 4 }),
-        signal: AbortSignal.timeout(this.opts.timeoutMs),
-      });
+      res = await this.post('/v1/tryon', { person: input.person.toString('base64'), garments: input.garments.map((g) => g.toString('base64')), prompt: input.prompt, seed: input.seed, steps: this.opts.steps ?? 4 }, this.opts.timeoutMs);
     } catch (e) {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
@@ -532,12 +567,7 @@ export class MlxPackshot implements PackshotGenerator {
   async tryonWorn(render: Buffer, labels: string[]): Promise<boolean[] | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/tryon/check`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ image: render.toString('base64'), labels }),
-        signal: AbortSignal.timeout(60_000),
-      });
+      const res = await this.post('/v1/tryon/check', { image: render.toString('base64'), labels }, 60_000);
       if (!res.ok) return null;
       const d = (await res.json()) as { worn?: unknown };
       return Array.isArray(d.worn) && d.worn.length === labels.length ? d.worn.map((v) => v !== false) : null;
@@ -551,10 +581,9 @@ export class MlxPackshot implements PackshotGenerator {
     const detail = !opts.express && studio?.detailMp && input.detail ? { detail: input.detail.toString('base64'), detail_mp: studio.detailMp } : {};
     let res: Response;
     try {
-      res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/edit`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
+      res = await this.post(
+        '/v1/edit',
+        {
           image: input.photo.toString('base64'),
           prompt: input.prompt.prompt,
           seed: input.seed,
@@ -562,9 +591,9 @@ export class MlxPackshot implements PackshotGenerator {
           height: input.height,
           ...(studio ? { steps: studio.steps, reference_mp: studio.referenceMp, pad_text: false } : { steps: 4 }),
           ...detail,
-        }),
-        signal: AbortSignal.timeout(this.opts.timeoutMs),
-      });
+        },
+        this.opts.timeoutMs,
+      );
     } catch (e) {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
@@ -579,12 +608,7 @@ export class MlxPackshot implements PackshotGenerator {
   async quickName(photo: Buffer): Promise<(GarmentName & { nameEs: string }) | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/identify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ image: photo.toString('base64'), photo: true }),
-        signal: AbortSignal.timeout(60_000),
-      });
+      const res = await this.post('/v1/identify', { image: photo.toString('base64'), photo: true }, 60_000);
       if (!res.ok) return null;
       const d = (await res.json()) as Partial<GarmentName> & { name_es?: string };
       const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
@@ -612,12 +636,13 @@ export function mlxExpressSettings(cfg: Pick<Config, 'MLX_EXPRESS_SIZE' | 'MLX_E
   return toSettings(cfg.MLX_EXPRESS_SIZE, cfg.MLX_EXPRESS_STEPS, cfg.MLX_EXPRESS_REFERENCE_MP);
 }
 
-export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, fetcher?: Fetcher): PackshotGenerator[] {
+/** `gpu`: shared with the max-quality ComfyUI (see gpu.ts); the MLX server's calls then wait for their turn. */
+export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, fetcher?: Fetcher, gpu?: GpuArbiter | null): PackshotGenerator[] {
   const all: Record<GeneratorId, PackshotGenerator> = {
     fashn: new FashnPackshot({ apiKey: cfg.FASHN_API_KEY, mode: cfg.FASHN_GENERATION_MODE, resolution: cfg.FASHN_RESOLUTION, centsPerCredit: cfg.FASHN_CENTS_PER_CREDIT, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     fal: new FalPackshot({ apiKey: cfg.FAL_KEY, endpoint: cfg.FAL_PACKSHOT_MODEL, costCents: cfg.FAL_COST_CENTS, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     comfy: new ComfyPackshot(imagegen, cfg.IMAGEGEN_PACKSHOT_WORKFLOW, !!cfg.IMAGEGEN_COMFY_URL),
-    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), express: mlxExpressSettings(cfg), fetcher }),
+    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), express: mlxExpressSettings(cfg), fetcher, gpu }),
   };
   const order = cfg.PACKSHOT_PROVIDERS.split(',')
     .map((s) => s.trim())

@@ -176,6 +176,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
               priorities: z.object({ comfort: z.number().min(0).max(1), elegance: z.number().min(0).max(1), practicality: z.number().min(0).max(1) }),
               dayWindow: z.object({ start: hhmm, end: hhmm }),
               temperatureSensitivity: z.number().int().min(-2).max(2),
+              studioPhotoQuality: z.enum(['standard', 'max']),
             })
             .partial(),
           req.body,
@@ -434,9 +435,9 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   );
   app.post('/v1/garments/:id/catalog-photo', { ...authed, config: { rateLimit: { max: 30, timeWindow: '1 hour' } } }, async (req, reply) => {
     const garmentId = parse(uuid, (req.params as { id: string }).id);
-    const body = parse(z.object({ mode: z.enum(['auto', 'search', 'generate']).optional(), force: z.boolean().optional() }), req.body ?? {});
-    const { id, created } = await withUser(ctx.db, req.userId, (trx) => catalogPhoto.createForGarment(ctx, trx, req.userId, garmentId, body));
-    if (created) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: id, userId: req.userId }); // after commit
+    const body = parse(z.object({ mode: z.enum(['auto', 'search', 'generate']).optional(), force: z.boolean().optional(), quality: z.enum(['standard', 'max']).optional() }), req.body ?? {});
+    const { id, created, quality } = await withUser(ctx.db, req.userId, (trx) => catalogPhoto.createForGarment(ctx, trx, req.userId, garmentId, body));
+    if (created) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: id, userId: req.userId, quality }); // after commit
     reply.status(202);
     return withUser(ctx.db, req.userId, (trx) => catalogPhoto.getJob(ctx, trx, req.userId, id));
   });

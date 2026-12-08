@@ -100,6 +100,13 @@ export interface GeoSearchResult {
 
 export type Priority = 'comfort' | 'elegance' | 'practicality';
 
+/**
+ * How the final studio photo of a garment is made. `standard`: FLUX.2 klein in about a minute.
+ * `max`: Qwen-Image-Edit-2511, the best quality measured (docs/evidence/alta-benchmark-2026-12.md), in
+ * minutes per garment; only on servers that host it (`CatalogPhotoServiceStatusDto.maxQuality`).
+ */
+export type StudioPhotoQuality = 'standard' | 'max';
+
 export interface PreferencesDto {
   preferredStyles: StyleId[];
   favoriteColors: string[];
@@ -116,6 +123,8 @@ export interface PreferencesDto {
   dayWindow: { start: string; end: string };
   /** -2 (always warm) … +2 (always cold). Shifts the thermal model. */
   temperatureSensitivity: number;
+  /** How the catalogue photos of new garments, and those made again, are made (default `standard`). */
+  studioPhotoQuality: StudioPhotoQuality;
 }
 
 export type ConsentKind =
@@ -1233,6 +1242,10 @@ export interface CatalogPhotoDto {
    */
   preview?: ImageRefDto | null;
   generatedCheck: CatalogCheckDto | null;
+  /** The quality this photo was asked for; `generatedQuality` says what the kept photo actually is. */
+  quality: StudioPhotoQuality;
+  /** `max` when the kept photo is Qwen-Image-Edit's (a failed max-quality attempt falls back to klein). */
+  generatedQuality: StudioPhotoQuality | null;
   attempts: CatalogAttemptDto[];
   providers: CatalogProviderStateDto[];
   /** Brand / text read on the garment (labels, logos) and used in the search. */
@@ -1264,6 +1277,8 @@ export interface CatalogPhotoRequest {
   mode?: 'auto' | 'search' | 'generate';
   /** Generate even if the photo looks insufficient (garment cut by the frame). */
   force?: boolean;
+  /** Default: the user's `studioPhotoQuality` preference. `max` needs a server that hosts it. */
+  quality?: StudioPhotoQuality;
 }
 
 /** `POST /v1/catalog-photos/:id/choose`. */
@@ -1282,6 +1297,12 @@ export interface CatalogPhotoServiceStatusDto {
   generation: Array<{ id: CatalogGeneratorId; label: string; model: string; configured: boolean; available: boolean; missing: string[] }>;
   webImages: 'link_preview' | 'none';
   limits: { searchesPerDay: number; generationsPerDay: number; monthlyBudgetCents: number; maxAttempts: number };
+  /**
+   * The max-quality studio photo (Qwen-Image-Edit-2511 in ComfyUI on this server): `configured` when the
+   * server hosts it, `available` when it answers now. `minutes`: what one photo takes, to tell the user.
+   * Absent from servers older than December 2026.
+   */
+  maxQuality?: { configured: boolean; available: boolean; model: string | null; minutes: number };
 }
 
 // ---------------------------------------------------------------------------

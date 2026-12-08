@@ -30,6 +30,7 @@ export async function getPreferences(trx: Tx, userId: string): Promise<Preferenc
     priorities: { comfort: pr.comfort ?? 0.34, elegance: pr.elegance ?? 0.33, practicality: pr.practicality ?? 0.33 },
     dayWindow: { start: p.day_start.slice(0, 5), end: p.day_end.slice(0, 5) },
     temperatureSensitivity: p.temperature_sensitivity,
+    studioPhotoQuality: p.studio_photo_quality === 'max' ? 'max' : 'standard',
   };
 }
 
@@ -61,6 +62,7 @@ export async function updatePreferences(trx: Tx, userId: string, patch: Partial<
   if (patch.dayWindow) set.day_start = patch.dayWindow.start;
   if (patch.dayWindow) set.day_end = patch.dayWindow.end;
   if (patch.temperatureSensitivity !== undefined) set.temperature_sensitivity = Math.max(-2, Math.min(2, Math.round(patch.temperatureSensitivity)));
+  if (patch.studioPhotoQuality) set.studio_photo_quality = patch.studioPhotoQuality;
   if (Object.keys(set).length) await trx.updateTable('user_preferences').set(set).where('user_id', '=', userId).execute();
   return getPreferences(trx, userId);
 }

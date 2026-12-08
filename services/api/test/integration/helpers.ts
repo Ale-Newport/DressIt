@@ -22,7 +22,8 @@ import { WeatherService } from '../../src/modules/weather/service.ts';
 import { ComfyError, type ImageGenerator } from '../../src/modules/imagegen/generator.ts';
 import type { ParsedRegions, TryonService } from '../../src/modules/imagegen/tryon.ts';
 import type { CatalogPhotoProviders } from '../../src/modules/catalog-photo/service.ts';
-import { GenerationError, MlxPackshot, type PackshotGenerator } from '../../src/modules/catalog-photo/generate.ts';
+import { ComfyPackshot, GenerationError, MlxPackshot, type PackshotGenerator } from '../../src/modules/catalog-photo/generate.ts';
+import { GpuArbiter } from '../../src/modules/catalog-photo/gpu.ts';
 import type { SearchProvider, WebCandidate } from '../../src/modules/catalog-photo/search.ts';
 
 export type WeatherScenario = 'cold_rain' | 'hot' | 'mild' | 'down';
@@ -311,13 +312,24 @@ export const catalogState: {
   /** The MLX server's studio photo (`/v1/edit`, the express photo made at import): null = not made. */
   mlxEdit?: Buffer | null;
   mlxEditPrompts?: string[];
-} = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [], mlxEdit: null, mlxEditPrompts: [] };
+  /** The max-quality ComfyUI (Qwen-Image-Edit): whether it answers, what it draws in order (empty: it fails), the prompts it got. */
+  maxAvailable?: boolean;
+  maxOutputs?: Buffer[];
+  maxPrompts?: string[];
+  /** The GPU changing hands: «release mlx» (MLX /v1/release), «release comfy» (ComfyUI /free), «mlx <path>», «comfy run». */
+  gpuEvents?: string[];
+} = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [], mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [] };
 
 /** The MLX server's HTTP contract, answered from `catalogState.vlm` (503 while it is null). */
-const fakeMlxFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+export const fakeMlxFetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
   const vlm = catalogState.vlm;
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  if (url.endsWith('/v1/release')) {
+    catalogState.gpuEvents?.push('release mlx');
+    return json({ released: true, active_gb: 0.1, seconds: 0.2 });
+  }
+  if (!url.endsWith('/health')) catalogState.gpuEvents?.push(`mlx ${new URL(url).pathname}`);
   // Up only for the fast try-on tests: never used as a catalogue generator in tests (the fake fal.ai is).
   if (url.endsWith('/health')) return catalogState.mlxTryon ? json({ ok: true }) : json({ ok: false }, 503);
   if (url.endsWith('/v1/tryon')) {
@@ -376,8 +388,38 @@ export function fakeCatalogPhoto(): CatalogPhotoProviders {
       return { image, model: 'fake-packshot', costCents: 3.5 };
     },
   };
-  const mlx = new MlxPackshot({ url: 'http://mlx.test', timeoutMs: 5000, fetcher: fakeMlxFetch });
-  return { search: [lens, lykdat], generators: [gen, mlx] };
+  // The max-quality photo as production wires it (createCatalogPhotoProviders): Qwen-Image-Edit in a
+  // ComfyUI (here a fake one) and the MLX server taking turns on the GPU through a real GpuArbiter.
+  let mlx: MlxPackshot | null = null;
+  let maxQuality: ComfyPackshot | null = null;
+  const gpu = new GpuArbiter({ release: { mlx: async () => mlx?.release(), comfy: async () => maxQuality?.release() } });
+  const qwen: ImageGenerator = {
+    async info() {
+      const on = catalogState.maxAvailable !== false;
+      return { available: on, studio: on, avatar: false, reason: on ? null : 'El generador de imágenes no responde ahora mismo.', models: { studio: 'fake-qwen', avatar: null } };
+    },
+    async avatar() {
+      throw new ComfyError('no debe llamarse', false);
+    },
+    async runWorkflow() {
+      throw new ComfyError('no debe llamarse', false);
+    },
+    async run(_name, _images, values) {
+      catalogState.gpuEvents?.push('comfy run');
+      catalogState.maxPrompts?.push(String(values.PROMPT));
+      const image = catalogState.maxOutputs?.shift();
+      if (!image) throw new ComfyError('fallo simulado del modelo de máxima calidad', false);
+      return image;
+    },
+    hasWorkflow: () => true,
+    workflowModel: () => 'fake-qwen',
+    async free() {
+      catalogState.gpuEvents?.push('release comfy');
+    },
+  };
+  maxQuality = new ComfyPackshot(qwen, 'packshot', true, { gpu, requires: ['PACKSHOT_MAX_QUALITY_URL'] });
+  mlx = new MlxPackshot({ url: 'http://mlx.test', timeoutMs: 5000, fetcher: fakeMlxFetch, gpu });
+  return { search: [lens, lykdat], generators: [gen, mlx], maxQuality };
 }
 
 /** Local fixture "store" serving synthetic product pages (not copied from any retailer). */

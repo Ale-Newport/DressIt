@@ -1,9 +1,12 @@
+import type { StudioPhotoQuality } from '@dressit/shared';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useMe, useRestartOnboarding } from '@/api/hooks/me';
+import { errorMessage } from '@/api/client';
+import { useCatalogPhotoStatus } from '@/api/hooks/catalog-photo';
+import { useMe, usePreferences, useRestartOnboarding, useUpdatePreferences } from '@/api/hooks/me';
 import {
   Badge,
   Card,
@@ -18,6 +21,7 @@ import {
   Skeleton,
   SkeletonGroup,
   Text,
+  useToast,
 } from '@/components/ui';
 import { useSession } from '@/state/session';
 import { space, type ThemePreference, useTheme } from '@/theme';
@@ -32,6 +36,17 @@ export default function PerfilScreen() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const restart = useRestartOnboarding();
+  const toast = useToast();
+  // The max-quality studio photo (Qwen-Image-Edit) only exists on servers that host it.
+  const photoStatus = useCatalogPhotoStatus();
+  const maxQuality = photoStatus.data?.maxQuality;
+  const prefs = usePreferences(!!maxQuality?.configured);
+  const updatePrefs = useUpdatePreferences();
+  const quality: StudioPhotoQuality = prefs.data?.studioPhotoQuality ?? 'standard';
+  const setQuality = (v: StudioPhotoQuality) => {
+    if (v === quality || !prefs.data) return;
+    updatePrefs.mutate({ studioPhotoQuality: v }, { onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }) });
+  };
 
   return (
     <Screen testID="perfil-screen" refreshing={me.isRefetching} onRefresh={() => me.refetch()}>
@@ -97,6 +112,28 @@ export default function PerfilScreen() {
             { id: 'dark', label: t('appearance.dark') },
           ]}
         />
+        {maxQuality?.configured ? (
+          <View style={{ gap: space.xs }} testID="perfil-photo-quality">
+            <Text variant="body">{t('rows.photoQuality')}</Text>
+            <SegmentedControl<StudioPhotoQuality>
+              accessibilityLabel={t('rows.photoQuality')}
+              value={updatePrefs.isPending && updatePrefs.variables?.studioPhotoQuality ? updatePrefs.variables.studioPhotoQuality : quality}
+              onChange={setQuality}
+              segments={[
+                { id: 'standard', label: t('photoQuality.standard'), testID: 'perfil-photo-quality-standard' },
+                { id: 'max', label: t('photoQuality.max'), testID: 'perfil-photo-quality-max' },
+              ]}
+            />
+            <Text variant="caption" tone="muted">
+              {t('photoQuality.hint', { minutes: maxQuality.minutes })}
+            </Text>
+            {!maxQuality.available ? (
+              <Text variant="caption" tone="warning" testID="perfil-photo-quality-unavailable">
+                {t('photoQuality.unavailable')}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
         <ListRow
           icon="play-circle"
           title={t('rows.replayOnboarding')}

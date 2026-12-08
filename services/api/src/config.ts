@@ -103,6 +103,23 @@ const schema = z.object({
   CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER: z.coerce.number().int().min(1).default(300),
   PACKSHOT_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
   /**
+   * The max-quality studio photo (2026-12): Qwen-Image-Edit-2511 (GGUF Q4_K_M + Lightning 4 steps) in a ComfyUI
+   * at this URL, for the users who choose it (preference studioPhotoQuality = max, or one garment on
+   * request). The best quality measured against ALTA, +0.86 per photo over klein in a blind comparison, but
+   * ~170-240 s per image (docs/evidence/alta-benchmark-2026-12.md). Its ~22 GB do not fit next to the MLX
+   * server's ~36 GB on a 64 GB Mac: the API hands the GPU to one at a time (catalog-photo/gpu.ts). Empty:
+   * the mode does not exist on this server.
+   */
+  PACKSHOT_MAX_QUALITY_URL: z.string().optional(),
+  PACKSHOT_MAX_QUALITY_WORKFLOW: z.string().default('packshot'),
+  /** Attempts with the max-quality model; a photo that still fails a serious check is made again with klein. */
+  PACKSHOT_MAX_QUALITY_ATTEMPTS: z.coerce.number().int().min(1).max(3).default(1),
+  /**
+   * What one max-quality photo takes from upload to final photo, told to the user (measured through the API:
+   * docs/evidence/alta-benchmark-2026-12.md, §6). Twice this is ComfyUI's time limit for one photo.
+   */
+  PACKSHOT_MAX_QUALITY_MINUTES: z.coerce.number().int().min(1).max(30).default(5),
+  /**
    * The vision-language model's second look at each studio photo (length, cut, other garments added; 4-7 s
    * of GPU per attempt after the photo). Off: the vision service's garment detector looks for added garments
    * on the CPU while the model names the photo, and the softer findings verify gave no longer send photos back.

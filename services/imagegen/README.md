@@ -54,6 +54,9 @@ sin ComfyUI (~36 GB en total):
 - Una sola cola (un hilo: MLX no comparte su *stream* entre hilos), así que la API puede enviar varias
   prendas a la vez sin saturar la GPU.
 - La caché de MLX se limita a `MLX_CACHE_GB` (2) y se vacía tras cada trabajo.
+- `POST /v1/release` descarga los dos modelos (en ~2 s; vuelven a cargarse solos en la siguiente llamada, el
+  VLM en ~5 s): la API lo pide antes de que ComfyUI haga una foto en máxima calidad, porque los dos servidores
+  no caben a la vez en 64 GB.
 - `MLX_WIRED_GB` (40) deja klein y el VLM fijos en la memoria de la GPU: sin él, macOS sacaba el modelo
   parado y la primera llamada tras cambiar de modelo tardaba 8 s más (0 = sin límite).
 - `MLX_VLM` elige el modelo de visión y lenguaje (`none` lo desactiva); `MLX_QUANTIZE=8` cuantiza klein.
@@ -75,15 +78,27 @@ sin ComfyUI (~36 GB en total):
 Detalle y medidas: [docs/foto-catalogo.md](../../docs/foto-catalogo.md) y
 [docs/probador-virtual.md](../../docs/probador-virtual.md).
 
-## Arrancar ComfyUI (vistas del avatar y métodos antiguos del probador; opcional)
+## Arrancar ComfyUI (foto en máxima calidad, vistas del avatar y métodos antiguos del probador; opcional)
 
 ```bash
 services/imagegen/run.sh
 ```
 
 Escucha en `http://127.0.0.1:8188`. En macOS arranca en fp16 (bf16 es muy lento en MPS). Después,
-en `.env`: `IMAGEGEN_COMFY_URL=http://127.0.0.1:8188`. Sin esa variable la API desactiva la
-generación y la app oculta esas funciones.
+en `.env`:
+
+- `PACKSHOT_MAX_QUALITY_URL=http://127.0.0.1:8188`: la foto de estudio en **máxima calidad** (workflow
+  `packshot`, Qwen-Image-Edit-2511) para quien la elija. La API reparte la GPU entre ComfyUI y el servidor
+  MLX: antes de cada foto de Qwen (se hacen de una en una), el MLX descarga sus modelos (`/v1/release`), y
+  al terminar, ComfyUI los suyos (`/free`; la API espera a que la memoria se libere de verdad, unos
+  segundos). Una foto estándar a medias no se corta: el MLX sigue hasta 2 minutos antes de ceder la GPU. Las
+  imágenes que recibe y las que hace se guardan en la carpeta `temp` de ComfyUI y se dejan en blanco en
+  cuanto la API tiene el resultado. En el Mac alojado es el servicio `com.dressit.comfy`
+  ([docs/testflight.md](../../docs/testflight.md)).
+- `IMAGEGEN_COMFY_URL=http://127.0.0.1:8188`: el resto de workflows (vistas del avatar, métodos antiguos).
+  Sin esa variable la API desactiva esa generación y la app oculta esas funciones. Esos workflows no
+  esperan su turno de GPU: con las dos variables apuntando al mismo ComfyUI pueden cargar modelos junto
+  al servidor MLX (la API lo avisa al arrancar). En un Mac de 64 GB, usa solo una de las dos.
 
 ## Probar un workflow sin la app
 

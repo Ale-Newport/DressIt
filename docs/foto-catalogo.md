@@ -156,7 +156,59 @@ postproducción para todas las variantes (detalle, experimentos A-F y cómo repr
   baja de 5 s (512×640 en 2 pasos, o el LoRA de destilación Sana-Sprint en 1 paso) es claramente peor que ALTA.
 - **La mejor calidad medida es Qwen-Image-Edit-2511** (ComfyUI, GGUF Q4_K_M + Lightning, 4 pasos): +0,86 por caso
   frente a la foto de klein de producción (de +0,15 a +1,60) y +0,83 frente a ALTA (de −0,10 a +1,72). Pero tarda
-  170 s de mediana por imagen y no cabe en memoria junto al servidor MLX: no está activado (decisión del dueño).
+  170 s de mediana por imagen y no cabe en memoria junto al servidor MLX: es un **modo opcional** (abajo).
+
+### Máxima calidad, opcional (diciembre de 2026)
+
+Quien la elige en **Perfil → Fotos de catálogo → Máxima calidad** recibe la foto final de cada prenda nueva
+hecha con Qwen-Image-Edit-2511 en lugar de klein. Una prenda suelta también puede rehacerse así desde su
+tarjeta de foto de catálogo («Máxima calidad»). Por defecto, todo sigue en estándar (klein).
+
+- **Qué cambia para el usuario**: la foto final tarda unos 5 minutos (4,3-6,5) en lugar de alrededor de uno,
+  medido de principio a fin por la API ([evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md), §6).
+  La vista previa exprés llega en segundos solo si no hay ninguna foto de Qwen en marcha; si la hay, espera a
+  que acabe. En la prenda pone «Máxima calidad». Una foto rehecha a petición no sustituye a la actual hasta
+  que el usuario la elige; la de una prenda nueva se aplica sola si pasa la comprobación, como en estándar.
+- **El mismo prompt que klein**, palabra por palabra, como se midió frente a ALTA. Incluye la frase sobre un
+  primer plano, aunque Qwen solo recibe la foto. Sin esa frase, o pasándole también el primer plano, no se
+  ha medido.
+- **Si falla**: un intento de Qwen (`PACKSHOT_MAX_QUALITY_ATTEMPTS`). Si dibuja otra prenda (fallo grave), el
+  siguiente intento lo hace klein. Si ComfyUI no responde, la foto se hace en estándar. Nunca se queda sin foto,
+  y la app avisa: «No se pudo hacer en máxima calidad: esta es la foto estándar». Si ComfyUI tarda más del
+  doble de lo previsto (`PACKSHOT_MAX_QUALITY_MINUTES` × 2), falla (también si rechaza la foto, como cuando
+  falta un modelo tras una actualización) o no puede liberar su memoria, deja de ofrecerse 15 minutos:
+  mientras tanto, no le quita la GPU al MLX para nada.
+- **Una GPU para dos servidores** ([`gpu.ts`](../services/api/src/modules/catalog-photo/gpu.ts)): ComfyUI con
+  Qwen (~22 GB) y el servidor MLX (~36 GB) no caben a la vez en 64 GB. La API da la GPU a uno cada vez: antes
+  de cada foto de Qwen, el MLX descarga sus modelos (`POST /v1/release`, menos de 2 s) y, al acabar,
+  ComfyUI los suyos (`/free`). El MLX vuelve a cargarlos en su siguiente llamada (~5 s).
+  - ComfyUI responde a `/free` al momento, pero libera la memoria unos segundos después. En la primera
+    prueba de principio a fin, el MLX ya estaba cargando mientras tanto y el *swap* pasó de 25,9 a 39,3 GB.
+    Ahora la API espera a que la libere de verdad: le manda dos tareas vacías detrás, y la segunda solo
+    acaba cuando la memoria ya está libre.
+  - Al arrancar, la API no sabe qué servidor tiene modelos cargados (puede haberse reiniciado mientras
+    ComfyUI trabajaba): la primera llamada libera antes el otro, y las tareas de ComfyUI que la API dejó a
+    medias se cancelan. En el Mac alojado, el MLX tampoco precarga sus modelos al arrancar (`MLX_PRELOAD=0`).
+  - Mientras Qwen dibuja, **todo lo que necesita el MLX espera**: también la vista previa, la detección y las
+    fotos estándar de otros usuarios. Para que nadie espere para siempre, cuando un lado está esperando, las
+    llamadas nuevas del otro esperan su turno.
+  - Con una excepción: una foto estándar son varias llamadas al MLX seguidas (nombrar la prenda, la vista
+    previa, la foto y sus comprobaciones). Cuando llega una foto de Qwen, el MLX sigue atendiendo llamadas
+    nuevas hasta 2 minutos, y le cede la GPU en cuanto lleva 20 s sin trabajo: entre un intento y su
+    repetición, la comprobación de visión trabaja en la CPU 10-20 s. Sin esa espera, en la segunda prueba de
+    principio a fin una foto de Qwen se coló entre dos pasos de una foto estándar, que esperó dos fotos de
+    Qwen en lugar de una (505 s).
+  - Las llamadas entran de una en una en cada lado: el MLX las atiende así, y el tiempo límite de cada
+    llamada, y el de cada foto de Qwen, solo corre mientras trabaja, no mientras espera en la cola.
+- **Cola**: las fotos estándar se hacen de dos en dos (`CATALOG_PHOTO_CONCURRENCY`; la cola en proceso del Mac
+  alojado las hacía de una en una). Las de máxima calidad van de una en una en una cola aparte
+  (`catalog-photo-max`): un armario importado en máxima calidad no ocupa los huecos de las fotos estándar de
+  los demás. «Buscar de nuevo» no hace ninguna foto, así que va siempre en la cola estándar. Al reiniciarse la
+  API, un trabajo que solo esperaba su turno vuelve a su cola aunque lleve horas esperando: con fotos de
+  varios minutos, un armario entero puede tardar más de 2 h.
+- **Las fotos de los usuarios no se quedan en ComfyUI**: las que recibe y las que hace van a su carpeta `temp`
+  (ComfyUI la vacía al arrancar), y la API las deja en blanco en cuanto tiene el resultado. Borrar la cuenta
+  borra el almacenamiento de la API, y en ComfyUI no queda ninguna copia.
 
 ### Foto exprés en segundos (29/11/2026)
 
@@ -291,7 +343,7 @@ contar las detecciones erróneas.
 | **FLUX.2 klein 4B en MLX** ([servidor propio](../services/imagegen/mlx/server.py), mflux fp16 sin cuantizar, 4 pasos) + Qwen3.5-35B-A3B para detectar, describir y comprobar | El mismo modelo, sin ComfyUI. Resultados en [evidence/foto-estudio-30s-2026-11-27.md](evidence/foto-estudio-30s-2026-11-27.md) | Gratis; 14-22 s por imagen (q8: ~16 s, q4: ~16 s, peor calidad) | Apache-2.0 (los dos) | **Por defecto** en local (`IMAGEGEN_MLX_URL`) |
 | FLUX.2 klein 9B / FLUX.3 klein (MLX) | Más grandes; FLUX.3 klein necesita 16 pasos | ~2× klein 4B (estimado); FLUX.3: >60 s | **Licencias no comerciales** (FLUX Non-Commercial / Kommunity), descarga tras aceptar | Descartados: >30 s y licencia |
 | FLUX.2 klein 4B en ComfyUI propio (workflow `packshot-fast`, GGUF Q8_0, 4 pasos, fp16) | 9/14 aptas al primer intento y 14/14 fieles en 7 prendas; aclara las prendas oscuras, que se corrigen después ([evidencia](evidence/packshot-rapido-2026-11-24.md)) | Gratis; **~28 s** por imagen en un Mac M2 Max | Apache-2.0 | Reserva (`IMAGEGEN_PACKSHOT_WORKFLOW=packshot-fast`) |
-| **Qwen-Image-Edit-2511 en ComfyUI propio** (workflow `packshot`, GGUF Q4_K_M + Lightning, 4 pasos) | 7/7 aptas; más fiel en el color de las prendas oscuras. En las 29 prendas de ALTA (12/2026), +0,86 por caso frente a klein y +0,83 frente a ALTA, con jueces ciegos | Gratis; 170 s de mediana y 239 s de p95 por imagen en un Mac M2 Max (12/2026) | Apache-2.0 | **Ya no se usa** (más de 30 s por imagen); sigue disponible con `PACKSHOT_PROVIDERS=…,comfy` |
+| **Qwen-Image-Edit-2511 en ComfyUI propio** (workflow `packshot`, GGUF Q4_K_M + Lightning, 4 pasos, 832×1040) | 7/7 aptas; más fiel en el color de las prendas oscuras. En las 29 prendas de ALTA (12/2026), +0,86 por caso frente a klein y +0,83 frente a ALTA, con jueces ciegos | Gratis; 170 s de mediana y 239 s de p95 por imagen en un Mac M2 Max (12/2026) | Apache-2.0 | **Modo de máxima calidad, opcional** (`PACKSHOT_MAX_QUALITY_URL`) |
 | Qwen-Image-Edit-2509 | Versión anterior: más deriva que la 2511 | 0,03 $/MP en fal | Apache-2.0 | No se usa (sustituido por 2511) |
 | Qwen-Image-2.1 / 2.1-Turbo | Hasta 10 referencias y salida RGBA | — | **Qwen Research License: no comercial** | Descartado |
 | Gemini «Nano Banana» 2.1, OpenAI gpt-image-2.x | Editores generales, sin garantías específicas para prendas | 0,03–0,21 $ | Permiten uso comercial; marca SynthID (Gemini) | No integrados; `gpt-image-1` se cerró el 23/10/2026 |
@@ -440,7 +492,8 @@ Calibración con generaciones reales y controles negativos (detalle en la eviden
 ## 6. Asincronía, caché, costes y errores
 
 - **Cola `catalog-photo`** (BullMQ; en desarrollo, en el propio proceso):
-  - concurrencia `CATALOG_PHOTO_CONCURRENCY` (2) y 2 reintentos con espera;
+  - concurrencia `CATALOG_PHOTO_CONCURRENCY` (2) y 2 reintentos con espera; las fotos de máxima calidad, en
+    la cola `catalog-photo-max`, de una en una;
   - estados `queued → searching → generating → ready | needs_user | failed`, después
     `confirmed | dismissed`, con la etapa en curso («Buscando la foto oficial…», «Creando la foto de
     estudio…», «Comprobando que es fiel…») que la app consulta cada 4 s;
@@ -495,6 +548,8 @@ Calibración con generaciones reales y controles negativos (detalle en la eviden
 | `FASHN_API_KEY` · `FASHN_GENERATION_MODE` · `FASHN_RESOLUTION` · `FASHN_CENTS_PER_CREDIT` | — · `balanced` · `1k` · 7,5 | FASHN |
 | `FAL_KEY` · `FAL_PACKSHOT_MODEL` · `FAL_COST_CENTS` | — · `fal-ai/qwen-image-edit-2511` · 3,5 | fal.ai |
 | `IMAGEGEN_COMFY_URL` · `IMAGEGEN_PACKSHOT_WORKFLOW` | — · `packshot` | ComfyUI propio: Qwen-Image-Edit (solo si `PACKSHOT_PROVIDERS` incluye `comfy`) |
+| `PACKSHOT_MAX_QUALITY_URL` · `PACKSHOT_MAX_QUALITY_WORKFLOW` | — · `packshot` | ComfyUI de la foto en máxima calidad (Qwen-Image-Edit-2511); vacío: el modo no existe en el servidor. Con él, la API reparte la GPU entre ComfyUI y el MLX |
+| `PACKSHOT_MAX_QUALITY_ATTEMPTS` · `PACKSHOT_MAX_QUALITY_MINUTES` | 1 · 5 | intentos con Qwen antes de pasar a klein · los minutos que se anuncian al usuario (medidos de principio a fin); el doble es el tiempo límite de ComfyUI |
 | `PACKSHOT_MAX_ATTEMPTS` · `PACKSHOT_TIMEOUT_MS` | 3 · 900000 | reintentos y tiempo máximo |
 | `PACKSHOT_RETRY_ON` | `identity,type,extra_garment,multiple,worn,background,cropped` | códigos de la comprobación que piden otro intento; los demás (color, textura, texto, simetría, detalles) se anotan y la foto se queda ([evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md)) |
 | `PACKSHOT_VLM_VERIFY` | `false` | segunda mirada del VLM a cada foto (largo, corte, prendas añadidas; ~7 s de GPU por intento). Apagada, el detector del servicio de visión busca las prendas añadidas |
@@ -544,7 +599,8 @@ en el ComfyUI local, que es la usada en la evidencia.
   10-11 s de mediana; la foto final, en 70 s de mediana y 184 s de p95 de principio a fin (la generación sola,
   25-35 s por intento). El objetivo de 5 s no se cumple: en este Mac cada paso de difusión a 832×1040 ya
   cuesta 5-10 s ([evidencia](evidence/alta-benchmark-2026-12.md), §9). Según lo publicado, ALTA genera en la
-  nube. Lo que más calidad da en local, Qwen-Image-Edit, tarda unos 3 minutos por imagen y no está activado.
+  nube. Lo que más calidad da en local, Qwen-Image-Edit, tarda unos 5 minutos por foto de principio a fin:
+  es opcional, y mientras trabaja el resto de fotos (también las de otros usuarios) espera su turno en la GPU.
 - **Fidelidad aún imperfecta**: igual que ALTA a ciegas, pero con texto y logotipos deformados (3,7 sobre 10;
   ALTA 3,9), forma y detalles algo por debajo de ALTA, y detalles inventados cuando el VLM describe mal la
   prenda (ante en lugar de piel sintética, un cuello que no es). En modo de una prenda, con prendas

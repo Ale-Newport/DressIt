@@ -26,8 +26,15 @@ export default {
     privacy: 'Privacidad y datos',
     privacySub: 'Exportar datos, borrar cuenta',
     appearance: 'Apariencia',
+    photoQuality: 'Fotos de catálogo',
     about: 'Acerca de y licencias',
     logout: 'Cerrar sesión',
+  },
+  photoQuality: {
+    standard: 'Estándar',
+    max: 'Máxima calidad',
+    hint: 'Máxima calidad: unos {{minutes}} min por prenda. Mientras se hace, las demás fotos, también las vistas previas, esperan su turno. Estándar: alrededor de un minuto. Se aplica a las prendas nuevas y a las fotos que vuelvas a generar.',
+    unavailable: 'Ahora mismo el servidor no puede hacer fotos de máxima calidad: se harán en estándar.',
   },
   appearance: {
     system: 'Sistema',

@@ -160,13 +160,12 @@
     }
   },
   "27": {
-    "class_type": "SaveImage",
+    "class_type": "PreviewImage",
     "inputs": {
       "images": [
         "26",
         0
-      ],
-      "filename_prefix": "dressit_packshot"
+      ]
     }
   }
 }

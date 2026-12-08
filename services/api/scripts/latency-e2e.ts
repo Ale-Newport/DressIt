@@ -9,6 +9,7 @@
  * <out>/<photo>.jpg: the photo | the first studio photo | the final one.
  * BENCH_EMAIL / BENCH_PASSWORD reuse one account (default: a fixed bench account, created once).
  * PHOTOS_DIR takes the <photo-id>.jpg files from another folder (default: services/vision/eval/images).
+ * STUDIO_QUALITY=max|standard sets the account's catalogue-photo quality first (max: Qwen-Image-Edit).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,6 +52,8 @@ const relogin = async () => {
 };
 for (const kind of ['ai_image_generation', 'photo_processing'])
   await fetch(`${B}/v1/me/consents/${kind}`, { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ granted: true }) });
+if (process.env.STUDIO_QUALITY)
+  await json(await fetch(`${B}/v1/me/preferences`, { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ studioPhotoQuality: process.env.STUDIO_QUALITY }) }));
 
 const pct = (xs: number[], p: number) => {
   const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
@@ -102,7 +105,7 @@ for (const id of ids) {
       finalUrl = full.generated?.url ?? null;
       status = full.status;
       name = d.predicted?.vlm?.name ?? d.predicted?.subcategory?.value ?? '';
-      attempts = (full.attempts ?? []).map((a: { provider: string; ms: number; codes: string[]; timings?: unknown }) => ({ provider: a.provider, ms: a.ms, codes: a.codes, timings: a.timings }));
+      attempts = (full.attempts ?? []).map((a: { provider: string; model: string; ms: number; codes: string[]; error: string | null; timings?: unknown }) => ({ provider: a.provider, model: a.model, ms: a.ms, codes: a.codes, error: a.error, timings: a.timings }));
       break;
     }
   }

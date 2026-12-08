@@ -12,12 +12,16 @@ para que la app de TestFlight lo use desde cualquier red. Todo es gratis.
 | Cuenta, armario, conjuntos, planificador, tiendas | API (:3000), PostgreSQL 17 + pgvector, Redis | — |
 | Importar fotos de ropa: detectar y recortar cada prenda | API, visión (:8001), MLX (:8189) | Qwen3.5-35B-A3B 4-bit (detecta y describe), rembg isnet, SAM 2.1 small, Marqo FashionSigLIP |
 | Foto de estudio de cada prenda (vista previa a los ~12 s, final comprobada a los ~40 s) | API, MLX, visión | FLUX.2 klein 4B fp16, 576×720 y 2 pasos; Qwen3.5 la nombra y la verifica; BiRefNet lite y FashionSigLIP comprueban fidelidad |
+| Foto de estudio en **máxima calidad** (opcional, Perfil → Fotos de catálogo; unos 5 min por prenda) | API, ComfyUI (:8188), MLX, visión | Qwen-Image-Edit-2511 GGUF Q4_K_M + Lightning 4 pasos; el MLX la nombra y la comprueba |
 | Probador rápido (tú con el conjunto, 17-23 s) | API, MLX, visión | FLUX.2 klein 4B; Qwen3.5 comprueba las prendas |
 | Tiempo para sugerir conjuntos | Open-Meteo (externo, gratis sin clave para uso no comercial) | — |
 | Asistente de chat | API de Anthropic (de pago) | Sin `ANTHROPIC_API_KEY` no está disponible |
 
-No se alojan ComfyUI (Qwen-Image-Edit) ni FASHN VTON: tardan más de 30 s por imagen. La app no ofrece
-el método "en una pasada" ni las vistas generadas del avatar cuando ComfyUI no está.
+ComfyUI se aloja solo para la foto de estudio en máxima calidad (`PACKSHOT_MAX_QUALITY_URL`), que cada
+usuario elige: sus otros workflows y FASHN VTON siguen sin usarse (más de 30 s por imagen), así que la app
+no ofrece el método "en una pasada" ni las vistas generadas del avatar. ComfyUI con Qwen-Image-Edit (~22 GB)
+y el servidor MLX (~36 GB) no caben a la vez en los 64 GB de este Mac: la API les da la GPU por turnos y
+cada uno descarga sus modelos antes de que trabaje el otro (`services/api/src/modules/catalog-photo/gpu.ts`).
 
 ## 1. Backend en este Mac
 
@@ -25,16 +29,31 @@ el método "en una pasada" ni las vistas generadas del avatar cuando ComfyUI no 
 scripts/hosting/dressit-host.sh install
 ```
 
-Crea cinco servicios de `launchd` (en `~/Library/LaunchAgents/com.dressit.*.plist`). Arrancan al
+Crea seis servicios de `launchd` (en `~/Library/LaunchAgents/com.dressit.*.plist`), cinco si ComfyUI no está
+instalado (para la foto en máxima calidad, antes: `services/imagegen/setup.sh qwen`, unos 23 GB). Arrancan al
 iniciar sesión y se reinician solos si se caen:
 
 - `com.dressit.vision`: servicio de visión en 127.0.0.1:8001, en la CPU (`VISION_DEVICE=cpu`: en la GPU frenaba a klein a la mitad);
 - `com.dressit.mlx`: servidor MLX en 127.0.0.1:8189;
+- `com.dressit.comfy`: ComfyUI en 127.0.0.1:8188, para la foto en máxima calidad (en reposo, ~0,5 GB y ningún modelo cargado). Con él, el servidor MLX no carga sus modelos al arrancar, sino cuando la API le da la GPU (`MLX_PRELOAD=0`);
 - `com.dressit.api`: API en :3000, con el procesador de trabajos dentro, migra la base de datos al arrancar;
 - `com.dressit.tunnel`: `cloudflared`, que publica la API por HTTPS;
 - `com.dressit.awake`: `caffeinate`, para que el Mac no se duerma mientras está enchufado.
 
 PostgreSQL y Redis siguen siendo los servicios de Homebrew.
+
+**En un Mac que ya tenía los servicios**, añade o actualiza solo los que cambian, por ejemplo para el modo de
+máxima calidad:
+
+```bash
+scripts/hosting/dressit-host.sh install comfy mlx
+```
+
+```bash
+launchctl kickstart -k gui/$(id -u)/com.dressit.api
+```
+
+Un `install` sin nombres reinstala también el túnel, y un *quick tunnel* nuevo cambia la URL pública.
 
 Otros comandos:
 
@@ -56,7 +75,9 @@ scripts/hosting/dressit-host.sh uninstall
 
 Los registros están en `~/Library/Logs/DressIt/`. La API lee el `.env` del repositorio. El script
 `scripts/hosting/run-api.sh` cambia solo `API_PUBLIC_URL` (la URL del túnel, para los enlaces firmados
-de las imágenes) y deja vacíos `IMAGEGEN_COMFY_URL` y `TRYON_SERVICE_URL`.
+de las imágenes), deja vacíos `IMAGEGEN_COMFY_URL` y `TRYON_SERVICE_URL` y, si ComfyUI está instalado, apunta
+`PACKSHOT_MAX_QUALITY_URL` a él. Para quitar el modo de máxima calidad, pon `PACKSHOT_MAX_QUALITY_URL=` (vacío)
+en el `.env` y reinicia la API.
 
 **Condiciones del Mac**:
 

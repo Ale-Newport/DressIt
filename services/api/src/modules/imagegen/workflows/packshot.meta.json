@@ -1,4 +1,5 @@
 {
   "model": "Qwen-Image-Edit-2511 (Q4_K_M) + Lightning 4 pasos",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "canvas": [832, 1040]
 }

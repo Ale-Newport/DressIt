@@ -632,6 +632,7 @@ export interface UserPreferences {
   prioritize_sustainable: Generated<boolean>;
   second_hand: Generated<boolean>;
   sizes: Generated<Json>;
+  studio_photo_quality: Generated<string>;
   temperature_sensitivity: Generated<number>;
   updated_at: Generated<Timestamp>;
   user_id: string;

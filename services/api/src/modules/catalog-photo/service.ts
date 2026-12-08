@@ -27,6 +27,7 @@ import {
   type CatalogPhotoSummaryDto,
   type CatalogProviderStateDto,
   type OfficialPhotoUsage,
+  type StudioPhotoQuality,
 } from '@dressit/shared';
 import { sql, type Selectable } from 'kysely';
 import pg from 'pg';
@@ -41,11 +42,12 @@ import { safeFetch } from '../../lib/safe-fetch.ts';
 import type { AttemptInfo, CatalogPhotoJob } from '../../jobs/queue.ts';
 import { nearestProducts } from '../catalog/service.ts';
 import { dHash, loadImageBytes, storeCutout, storeGenerated } from '../images/service.ts';
-import type { ImageGenerator } from '../imagegen/generator.ts';
+import { ComfyGenerator, type ImageGenerator } from '../imagegen/generator.ts';
 import { extractFromHtml } from '../retail/extract.ts';
 import type { CatalogCheckResult } from '../vision/client.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
-import { attributesOf, createPackshotGenerators, GenerationError, MlxPackshot, type GarmentAttributes, type GarmentName, type PackshotGenerator, type StudioVerdict } from './generate.ts';
+import { attributesOf, ComfyPackshot, createPackshotGenerators, GenerationError, MlxPackshot, type GarmentAttributes, type GarmentName, type PackshotGenerator, type StudioVerdict } from './generate.ts';
+import { GpuArbiter } from './gpu.ts';
 import { fixDarkGarmentTone } from './tone.ts';
 import { judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches, type MergedCandidate, type Recognised } from './matching.ts';
 import { buildPackshotPrompt, buildStudioPrompt, sameKindOfItem, type GarmentDescription } from './prompt.ts';
@@ -56,10 +58,46 @@ export interface CatalogPhotoProviders {
   generators: PackshotGenerator[];
   /** The local MLX server's vision-language model (detects, names and describes garments). */
   vlm?: MlxPackshot;
+  /** Qwen-Image-Edit-2511 in ComfyUI for the max-quality studio photo (PACKSHOT_MAX_QUALITY_URL); null: no such mode here. */
+  maxQuality?: PackshotGenerator | null;
 }
 
+/** How the MLX server and the max-quality ComfyUI take turns on the GPU (gpu.ts). */
+export const GPU_TURNS = {
+  // One call at a time on each: the MLX server works one at a time, and each Qwen photo's time limit then
+  // covers only its own drawing.
+  limit: { mlx: 1, comfy: 1 },
+  // A standard photo's MLX calls (naming it, the preview, the photo and its checks: about a minute) are not
+  // cut by a max-quality photo, which waits at most 2 more minutes for them. The GPU changes hands after
+  // 20 s without MLX work: between an attempt and its retry, the vision check runs on the CPU for 10-20 s
+  // (p95 20 s, the naming running alongside).
+  grace: { mlx: 120_000 },
+  linger: 20_000,
+} as const;
+
 export function createCatalogPhotoProviders(cfg: Config, imagegen: ImageGenerator, fetcher?: typeof fetch): CatalogPhotoProviders {
-  const generators = createPackshotGenerators(cfg, imagegen, fetcher);
+  // The max-quality ComfyUI and the MLX server take turns on the GPU (gpu.ts): each frees its models
+  // before the other one starts. Without the mode, nothing waits.
+  let mlx: MlxPackshot | undefined;
+  let maxQuality: ComfyPackshot | null = null;
+  const gpu = cfg.PACKSHOT_MAX_QUALITY_URL
+    ? new GpuArbiter({
+        release: { mlx: async () => mlx?.release(), comfy: async () => maxQuality?.release() },
+        ...GPU_TURNS,
+        log: (m) => console.log(`[catalog-photo] ${m}`),
+      })
+    : null;
+  if (cfg.PACKSHOT_MAX_QUALITY_URL) {
+    if (cfg.IMAGEGEN_COMFY_URL && cfg.IMAGEGEN_COMFY_URL.replace(/\/$/, '') === cfg.PACKSHOT_MAX_QUALITY_URL.replace(/\/$/, '')) {
+      console.warn('[catalog-photo] IMAGEGEN_COMFY_URL es el mismo ComfyUI que PACKSHOT_MAX_QUALITY_URL: sus workflows no esperan su turno de GPU y pueden cargar modelos junto al servidor MLX.');
+    }
+    // Its own time limit: a stalled ComfyUI holds the GPU (every MLX call waits) until it gives up.
+    const timeoutMs = cfg.PACKSHOT_MAX_QUALITY_MINUTES * 2 * 60_000;
+    const comfy = new ComfyGenerator({ url: cfg.PACKSHOT_MAX_QUALITY_URL, timeoutMs, studioWorkflow: cfg.PACKSHOT_MAX_QUALITY_WORKFLOW, avatarWorkflow: cfg.IMAGEGEN_AVATAR_WORKFLOW, fetcher, tag: 'dressit-max' });
+    maxQuality = new ComfyPackshot(comfy, cfg.PACKSHOT_MAX_QUALITY_WORKFLOW, true, { gpu, requires: ['PACKSHOT_MAX_QUALITY_URL'], cooldownMs: 15 * 60_000 });
+  }
+  const generators = createPackshotGenerators(cfg, imagegen, fetcher, gpu);
+  mlx = generators.find((g): g is MlxPackshot => g instanceof MlxPackshot) ?? (cfg.IMAGEGEN_MLX_URL ? new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher, gpu }) : undefined);
   return {
     search: [
       new SerpApiLens({ apiKey: cfg.SERPAPI_API_KEY, country: cfg.SERPAPI_COUNTRY, hl: cfg.SERPAPI_HL, costCents: cfg.SERPAPI_COST_CENTS, fetcher }),
@@ -68,7 +106,8 @@ export function createCatalogPhotoProviders(cfg: Config, imagegen: ImageGenerato
     ],
     generators,
     // The vision-language model (garment detection and names) whether or not MLX also generates.
-    vlm: generators.find((g): g is MlxPackshot => g instanceof MlxPackshot) ?? (cfg.IMAGEGEN_MLX_URL ? new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }) : undefined),
+    vlm: mlx,
+    maxQuality,
   };
 }
 
@@ -103,8 +142,11 @@ interface StoredAttempt extends CatalogAttemptDto {
   /** What the vision-language model saw differ from the user's photo (English, for diagnosis). */
   problems?: string[];
   imageId?: string | null;
-  /** Milliseconds of each step of the attempt: drawing it, the vision check, the namer and the verifier. */
-  timings?: { generateMs: number; checkMs?: number; identifyMs?: number; verifyMs?: number };
+  /**
+   * Milliseconds of each step of the attempt: drawing it (`generateMs`, the whole call: waiting for the GPU
+   * included; `generatorMs`, what the generator itself reported), the vision check, the namer and the verifier.
+   */
+  timings?: { generateMs: number; generatorMs?: number; checkMs?: number; identifyMs?: number; verifyMs?: number };
 }
 
 interface GenerationState {
@@ -144,13 +186,18 @@ interface SearchState {
 interface JobInput {
   force?: boolean;
   pendingChoice?: CatalogPhotoChoiceRequest | null;
+  /** Asked for when the job was created (the user's preference, or the request's); absent: standard. */
+  quality?: StudioPhotoQuality;
 }
+
+const jobQuality = (row: Pick<JobRow, 'search'>): StudioPhotoQuality => ((row.search as { input?: JobInput } | null)?.input?.quality === 'max' ? 'max' : 'standard');
 
 // ---------------------------------------------------------------------------
 // Status, consent, limits
 // ---------------------------------------------------------------------------
 
 export async function catalogPhotoStatus(ctx: AppContext): Promise<CatalogPhotoServiceStatusDto> {
+  const max = ctx.catalogPhoto.maxQuality ?? null;
   const gens = await Promise.all(
     ctx.catalogPhoto.generators.map(async (g) => ({ id: g.id, label: g.label, model: g.model, configured: g.configured, available: await g.available().catch(() => false), missing: g.configured ? [] : g.requires })),
   );
@@ -168,7 +215,20 @@ export async function catalogPhotoStatus(ctx: AppContext): Promise<CatalogPhotoS
       monthlyBudgetCents: ctx.cfg.CATALOG_MONTHLY_BUDGET_CENTS,
       maxAttempts: ctx.cfg.PACKSHOT_MAX_ATTEMPTS,
     },
+    maxQuality: {
+      configured: !!max,
+      available: max ? await max.available().catch(() => false) : false,
+      model: max?.model ?? null,
+      minutes: ctx.cfg.PACKSHOT_MAX_QUALITY_MINUTES,
+    },
   };
+}
+
+/** The user's choice for new studio photos (Perfil → Fotos de catálogo); standard where the server has no max quality. */
+async function preferredQuality(ctx: AppContext, trx: Tx): Promise<StudioPhotoQuality> {
+  if (!ctx.catalogPhoto.maxQuality) return 'standard';
+  const p = await trx.selectFrom('user_preferences').select('studio_photo_quality').executeTakeFirst();
+  return p?.studio_photo_quality === 'max' ? 'max' : 'standard';
 }
 
 async function consent(trx: Tx, kind: string): Promise<boolean> {
@@ -323,32 +383,33 @@ export async function attachPreview(trx: Tx, catalogJobId: string, express: Expr
 // ---------------------------------------------------------------------------
 
 async function busyJob(trx: Tx, by: { garmentId?: string; detectionId?: string }) {
-  let q = trx.selectFrom('catalog_photo_jobs').select('id').where('status', 'in', [...ACTIVE]);
+  let q = trx.selectFrom('catalog_photo_jobs').select(['id', 'search']).where('status', 'in', [...ACTIVE]);
   if (by.garmentId) q = q.where('garment_id', '=', by.garmentId);
   if (by.detectionId) q = q.where('detection_id', '=', by.detectionId);
   return q.executeTakeFirst();
 }
 
 /** Automatic job for a new detection of a photo import. Returns null when nothing should run. */
-export async function createForDetection(ctx: AppContext, trx: Tx, userId: string, detectionId: string): Promise<string | null> {
+export async function createForDetection(ctx: AppContext, trx: Tx, userId: string, detectionId: string): Promise<{ id: string; quality: StudioPhotoQuality } | null> {
   if (!ctx.cfg.CATALOG_PHOTO_AUTO) return null;
   const det = await trx.selectFrom('import_detections').select(['id', 'image_id', 'cutout_image_id', 'bbox', 'state']).where('id', '=', detectionId).executeTakeFirst();
   if (!det?.cutout_image_id || det.state !== 'pending') return null;
   if (await busyJob(trx, { detectionId })) return null;
+  const quality = await preferredQuality(ctx, trx);
   const row = await trx
     .insertInto('catalog_photo_jobs')
-    .values({ user_id: userId, detection_id: det.id, source_image_id: det.image_id, cutout_image_id: det.cutout_image_id, bbox: det.bbox ? JSON.stringify(det.bbox) : null, trigger: 'import', mode: 'auto' })
+    .values({ user_id: userId, detection_id: det.id, source_image_id: det.image_id, cutout_image_id: det.cutout_image_id, bbox: det.bbox ? JSON.stringify(det.bbox) : null, trigger: 'import', mode: 'auto', search: JSON.stringify({ input: { quality } satisfies JobInput }) })
     .returning('id')
     .executeTakeFirstOrThrow();
-  return row.id;
+  return { id: row.id, quality };
 }
 
 /** `POST /v1/garments/:id/catalog-photo`: search and/or generate again for an existing garment. */
-export async function createForGarment(ctx: AppContext, trx: Tx, userId: string, garmentId: string, opts: { mode?: 'auto' | 'search' | 'generate'; force?: boolean } = {}): Promise<{ id: string; created: boolean }> {
+export async function createForGarment(ctx: AppContext, trx: Tx, userId: string, garmentId: string, opts: { mode?: 'auto' | 'search' | 'generate'; force?: boolean; quality?: StudioPhotoQuality } = {}): Promise<{ id: string; created: boolean; quality: StudioPhotoQuality }> {
   const g = await trx.selectFrom('garments').select(['id', 'primary_image_id', 'is_demo']).where('id', '=', garmentId).executeTakeFirst();
   if (!g) throw notFound('Prenda');
   const busy = await busyJob(trx, { garmentId });
-  if (busy) return { id: busy.id, created: false }; // already being prepared: not queued twice
+  if (busy) return { id: busy.id, created: false, quality: jobQuality(busy) }; // already being prepared: not queued twice
   // The user's own cutout and the photo it came from (never a generated or store image).
   const cutout = await trx
     .selectFrom('garment_images')
@@ -367,6 +428,9 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
   const det = await trx.selectFrom('import_detections').select(['bbox']).where('cutout_image_id', '=', cutout.id).executeTakeFirst();
   const prev = await trx.selectFrom('catalog_photo_jobs').selectAll().where('garment_id', '=', garmentId).where('status', '!=', 'dismissed').orderBy('created_at', 'desc').executeTakeFirst();
   const mode = opts.mode ?? 'auto';
+  if (opts.quality === 'max' && !ctx.catalogPhoto.maxQuality) throw badRequest('Este servidor no hace fotos de máxima calidad.');
+  // A search makes no photo: standard, so it does not wait in the max-quality lane of the queue.
+  const quality: StudioPhotoQuality = mode === 'search' ? 'standard' : (opts.quality ?? (await preferredQuality(ctx, trx)));
   // A new job only redoes its own step: "generate again" keeps the official photos found before and
   // "search again" keeps the packshot already made.
   const prevSearch = (prev?.search ?? {}) as SearchState;
@@ -382,7 +446,7 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
       bbox: det?.bbox ? JSON.stringify(det.bbox) : null,
       trigger: prev ? 'regenerate' : 'manual',
       mode,
-      search: JSON.stringify({ ...(keepSearch ? { providers: prevSearch.providers, recognised: prevSearch.recognised } : {}), input: { force: !!opts.force } }),
+      search: JSON.stringify({ ...(keepSearch ? { providers: prevSearch.providers, recognised: prevSearch.recognised } : {}), input: { force: !!opts.force, quality } satisfies JobInput }),
       candidates: keepSearch ? JSON.stringify(prev.candidates) : '[]',
       official_match_id: keepSearch ? prev.official_match_id : null,
       official_image_id: keepSearch ? prev.official_image_id : null,
@@ -391,7 +455,7 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
-  return { id: row.id, created: true };
+  return { id: row.id, created: true, quality };
 }
 
 /** A detection became a garment: the job follows it, and a choice made in the review is applied. */
@@ -492,6 +556,8 @@ export async function jobDto(ctx: AppContext, trx: Tx, userId: string, row: JobR
     generated: await imgRef(ctx, trx, userId, row.generated_image_id),
     preview: await previewRef(ctx, trx, userId, row),
     generatedCheck: best?.check ?? null,
+    quality: jobQuality(row),
+    generatedQuality: best ? (best.provider === 'comfy' ? 'max' : 'standard') : null,
     attempts: attempts.map(({ codes: _c, imageId: _i, ...a }) => a),
     providers: search.providers ?? [],
     recognised: { brand: search.recognised?.brand ?? null, text: search.recognised?.text ?? null, reference: search.recognised?.references?.[0] ?? null },
@@ -825,8 +891,10 @@ export function insufficientPhoto(bbox: [number, number, number, number] | null,
 /**
  * The in-process queue (one API process, jobs kept in memory) loses the jobs that were running when the
  * API stopped: they stayed "generating" forever, and the garment with them (74 such jobs on 2026-11-29,
- * the oldest from 25/11). At start, recent ones (≤ 2 h, someone may be waiting) go back to the queue and
- * older ones are closed as failed with a message, so nothing shows "Creando foto…" forever. Needs the
+ * the oldest from 25/11). At start, jobs still waiting their turn and recent running ones (≤ 2 h, someone
+ * may be waiting) go back to the queue; older running ones are closed as failed with a message, so nothing
+ * shows "Creando foto…" forever. A job that only waited is never failed: with max-quality photos (minutes
+ * each) a whole wardrobe can wait longer than 2 h. Needs the
  * table owner's connection (DATABASE_ADMIN_URL): it looks at every user's jobs.
  */
 export async function recoverInterruptedJobs(ctx: AppContext): Promise<{ requeued: number; failed: number }> {
@@ -839,13 +907,13 @@ export async function recoverInterruptedJobs(ctx: AppContext): Promise<{ requeue
           set status = 'failed', stage = null, finished_at = now(),
               error = 'Se interrumpió al reiniciarse el servidor.',
               message = 'Se interrumpió al reiniciarse el servidor. Vuelve a intentarlo desde la prenda.'
-        where status in ('queued', 'searching', 'generating') and updated_at < now() - interval '2 hours'`,
+        where status in ('searching', 'generating') and updated_at < now() - interval '2 hours'`,
     );
-    const recent = await client.query<{ id: string; user_id: string }>(
+    const recent = await client.query<{ id: string; user_id: string; search: JobRow['search'] }>(
       `update catalog_photo_jobs set status = 'queued', stage = '{"step": 0, "total": 3, "label": "En cola…"}'::jsonb
-        where status in ('queued', 'searching', 'generating') returning id, user_id`,
+        where status in ('queued', 'searching', 'generating') returning id, user_id, search`,
     );
-    for (const r of recent.rows) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: r.id, userId: r.user_id });
+    for (const r of recent.rows) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: r.id, userId: r.user_id, quality: jobQuality(r) });
     return { requeued: recent.rowCount ?? 0, failed: failed.rowCount ?? 0 };
   } finally {
     await client.end();
@@ -1279,7 +1347,10 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
   }
   const available: PackshotGenerator[] = [];
   for (const g of ctx.catalogPhoto.generators) if (await g.available().catch(() => false)) available.push(g);
-  if (!available.length) {
+  // Max quality (asked for, and this server has it and it answers): Qwen-Image-Edit makes the first
+  // attempt(s); a photo that still fails a serious check is made again by the usual generators.
+  const maxGen = jobQuality(m.job) === 'max' && ctx.catalogPhoto.maxQuality && (await ctx.catalogPhoto.maxQuality.available().catch(() => false)) ? ctx.catalogPhoto.maxQuality : null;
+  if (!available.length && !maxGen) {
     const missing = ctx.catalogPhoto.generators.filter((g) => !g.configured).flatMap((g) => g.requires);
     await finish(hasOfficial ? 'ready' : 'needs_user', `No hay ningún generador de imágenes disponible en el servidor${missing.length ? ` (faltan ${missing.join(', ')})` : ''}.`, { skipped: 'no_generator' });
     return;
@@ -1332,15 +1403,16 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
   const total = ctx.cfg.PACKSHOT_MAX_ATTEMPTS;
   for (let n = 1; n <= total; n++) {
     if (!(await stillWanted(ctx, userId, id))) return;
+    const maxTurn = !!maxGen && n <= ctx.cfg.PACKSHOT_MAX_QUALITY_ATTEMPTS && !unusable.has(maxGen.id);
     const pool = available.filter((g) => !unusable.has(g.id));
-    if (!pool.length) break;
+    if (!pool.length && !maxTurn) break;
     const [primary, fallback] = pool as [PackshotGenerator, PackshotGenerator | undefined];
     // The fallback provider (a larger model: Qwen-Image-Edit in ComfyUI behind klein in MLX) takes the
     // last attempt, and takes over at once when the small local model drew another kind of item: klein
     // does not know rare garments (it drew a tailcoat as a jacket with trousers, however described).
     // FASHN or fal.ai are no weaker than what follows them, so they keep their attempts.
     const escalate = !!fallback && (n === total || (primary.id === 'mlx' && corrections.includes('identity')));
-    const gen = escalate ? fallback! : primary;
+    const gen = maxTurn ? maxGen! : escalate ? fallback! : primary;
     // The editor keeps drawing another item or other details (a tailcoat as a suit): the last attempt
     // cleans the garment's own cutout instead, which keeps its real shape. Not for a garment seen in part
     // (its cutout lacks what is hidden) nor when a hosted provider (FASHN, fal) is doing the work.
@@ -1350,7 +1422,14 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // Only when it drew another kind of item: for details (a handle, a hatband) the restored cutouts were
     // no better in the blind check, and a cutout in pieces is refused by the server.
     let restoring = studio && gen.id === 'mlx' && n === total && n > 1 && !partial && !!name && laidOut && corrections.includes('identity');
-    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: n === 1 ? (preview ? 'Creando la foto final en alta calidad…' : 'Creando la foto de estudio de tu prenda…') : `Mejorando la foto (intento ${n} de ${total})…` } });
+    const label = maxTurn
+      ? `Creando la foto en máxima calidad (unos ${ctx.cfg.PACKSHOT_MAX_QUALITY_MINUTES} min)…`
+      : n === 1
+        ? preview
+          ? 'Creando la foto final en alta calidad…'
+          : 'Creando la foto de estudio de tu prenda…'
+        : `Mejorando la foto (intento ${n} de ${total})…`;
+    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label } });
     const blocked = await withUser(ctx.db, userId, (trx) => allowance(ctx, trx, 'generation', gen.estimatedCostCents, gen.id === 'mlx' || gen.id === 'comfy'));
     if (blocked) {
       // A paid provider's limit or budget does not stop the free local ones (they have their own quota).
@@ -1362,7 +1441,12 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // The garment's own region at full resolution as a second reference (MLX only): logos, lettering and
     // knit or weave read at the size they are drawn.
     const detail = gen instanceof MlxPackshot && gen.usesDetail && m.bbox ? await cropAround(m.photo, m.bbox, 1536, 0.04).catch(() => null) : null;
-    const prompt = studioPrompt(ctx, desc, located, corrections, name, description, partial, fixes, { length: traits?.length ?? null, topHandle: traits ? traits.top_handle : null, detailReference: !!detail });
+    // Qwen-Image-Edit gets the prompt klein's final photo gets, word for word, as it was measured against
+    // ALTA (docs/evidence/alta-benchmark-2026-12.md): the sentence about a close-up included, though Qwen
+    // is only given the photo. Without it, or with the close-up as a second image, it has not been measured.
+    const mlxGen = available.find((g): g is MlxPackshot => g instanceof MlxPackshot);
+    const asKlein = gen === maxGen && !!mlxGen?.usesDetail && !!m.bbox;
+    const prompt = studioPrompt(ctx, desc, located, corrections, name, description, partial, fixes, { length: traits?.length ?? null, topHandle: traits ? traits.top_handle : null, detailReference: !!detail || asKlein });
     const t0 = Date.now();
     let out;
     try {
@@ -1375,7 +1459,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
         out = await gen.generate({ photo: m.generatorInput, mime: 'image/jpeg', prompt, seed, ...(gen.canvas ?? CANVAS), detail });
         // ×2 before the checks and storing: the OCR check cannot read small lettering at 832 px (a printed
         // checklist on a tee read as no text at all, and every attempt failed), and the app shows it full width.
-        if (gen.id === 'mlx') out = { ...out, image: await upscaleStudio(out.image) };
+        if (gen.id === 'mlx' || gen === maxGen) out = { ...out, image: await upscaleStudio(out.image) };
         await recordUsage(ctx, userId, gen.id, out.costCents);
         await update(ctx, userId, id, { cost_cents: sql`cost_cents + ${out.costCents}` });
       }
@@ -1389,7 +1473,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     // (A studio photo is colour-matched on its cutout by the vision check instead: this fix assumes a white background.)
     const tone = ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio' ? null : await fixDarkGarmentTone(m.cutout, out.image).catch(() => null);
     if (tone) out = { ...out, image: tone.image };
-    const timings: NonNullable<StoredAttempt['timings']> = { generateMs: Date.now() - t0 };
+    const timings: NonNullable<StoredAttempt['timings']> = { generateMs: Date.now() - t0, ...(out.seconds ? { generatorMs: Math.round(out.seconds * 1000) } : {}) };
     await update(ctx, userId, id, { stage: { step: 3, total: 3, label: 'Comprobando que es fiel a tu prenda…' } });
     let check: CatalogCheckResult;
     const tCheck = Date.now();

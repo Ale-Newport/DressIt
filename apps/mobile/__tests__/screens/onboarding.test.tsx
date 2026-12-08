@@ -40,6 +40,7 @@ const DEFAULT_PREFS: PreferencesDto = {
   priorities: { comfort: 1 / 3, elegance: 1 / 3, practicality: 1 / 3 },
   dayWindow: { start: '08:00', end: '20:00' },
   temperatureSensitivity: 0,
+  studioPhotoQuality: 'standard',
 };
 
 let prefs: PreferencesDto;
