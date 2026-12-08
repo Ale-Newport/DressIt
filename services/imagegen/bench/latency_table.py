@@ -9,6 +9,7 @@ check, the VLM's naming of the result (identify, in parallel with the check) and
 """
 
 import json
+import math
 import os
 import sys
 
@@ -16,12 +17,11 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..",
 
 
 def pct(xs: list[float], q: float) -> float:
+    """Nearest rank, as latency-e2e.ts computes its summary."""
     xs = sorted(xs)
     if not xs:
         return float("nan")
-    k = (len(xs) - 1) * q
-    lo, hi = int(k), min(len(xs) - 1, int(k) + 1)
-    return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
+    return xs[min(len(xs) - 1, max(0, math.ceil(q * len(xs)) - 1))]
 
 
 def load(arg: str) -> tuple[str, list[dict]]:
@@ -46,7 +46,7 @@ def main(args: list[str]) -> None:
         print(f"| {label} | " + " | ".join(cells) + " |")
     for name, rows in runs:
         ready = [r for r in rows if r.get("status") == "ready"]
-        attempts = [len(r.get("attempts", [])) for r in ready]
+        attempts = [len(r.get("attempts", [])) for r in rows]
         print(f"{name}: {len(ready)}/{len(rows)} ready, {sum(attempts) / max(1, len(attempts)):.2f} attempts per photo")
 
 

@@ -103,9 +103,9 @@ const schema = z.object({
   CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER: z.coerce.number().int().min(1).default(300),
   PACKSHOT_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
   /**
-   * The vision-language model's second look at each studio photo (length, cut, other garments added; ~7 s of
-   * GPU after the photo). Off: the vision service's garment detector looks for added garments on the CPU
-   * while the model names the photo, ~3 s sooner; the softer findings it gave no longer send photos back.
+   * The vision-language model's second look at each studio photo (length, cut, other garments added; 4-7 s
+   * of GPU per attempt after the photo). Off: the vision service's garment detector looks for added garments
+   * on the CPU while the model names the photo, and the softer findings verify gave no longer send photos back.
    */
   PACKSHOT_VLM_VERIFY: z
     .string()

@@ -138,6 +138,26 @@ una tienda sin acuerdo con ella es una zona gris. `OFFICIAL_PHOTO_WEB_IMAGES=non
 
 ## 3. Prioridad 2: foto de estudio con IA
 
+### Frente a ALTA (diciembre de 2026)
+
+Comparación con las 29 prendas del PDF de ALTA del dueño, jueces ciegos al mismo tamaño y la misma
+postproducción para todas las variantes (detalle, experimentos A-F y cómo reproducirlo en
+[evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md)):
+
+- **Calidad igual que ALTA, no mejor de forma demostrable**: 5,26 frente a 5,18 de nota global, casos 17 a 12,
+  intervalo del 95 % de la diferencia de −0,64 a +0,77. DressIt gana en realismo, presentación, estampado,
+  textura y color; ALTA, en forma, detalles, texto y en inventar menos.
+- **Cambios en producción**: solo se repite la foto por fallos graves (`PACKSHOT_RETRY_ON`: otra prenda,
+  prendas añadidas, puesta, sin fondo de estudio, cortada); el OCR solo se compara cuando puede pedir otro
+  intento; los tonos se nombran sin «taupe» ni «greige»; la segunda mirada del VLM
+  (`PACKSHOT_VLM_VERIFY`) y el recorte de Apple Vision (`VISION_STUDIO_MATTE_APPLE`) quedan apagados. Fotos
+  listas sin preguntar al usuario: de 20 a 27 de 29.
+- **5 s por foto final: no se alcanza** en este Mac. Cada paso de difusión a 832×1040 cuesta 5-10 s; lo que
+  baja de 5 s (512×640 en 2 pasos, o el LoRA de destilación Sana-Sprint en 1 paso) es claramente peor que ALTA.
+- **La mejor calidad medida es Qwen-Image-Edit-2511** (ComfyUI, GGUF Q4_K_M + Lightning, 4 pasos): +0,86 por caso
+  frente a la foto de klein de producción (de +0,15 a +1,60) y +0,83 frente a ALTA (de −0,10 a +1,72). Pero tarda
+  170 s de mediana por imagen y no cabe en memoria junto al servidor MLX: no está activado (decisión del dueño).
+
 ### Foto exprés en segundos (29/11/2026)
 
 Objetivo del encargo: la foto de estudio en menos de 5 s. Lo que cambia (medidas en
@@ -259,7 +279,8 @@ contar las detecciones erróneas.
    enteras: el recorte de unas medias o unos calcetines puestos salía como tubos deformes. Si el recorte
    está en trozos (un bolso partido por su cadena), el servidor lo rechaza y se hace un intento normal.
    Para otros fallos (un asa, una cinta) restaurar no mejoró en el control ciego. Qwen-Image-Edit en
-   ComfyUI (~3,3 min) ya no se usa: excede los 30 s por imagen.
+   ComfyUI (~3 min) ya no se usa: excede los 30 s por imagen, aunque en las 29 prendas de ALTA es el que más
+   calidad da ([evidencia](evidence/alta-benchmark-2026-12.md)).
 
 ### Modelos comparados (24/11/2026)
 
@@ -270,7 +291,7 @@ contar las detecciones erróneas.
 | **FLUX.2 klein 4B en MLX** ([servidor propio](../services/imagegen/mlx/server.py), mflux fp16 sin cuantizar, 4 pasos) + Qwen3.5-35B-A3B para detectar, describir y comprobar | El mismo modelo, sin ComfyUI. Resultados en [evidence/foto-estudio-30s-2026-11-27.md](evidence/foto-estudio-30s-2026-11-27.md) | Gratis; 14-22 s por imagen (q8: ~16 s, q4: ~16 s, peor calidad) | Apache-2.0 (los dos) | **Por defecto** en local (`IMAGEGEN_MLX_URL`) |
 | FLUX.2 klein 9B / FLUX.3 klein (MLX) | Más grandes; FLUX.3 klein necesita 16 pasos | ~2× klein 4B (estimado); FLUX.3: >60 s | **Licencias no comerciales** (FLUX Non-Commercial / Kommunity), descarga tras aceptar | Descartados: >30 s y licencia |
 | FLUX.2 klein 4B en ComfyUI propio (workflow `packshot-fast`, GGUF Q8_0, 4 pasos, fp16) | 9/14 aptas al primer intento y 14/14 fieles en 7 prendas; aclara las prendas oscuras, que se corrigen después ([evidencia](evidence/packshot-rapido-2026-11-24.md)) | Gratis; **~28 s** por imagen en un Mac M2 Max | Apache-2.0 | Reserva (`IMAGEGEN_PACKSHOT_WORKFLOW=packshot-fast`) |
-| **Qwen-Image-Edit-2511 en ComfyUI propio** (workflow `packshot`, GGUF Q4_K_M + Lightning, 4 pasos) | 7/7 aptas; más fiel en el color de las prendas oscuras | Gratis; ~173-200 s por imagen en un Mac M2 Max | Apache-2.0 | **Ya no se usa** (más de 30 s por imagen); sigue disponible con `PACKSHOT_PROVIDERS=…,comfy` |
+| **Qwen-Image-Edit-2511 en ComfyUI propio** (workflow `packshot`, GGUF Q4_K_M + Lightning, 4 pasos) | 7/7 aptas; más fiel en el color de las prendas oscuras. En las 29 prendas de ALTA (12/2026), +0,86 por caso frente a klein y +0,83 frente a ALTA, con jueces ciegos | Gratis; 170 s de mediana y 239 s de p95 por imagen en un Mac M2 Max (12/2026) | Apache-2.0 | **Ya no se usa** (más de 30 s por imagen); sigue disponible con `PACKSHOT_PROVIDERS=…,comfy` |
 | Qwen-Image-Edit-2509 | Versión anterior: más deriva que la 2511 | 0,03 $/MP en fal | Apache-2.0 | No se usa (sustituido por 2511) |
 | Qwen-Image-2.1 / 2.1-Turbo | Hasta 10 referencias y salida RGBA | — | **Qwen Research License: no comercial** | Descartado |
 | Gemini «Nano Banana» 2.1, OpenAI gpt-image-2.x | Editores generales, sin garantías específicas para prendas | 0,03–0,21 $ | Permiten uso comercial; marca SynthID (Gemini) | No integrados; `gpt-image-1` se cerró el 23/10/2026 |
@@ -475,6 +496,9 @@ Calibración con generaciones reales y controles negativos (detalle en la eviden
 | `FAL_KEY` · `FAL_PACKSHOT_MODEL` · `FAL_COST_CENTS` | — · `fal-ai/qwen-image-edit-2511` · 3,5 | fal.ai |
 | `IMAGEGEN_COMFY_URL` · `IMAGEGEN_PACKSHOT_WORKFLOW` | — · `packshot` | ComfyUI propio: Qwen-Image-Edit (solo si `PACKSHOT_PROVIDERS` incluye `comfy`) |
 | `PACKSHOT_MAX_ATTEMPTS` · `PACKSHOT_TIMEOUT_MS` | 3 · 900000 | reintentos y tiempo máximo |
+| `PACKSHOT_RETRY_ON` | `identity,type,extra_garment,multiple,worn,background,cropped` | códigos de la comprobación que piden otro intento; los demás (color, textura, texto, simetría, detalles) se anotan y la foto se queda ([evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md)) |
+| `PACKSHOT_VLM_VERIFY` | `false` | segunda mirada del VLM a cada foto (largo, corte, prendas añadidas; ~7 s de GPU por intento). Apagada, el detector del servicio de visión busca las prendas añadidas |
+| `VISION_STUDIO_MATTE_APPLE` (servicio de visión) | `false` | recortar la foto de estudio con Apple Vision (0,7 s) antes que con BiRefNet (4-7 s); peor borde |
 | `CATALOG_DAILY_SEARCHES_PER_USER` · `CATALOG_DAILY_GENERATIONS_PER_USER` · `CATALOG_MONTHLY_BUDGET_CENTS` | 40 · 20 · 5000 | control de costes de los proveedores de pago |
 | `CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER` | 300 | intentos al día por usuario con los generadores propios (MLX, ComfyUI): un armario entero de una vez |
 | `CATALOG_SEARCH_CACHE_DAYS` · `CATALOG_PHOTO_CONCURRENCY` | 30 · 2 | caché y cola |
@@ -516,18 +540,16 @@ en el ComfyUI local, que es la usada en la evidencia.
 - **Lo que no se ve se reconstruye**: un pantalón doblado o un jersey sobre una silla esconden partes.
   La instrucción pide que sean lisas y coherentes. Solo se pide otra foto cuando la prenda sale
   cortada por el encuadre.
-- **Velocidad en local**: ~30 s por prenda con el flujo nuevo (1 s el nombre, ~22 s la foto, ~7 s el
-  control) y ~3 min con `packshot` (Qwen) en el Mac de desarrollo; mucho más si la memoria se llena
-  (ComfyUI, probador y visión a la vez). Alta tarda segundos porque genera en paralelo en servidores
-  con GPU; en un solo Mac, un modelo de 4 B parámetros no baja de ~20 s. Con FASHN, ~40 s según su
-  documentación; con fal.ai, sin medir.
-- **El flujo nuevo aún falla**: 30 de 50 prendas aptas a ciegas
-  ([evidencia](evidence/foto-estudio-vlm-2026-11-25.md)). Fallan:
-  - detecciones erróneas del VLM (5 de 50);
-  - largos y siluetas (shorts muy cortos dibujados por la rodilla);
-  - detalles inventados (cordones, logotipos).
-
-  La presentación (50 de 50) y el color (44 de 50) ya no son el problema.
+- **Velocidad en local** (diciembre de 2026, el Mac con otras cargas): la vista previa exprés llega en
+  10-11 s de mediana; la foto final, en 70 s de mediana y 184 s de p95 de principio a fin (la generación sola,
+  25-35 s por intento). El objetivo de 5 s no se cumple: en este Mac cada paso de difusión a 832×1040 ya
+  cuesta 5-10 s ([evidencia](evidence/alta-benchmark-2026-12.md), §9). Según lo publicado, ALTA genera en la
+  nube. Lo que más calidad da en local, Qwen-Image-Edit, tarda unos 3 minutos por imagen y no está activado.
+- **Fidelidad aún imperfecta**: igual que ALTA a ciegas, pero con texto y logotipos deformados (3,7 sobre 10;
+  ALTA 3,9), forma y detalles algo por debajo de ALTA, y detalles inventados cuando el VLM describe mal la
+  prenda (ante en lugar de piel sintética, un cuello que no es). En modo de una prenda, con prendas
+  superpuestas, puede fotografiar otra (4 de 15 fotos de control;
+  [evidencia](evidence/alta-benchmark-2026-12.md)).
 - **Fotos de tiendas por referencia**: pueden dejar de verse si la tienda cambia la URL o bloquea el
   *hotlinking*. La app vuelve entonces a la foto del usuario.
 - **Revisión legal pendiente**: uso de fotos de tiendas sin acuerdo (aunque sea por referencia),
