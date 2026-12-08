@@ -32,6 +32,9 @@ Both are loaded once and kept in memory.
     POST /v1/tryon  {"person": <base64>, "garments": [<base64>, … up to 4], "prompt": str, "seed": int,
                      "person_mp": 0.45, "garment_mp": 0.15, "output_mp": 0.5}
                     → image/png (the person wearing the garments)
+    POST /v1/release {} → {"released": bool, "active_gb": float, "seconds": float}
+                    (frees both models so another server can use the GPU memory: ComfyUI with
+                    Qwen-Image-Edit for the max-quality photo; they load again on the next request, ~5 s)
     GET  /health    → {"ok": true, "model": ..., "loaded": bool}
 
 One generation at a time (one GPU, one worker thread): concurrent requests wait in line, so the API can send several
@@ -193,6 +196,30 @@ def vlm():
             _release()
             print(f"[mlx] VLM {VLM_ID} loaded in {time.time() - t0:.1f}s", flush=True)
         return _vlm
+
+
+def release_models() -> dict:
+    """Frees the editor and the VLM (~36 GB) so ComfyUI can hold Qwen-Image-Edit (~22 GB): on this 64 GB Mac
+    the two do not fit together. Runs on the worker thread, after whatever is generating; the next request
+    loads them again (klein in < 1 s plus its first use, the VLM in ~5 s)."""
+    return _worker.submit(_release_models).result()
+
+
+def _release_models() -> dict:
+    global _model, _vlm, _img2img
+    import gc
+
+    import mlx.core as mx
+
+    t0 = time.time()
+    released = _model is not None or _vlm is not None
+    with _load_lock:
+        _model = _vlm = _img2img = None
+    gc.collect()
+    mx.clear_cache()
+    active = mx.get_active_memory() / 2**30
+    print(f"[mlx] models released in {time.time() - t0:.1f}s ({active:.1f} GB still active)", flush=True)
+    return {"released": released, "active_gb": round(active, 2), "seconds": round(time.time() - t0, 2)}
 
 
 def parse_description(text: str) -> dict:
@@ -606,6 +633,7 @@ class Handler(BaseHTTPRequestHandler):
             "/v1/verify",
             "/v1/restore",
             "/v1/tryon/check",
+            "/v1/release",
         ):
             self._send(404, b"{}", "application/json")
             return
@@ -613,7 +641,10 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("content-length", "0"))
             if n > 40_000_000:
                 raise ValueError("body too large")
-            body = json.loads(self.rfile.read(n))
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if self.path == "/v1/release":
+                self._send(200, json.dumps(release_models()).encode(), "application/json")
+                return
             if self.path == "/v1/describe":
                 self._send(200, json.dumps(describe(body)).encode(), "application/json")
                 return
