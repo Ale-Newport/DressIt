@@ -78,7 +78,42 @@ RevenueCat, la clave de proyecto de PostHog y el DSN de Sentry (`apps/mobile/.en
 - **Producción**: Actions → Deploy cloud → `production`. Conviene proteger ese entorno con revisores
   obligatorios.
 - Desde el Mac también se puede: `cd infra/cloudflare && npx wrangler deploy --env staging`. Hace falta Docker
-  con `buildx`, porque las imágenes se construyen para linux/amd64.
+  con `buildx`, porque las imágenes se construyen para linux/amd64. Así se desplegó staging el 9 de diciembre
+  de 2026; lo que hizo falta está en «Desplegar desde el Mac» más abajo.
+
+### Desplegar desde el Mac
+
+- **Docker**: colima sirve (emula amd64 con QEMU). Hace falta el plugin `docker-buildx` (`brew install
+  docker-buildx`) y, si quedó la configuración de Docker Desktop (`"credsStore": "desktop"`), un
+  `DOCKER_CONFIG` propio con `{"cliPluginsExtraDirs":["/opt/homebrew/lib/docker/cli-plugins"]}` y
+  `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock`.
+- **La imagen de visión no sube con `docker push`**: sus capas grandes (1–1,7 GB) fallan contra
+  `registry.cloudflare.com` con `use of closed network connection`, cada vez en una capa distinta, aunque
+  capas de prueba de 0,7 y 1,1 GB subieron bien solas. Funciona subirla antes desde macOS en trozos de 50 MB
+  con [regclient](https://regclient.org/) y credenciales de una hora; después `wrangler deploy` encuentra las
+  capas y solo publica:
+
+  ```bash
+  docker build --platform linux/amd64 --provenance=false --build-arg PRELOAD_MODELS=true \
+    -f services/vision/Dockerfile -t dressit-vision services/vision
+  docker save dressit-vision -o /tmp/vision.tar
+  regctl registry set registry.cloudflare.com --blob-chunk 52428800 --blob-max 52428800
+  (cd infra/cloudflare && npx wrangler containers registries credentials registry.cloudflare.com \
+    --expiration-minutes 60 --push --pull --json) | python3 -c "import json,sys;print(json.load(sys.stdin)['password'],end='')" \
+    | regctl registry login registry.cloudflare.com -u v1 --pass-stdin
+  regctl image import registry.cloudflare.com/<cuenta>/dressit-api-staging-vision-base:prep /tmp/vision.tar
+  (cd infra/cloudflare && npx wrangler deploy --env staging)
+  ```
+
+  En GitHub Actions no se ha probado: si falla igual, el mismo paso sirve en el workflow.
+- **Secretos de staging**: `npx wrangler deploy --env staging --secrets-file <json>` los sube con el
+  despliegue (se suman a los que ya hay). Las contraseñas de la base de datos y la clave de R2 de staging
+  están en el Llavero del Mac, servicio `dressit-staging` (`supabase-db-postgres`,
+  `supabase-db-dressit-app`, `r2-access-key-id`, `r2-secret-access-key`); no hay copia en ningún fichero.
+- **Base de datos de staging**: proyecto de Supabase `dressit-staging` (Frankfurt, plan Free). Las
+  migraciones van por el pooler de sesión (`aws-0-eu-central-1.pooler.supabase.com:5432`, usuario
+  `postgres.<ref>`); la API entra por el de transacciones (puerto 6543) como `dressit_app.<ref>`, cuya
+  contraseña se fija con un verificador SCRAM para que no quede en los registros de Postgres.
 
 ## 5. Mudanza desde el Mac
 
