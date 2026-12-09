@@ -17,7 +17,7 @@ export function WeekdayHeader() {
   return (
     <View style={styles.row} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
       {WEEKDAY_KEYS.map((k) => (
-        <Text key={k} variant="caption" tone="subtle" align="center" style={styles.weekday} maxFontSizeMultiplier={1.2}>
+        <Text key={k} variant="caption" tone="subtle" align="center" style={styles.weekday} maxFontSizeMultiplier={1.6}>
           {t(`weekdays.${k}`)}
         </Text>
       ))}
@@ -88,7 +88,7 @@ export const DayCell = memo(function DayCell({ date, day, today, next, onPress }
         ]}
         testID={planned ? `calendar-day-${date}-planned` : undefined}
       >
-        <Text variant="smallStrong" align="center" color={isToday ? colors.inkInverse : empty && date < today ? colors.inkSubtle : colors.ink} maxFontSizeMultiplier={1.15} style={styles.numberText}>
+        <Text variant="smallStrong" align="center" color={isToday ? colors.inkInverse : empty && date < today ? colors.inkSubtle : colors.ink} maxFontSizeMultiplier={1.6} style={styles.numberText}>
           {parseISODate(date).getDate()}
         </Text>
       </View>
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 2 },
   weekday: { flex: 1 },
   cell: { flex: 1, alignItems: 'center', gap: space.xxs },
-  number: { minWidth: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
+  number: { minWidth: 26, minHeight: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
   numberText: { fontSize: 13, lineHeight: 16 },
   slot: { width: '100%', aspectRatio: FIGURE_ASPECT, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
 });

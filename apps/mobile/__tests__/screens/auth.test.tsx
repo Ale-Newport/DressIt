@@ -10,6 +10,7 @@ import { ThemeProvider } from '@/theme';
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true, setParams: jest.fn(), dismiss: jest.fn() };
 
 jest.mock('expo-router', () => ({
+  ...require('../routerMocks').routerComponents(() => mockRouter),
   useRouter: () => mockRouter,
   router: mockRouter,
   useLocalSearchParams: () => ({}),

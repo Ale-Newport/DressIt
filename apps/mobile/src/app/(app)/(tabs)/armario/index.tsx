@@ -2,38 +2,21 @@ import type { Category, GarmentDto, GarmentListQuery } from '@dressit/shared';
 import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useGarments, useOutfits } from '@/api/hooks';
 import { useQuickAdd } from '@/components/add/QuickAdd';
 import { OutfitThumb } from '@/components/outfits/OutfitThumb';
-import {
-  Button,
-  Chip,
-  Divider,
-  EmptyState,
-  ErrorState,
-  GarmentTile,
-  Icon,
-  IconButton,
-  ListRow,
-  OfflineBanner,
-  ProfileButton,
-  SegmentedControl,
-  Sheet,
-  SkeletonGrid,
-  Text,
-  TextField,
-} from '@/components/ui';
+import { Button, Chip, EmptyState, ErrorState, GarmentTile, Icon, OfflineBanner, SegmentedControl, SkeletonGrid, Text } from '@/components/ui';
+import { GarmentContextMenu } from '@/components/wardrobe/GarmentContextMenu';
 import {
   BulkEditSheet,
   countFilters,
   FiltersSheet,
-  SortSheet,
+  SORTS,
   useActiveFilterChips,
   type WardrobeFilters,
   type WardrobeSort,
@@ -53,7 +36,8 @@ type Cell = { kind: 'quick'; item: QuickItem } | { kind: 'garment'; garment: Gar
 /**
  * The wardrobe, Alta-style: big product photos on soft grey in three columns, a rail of categories, and
  * the clothes being added right now at the top (with an instant on-device cutout, then their studio
- * photo). Everything else (stats, spaces, imports, bulk edit) lives in the "…" menu.
+ * photo). The native header carries the search field, "+" (Añadir) and the "…" menu (stats, spaces,
+ * imports, sort, select); a long press on a garment opens its context menu.
  */
 export default function ArmarioScreen() {
   const { t } = useTranslation('wardrobe');
@@ -64,13 +48,12 @@ export default function ArmarioScreen() {
   const params = useLocalSearchParams<{ add?: string; spaceId?: string; tag?: string; segment?: string }>();
 
   const [segment, setSegment] = useState<Segment>('garments');
-  const [searching, setSearching] = useState(false);
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [filters, setFilters] = useState<WardrobeFilters>({});
   const [sort, setSort] = useState<WardrobeSort>('recent');
   const [selection, setSelection] = useState<Set<string> | null>(null);
-  const [sheet, setSheet] = useState<'menu' | 'filters' | 'sort' | 'bulk' | null>(null);
+  const [sheet, setSheet] = useState<'filters' | 'bulk' | null>(null);
   const quick = useQuickItems();
 
   // Deep-link params: open "Añadir" / pre-filter by space or tag / show the looks.
@@ -126,33 +109,68 @@ export default function ArmarioScreen() {
       return next;
     });
 
+  const nativeHeader = (
+    <>
+      <Stack.Screen options={{ title: selecting ? t('selection.count', { count: selection.size }) : t('title') }} />
+      <Stack.SearchBar
+        placeholder={t('searchPlaceholder')}
+        placement="stacked"
+        autoCapitalize="none"
+        onFocus={() => setSegment('garments')}
+        onChangeText={(e) => setSearch(e.nativeEvent.text)}
+        onCancelButtonPress={() => setSearch('')}
+      />
+      {selecting ? (
+        <>
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.Button accessibilityLabel={t('actions.cancelSelection')} onPress={() => setSelection(null)}>
+              {tc('actions.cancel')}
+            </Stack.Toolbar.Button>
+          </Stack.Toolbar>
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Button variant="prominent" disabled={selection.size === 0} onPress={() => setSheet('bulk')}>
+              {tc('actions.edit')}
+            </Stack.Toolbar.Button>
+          </Stack.Toolbar>
+        </>
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon="plus" accessibilityLabel={tc('nav.add')} onPress={quickAdd.open} />
+          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel={t('actions.more')}>
+            <Stack.Toolbar.MenuAction icon="chart.bar" onPress={() => router.push('/wardrobe/stats')}>
+              {t('actions.stats')}
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon="archivebox" onPress={() => router.push('/wardrobe/spaces')}>
+              {t('actions.spaces')}
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon="tray.and.arrow.down" onPress={() => router.push('/capture/imports')}>
+              {t('actions.imports')}
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.Menu inline title={t('sort.title')}>
+              {SORTS.map((id) => (
+                <Stack.Toolbar.MenuAction key={id} isOn={sort === id} onPress={() => setSort(id)}>
+                  {t(`sort.${id}`)}
+                </Stack.Toolbar.MenuAction>
+              ))}
+            </Stack.Toolbar.Menu>
+            {items.length > 0 ? (
+              <Stack.Toolbar.MenuAction icon="checklist" onPress={() => setSelection(new Set())}>
+                {t('actions.select')}
+              </Stack.Toolbar.MenuAction>
+            ) : null}
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      )}
+    </>
+  );
+
   const header = (
     <View style={styles.header}>
-      {selecting ? (
-        <View style={styles.selectionBar}>
-          <IconButton icon="x" label={t('actions.cancelSelection')} onPress={() => setSelection(null)} testID="armario-selection-cancel" />
-          <Text variant="subheading" style={{ flex: 1 }} accessibilityLiveRegion="polite">
-            {t('selection.count', { count: selection.size })}
-          </Text>
-          <Button label={t('actions.bulkEdit')} size="sm" disabled={selection.size === 0} onPress={() => setSheet('bulk')} testID="armario-bulk-edit" />
-        </View>
-      ) : (
-        <View style={styles.titleRow}>
-          <View style={{ flex: 1 }}>
-            <Text variant="title" accessibilityRole="header">
-              {t('title')}
-            </Text>
-            {garments.data ? (
-              <Text variant="small" tone="muted">
-                {t('count', { count: items.length }) + (garments.hasNextPage ? '+' : '')}
-              </Text>
-            ) : null}
-          </View>
-          <IconButton icon="search" label={t('searchLabel')} selected={searching} onPress={() => setSearching((v) => !v)} testID="armario-search-toggle" />
-          <IconButton icon="more-horizontal" label={t('actions.more')} onPress={() => setSheet('menu')} testID="armario-menu" />
-          <ProfileButton />
-        </View>
-      )}
+      {garments.data ? (
+        <Text variant="small" tone="muted" accessibilityLiveRegion="polite">
+          {t('count', { count: items.length }) + (garments.hasNextPage ? '+' : '')}
+        </Text>
+      ) : null}
       <OfflineBanner />
       <SegmentedControl<Segment>
         value={segment}
@@ -168,20 +186,6 @@ export default function ArmarioScreen() {
       />
       {segment === 'garments' ? (
         <>
-          {searching ? (
-            <TextField
-              icon="search"
-              placeholder={t('searchPlaceholder')}
-              accessibilityLabel={t('searchLabel')}
-              value={search}
-              onChangeText={setSearch}
-              onClear={() => setSearch('')}
-              returnKeyType="search"
-              autoCorrect={false}
-              autoFocus
-              testID="armario-search"
-            />
-          ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail} style={styles.railScroll}>
             <Chip label={t('rail.all')} selected={!filters.category} role="radio" onPress={() => setFilters((f) => ({ ...f, category: undefined }))} testID="armario-cat-all" />
             {RAIL.map((c) => (
@@ -246,10 +250,27 @@ export default function ArmarioScreen() {
     return <EmptyState icon="camera" title={t('empty.title')} body={t('empty.body')} actionLabel={t('empty.action')} onAction={quickAdd.open} testID="armario-empty" />;
   };
 
+  const renderGarment = (garment: GarmentDto) => {
+    if (selecting) {
+      return <GarmentTile garment={garment} dense selectionMode selected={selection?.has(garment.id)} onPress={() => toggle(garment.id)} />;
+    }
+    const select = () => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      setSelection(new Set([garment.id]));
+    };
+    return (
+      <GarmentContextMenu garment={garment} onSelect={select}>
+        {/* The link opens the garment. iOS: the long press opens the context menu; elsewhere it starts selecting. */}
+        <GarmentTile garment={garment} dense onLongPress={Platform.OS === 'ios' ? undefined : select} />
+      </GarmentContextMenu>
+    );
+  };
+
   return (
-    <SafeAreaView edges={['top']} style={[styles.fill, { backgroundColor: colors.background }]} testID="armario-screen">
+    <>
+      {nativeHeader}
       {segment === 'looks' ? (
-        <ScrollView contentContainerStyle={styles.looksContent}>
+        <ScrollView contentContainerStyle={styles.looksContent} contentInsetAdjustmentBehavior="automatic" testID="armario-screen" style={{ backgroundColor: colors.background }}>
           {header}
           <LooksGrid />
         </ScrollView>
@@ -263,30 +284,12 @@ export default function ArmarioScreen() {
           ListHeaderComponent={header}
           ListEmptyComponent={renderEmpty()}
           contentContainerStyle={styles.list}
+          contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          renderItem={({ item: cell }) =>
-            cell.kind === 'quick' ? (
-              <View style={styles.cell}>
-                <QuickTile item={cell.item} />
-              </View>
-            ) : (
-              <View style={styles.cell}>
-                <GarmentTile
-                  garment={cell.garment}
-                  dense
-                  selectionMode={selecting}
-                  selected={selection?.has(cell.garment.id)}
-                  onPress={() => (selecting ? toggle(cell.garment.id) : router.push({ pathname: '/garment/[id]', params: { id: cell.garment.id } }))}
-                  onLongPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    if (!selecting) setSelection(new Set([cell.garment.id]));
-                    else toggle(cell.garment.id);
-                  }}
-                />
-              </View>
-            )
-          }
+          testID="armario-screen"
+          style={{ backgroundColor: colors.background }}
+          renderItem={({ item: cell }) => <View style={styles.cell}>{cell.kind === 'quick' ? <QuickTile item={cell.item} /> : renderGarment(cell.garment)}</View>}
           onEndReachedThreshold={0.6}
           onEndReached={() => {
             if (garments.hasNextPage && !garments.isFetchingNextPage) garments.fetchNextPage();
@@ -308,20 +311,9 @@ export default function ArmarioScreen() {
         />
       )}
 
-      <WardrobeMenu
-        visible={sheet === 'menu'}
-        onClose={() => setSheet(null)}
-        onSort={() => setSheet('sort')}
-        onSelect={() => {
-          setSheet(null);
-          setSelection(new Set());
-        }}
-        canSelect={items.length > 0}
-      />
       <FiltersSheet visible={sheet === 'filters'} onClose={() => setSheet(null)} value={filters} onApply={setFilters} />
-      <SortSheet visible={sheet === 'sort'} onClose={() => setSheet(null)} value={sort} onChange={setSort} />
       <BulkEditSheet visible={sheet === 'bulk'} onClose={() => setSheet(null)} ids={[...(selection ?? [])]} onDone={() => setSelection(null)} />
-    </SafeAreaView>
+    </>
   );
 }
 
@@ -414,39 +406,11 @@ function LooksGrid() {
   );
 }
 
-function WardrobeMenu({ visible, onClose, onSort, onSelect, canSelect }: { visible: boolean; onClose: () => void; onSort: () => void; onSelect: () => void; canSelect: boolean }) {
-  const { t } = useTranslation('wardrobe');
-  const router = useRouter();
-  const go = (path: '/wardrobe/stats' | '/wardrobe/spaces' | '/capture/imports') => {
-    onClose();
-    setTimeout(() => router.push(path), 250);
-  };
-  const rows = [
-    { key: 'stats', icon: 'bar-chart-2' as const, title: t('actions.stats'), onPress: () => go('/wardrobe/stats') },
-    { key: 'spaces', icon: 'archive' as const, title: t('actions.spaces'), onPress: () => go('/wardrobe/spaces') },
-    { key: 'imports', icon: 'inbox' as const, title: t('actions.imports'), onPress: () => go('/capture/imports') },
-    { key: 'sort', icon: 'bar-chart' as const, title: t('actions.sort'), onPress: onSort },
-    ...(canSelect ? [{ key: 'select', icon: 'check-square' as const, title: t('actions.select'), onPress: onSelect }] : []),
-  ];
-  return (
-    <Sheet visible={visible} onClose={onClose} title={t('title')} testID="armario-menu-sheet">
-      {rows.map((r, i) => (
-        <View key={r.key}>
-          <ListRow icon={r.icon} title={r.title} onPress={r.onPress} testID={`armario-menu-${r.key}`} />
-          {i < rows.length - 1 ? <Divider inset={48} /> : null}
-        </View>
-      ))}
-    </Sheet>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   list: { paddingHorizontal: space.lg - GUTTER },
   looksContent: { paddingHorizontal: space.lg, paddingBottom: space.huge, gap: space.lg },
-  header: { paddingHorizontal: GUTTER, gap: space.md, paddingBottom: space.md },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingTop: space.md },
-  selectionBar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: space.md, minHeight: 64 },
+  header: { paddingHorizontal: GUTTER, gap: space.md, paddingBottom: space.md, paddingTop: space.xs },
   rail: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   railScroll: { flexGrow: 0, marginHorizontal: -GUTTER },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs + 2 },

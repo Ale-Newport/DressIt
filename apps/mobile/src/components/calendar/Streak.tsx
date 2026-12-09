@@ -36,7 +36,7 @@ export function StreakBadge({ streak, loggedToday, testID = 'calendar-streak' }:
       testID={testID}
     >
       <FlameIcon size={24} color={color} />
-      <Text variant="title" color={color} maxFontSizeMultiplier={1.2} style={styles.number} testID={`${testID}-count`}>
+      <Text variant="title" color={color} maxFontSizeMultiplier={1.6} style={styles.number} testID={`${testID}-count`}>
         {streak}
       </Text>
     </View>

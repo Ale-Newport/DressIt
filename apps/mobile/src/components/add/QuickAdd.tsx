@@ -1,65 +1,54 @@
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
+import { type Href, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Divider, Icon, type IconName, ListRow, Sheet, Text, useToast } from '@/components/ui';
+import { Divider, Icon, type IconName, IconButton, ListRow, Text, useToast } from '@/components/ui';
 import { pickFromLibrary } from '@/lib/media';
 import { startPhotoImport } from '@/state/quickImport';
 import { radius, space, useTheme } from '@/theme';
 
-/** Opens the "Añadir" sheet from anywhere inside the tabs (the centre button, empty states). */
-interface QuickAddApi {
-  open: () => void;
-}
-
-const QuickAddContext = createContext<QuickAddApi>({ open: () => {} });
-
-export function useQuickAdd(): QuickAddApi {
-  return useContext(QuickAddContext);
-}
-
-/** Let the sheet (an RN Modal) finish closing before presenting a native modal screen. */
-const SHEET_CLOSE_DELAY = 280;
-
-type Secondary = { key: 'look' | 'link' | 'scan' | 'text' | 'manual'; icon: IconName };
-const SECONDARY: Secondary[] = [
-  { key: 'look', icon: 'layers' },
-  { key: 'link', icon: 'link' },
-  { key: 'scan', icon: 'maximize' },
-  { key: 'text', icon: 'file-text' },
-  { key: 'manual', icon: 'edit-3' },
-];
-
-export function QuickAddProvider({ children }: { children: ReactNode }) {
-  const [visible, setVisible] = useState(false);
+/** Opens "Añadir" (the `/add` sheet) from the toolbar "+", empty states and deep links. */
+export function useQuickAdd(): { open: () => void } {
+  const router = useRouter();
   const open = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    setVisible(true);
-  }, []);
-  const value = useMemo(() => ({ open }), [open]);
-  return (
-    <QuickAddContext.Provider value={value}>
-      {children}
-      <QuickAddSheet visible={visible} onClose={() => setVisible(false)} />
-    </QuickAddContext.Provider>
-  );
+    router.push('/add');
+  }, [router]);
+  return useMemo(() => ({ open }), [open]);
 }
+
+/** Let the sheet finish closing before presenting the next modal screen. */
+const SHEET_CLOSE_DELAY = 350;
+
+type Secondary = { key: 'look' | 'link' | 'scan' | 'text' | 'manual'; icon: IconName; href: Href };
+const SECONDARY: Secondary[] = [
+  { key: 'look', icon: 'layers', href: '/outfit/builder' },
+  { key: 'link', icon: 'link', href: '/import/link' },
+  { key: 'scan', icon: 'maximize', href: '/capture/scan' },
+  { key: 'text', icon: 'file-text', href: '/capture/text' },
+  { key: 'manual', icon: 'edit-3', href: '/garment/new' },
+];
 
 /**
  * Every way to add something, with the two that matter most (camera and photos) as large targets:
- * two taps from any tab to a photo of a garment. Photos picked from the library start uploading at
- * once and appear in the wardrobe while they are processed; nothing else to confirm.
+ * two taps from Hoy or Armario to a photo of a garment. Photos picked from the library start
+ * uploading at once and appear in the wardrobe while they are processed; nothing else to confirm.
+ * Rendered by the `/add` route as a native form sheet sized to its content.
  */
-function QuickAddSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function QuickAddContent() {
   const { t } = useTranslation('wardrobe');
+  const { t: tc } = useTranslation();
   const router = useRouter();
   const toast = useToast();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [busy, setBusy] = useState(false);
 
-  const later = (fn: () => void) => {
-    onClose();
+  const then = (fn: () => void) => {
+    router.back();
     setTimeout(fn, SHEET_CLOSE_DELAY);
   };
 
@@ -69,8 +58,8 @@ function QuickAddSheet({ visible, onClose }: { visible: boolean; onClose: () => 
       const res = await pickFromLibrary({ multiple: true, limit: 60 });
       if (res.status === 'ok') {
         startPhotoImport(res.uris);
-        later(() => router.navigate('/armario'));
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        then(() => router.navigate('/armario'));
       }
     } catch {
       toast.show({ message: t('add.pickError'), tone: 'error' });
@@ -79,42 +68,38 @@ function QuickAddSheet({ visible, onClose }: { visible: boolean; onClose: () => 
     }
   };
 
-  const go = (key: Secondary['key']) =>
-    later(() => {
-      switch (key) {
-        case 'look':
-          router.push('/outfit/builder');
-          break;
-        case 'link':
-          router.push('/import/link');
-          break;
-        case 'scan':
-          router.push('/capture/scan');
-          break;
-        case 'text':
-          router.push('/capture/text');
-          break;
-        case 'manual':
-          router.push('/garment/new');
-          break;
-      }
-    });
-
   return (
-    <Sheet visible={visible} onClose={onClose} title={t('quickAdd.title')} testID="add-sheet">
+    <ScrollView
+      // Sized to its content (the sheet fits it); scrolls only when the largest text sizes need more room.
+      style={{ flexGrow: 0, maxHeight: height - insets.top - space.huge }}
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
+      testID="add-sheet"
+    >
+      <View style={styles.header}>
+        <Text variant="heading" style={{ flex: 1 }}>
+          {t('quickAdd.title')}
+        </Text>
+        <IconButton icon="x" variant="filled" size={18} label={tc('actions.close')} onPress={() => router.back()} testID="add-sheet-close" />
+      </View>
       <View style={styles.bigRow}>
-        <BigAction icon="camera" label={t('quickAdd.camera')} hint={t('quickAdd.cameraHint')} onPress={() => later(() => router.push('/capture/camera'))} testID="add-sheet-camera" />
+        <BigAction icon="camera" label={t('quickAdd.camera')} hint={t('quickAdd.cameraHint')} onPress={() => then(() => router.push('/capture/camera'))} testID="add-sheet-camera" />
         <BigAction icon="image" label={t('quickAdd.gallery')} hint={t('quickAdd.galleryHint')} onPress={busy ? undefined : fromLibrary} testID="add-sheet-gallery" />
       </View>
-      <View style={{ marginTop: space.md }}>
+      <View>
         {SECONDARY.map((o, i) => (
           <View key={o.key}>
-            <ListRow icon={o.icon} title={t(`quickAdd.${o.key}`)} subtitle={t(`quickAdd.${o.key}Hint`)} onPress={busy ? undefined : () => go(o.key)} testID={`add-sheet-${o.key}`} />
+            <ListRow
+              icon={o.icon}
+              title={t(`quickAdd.${o.key}`)}
+              subtitle={t(`quickAdd.${o.key}Hint`)}
+              onPress={busy ? undefined : () => then(() => router.push(o.href))}
+              testID={`add-sheet-${o.key}`}
+            />
             {i < SECONDARY.length - 1 ? <Divider inset={48} /> : null}
           </View>
         ))}
       </View>
-    </Sheet>
+    </ScrollView>
   );
 }
 
@@ -127,6 +112,7 @@ function BigAction({ icon, label, hint, onPress, testID }: { icon: IconName; lab
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
+      accessibilityState={{ disabled: !onPress }}
       testID={testID}
       style={({ pressed }) => [styles.big, { backgroundColor: colors.surfaceAlt, transform: [{ scale: pressed ? 0.97 : 1 }], opacity: onPress ? 1 : 0.5 }]}
     >
@@ -135,7 +121,7 @@ function BigAction({ icon, label, hint, onPress, testID }: { icon: IconName; lab
       </View>
       <View style={{ gap: 2 }}>
         <Text variant="subheading">{label}</Text>
-        <Text variant="caption" tone="muted" numberOfLines={2}>
+        <Text variant="caption" tone="muted">
           {hint}
         </Text>
       </View>
@@ -144,7 +130,9 @@ function BigAction({ icon, label, hint, onPress, testID }: { icon: IconName; lab
 }
 
 const styles = StyleSheet.create({
-  bigRow: { flexDirection: 'row', gap: space.md },
-  big: { flex: 1, borderRadius: radius.xl, padding: space.lg, gap: space.lg, minHeight: 148, justifyContent: 'flex-start' },
+  content: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  bigRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
+  big: { flexGrow: 1, flexBasis: 140, borderRadius: radius.xl, padding: space.lg, gap: space.lg, minHeight: 148, justifyContent: 'flex-start' },
   bigIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

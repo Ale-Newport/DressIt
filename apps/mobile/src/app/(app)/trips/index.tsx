@@ -1,6 +1,4 @@
-import type { TripDto } from '@dressit/shared';
 import { Stack, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -10,7 +8,6 @@ import {
   Badge,
   Button,
   Card,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
   IconButton,
@@ -20,6 +17,7 @@ import {
   Text,
   useToast,
 } from '@/components/ui';
+import { confirmAction } from '@/lib/dialogs';
 import { formatShortDate } from '@/lib/format';
 import { usePremiumGate } from '@/state/premium';
 import { space } from '@/theme';
@@ -30,7 +28,6 @@ export default function TripsScreen() {
   const toast = useToast();
   const query = useTrips();
   const del = useDeleteTrip();
-  const [toDelete, setToDelete] = useState<TripDto | null>(null);
   const gate = usePremiumGate();
   const newTrip = () => gate.allow('tripCapsules', 'trips') && router.push('/trips/new');
 
@@ -79,31 +76,23 @@ export default function TripsScreen() {
                     <Badge label={t('trips.capsuleCount', { count: trip.capsule.length })} />
                   </View>
                 </View>
-                <IconButton icon="trash-2" label={`${t('trips.delete')}: ${trip.destinationName}`} onPress={() => setToDelete(trip)} testID={`trip-${trip.id}-delete`} />
+                <IconButton icon="trash-2" label={`${t('trips.delete')}: ${trip.destinationName}`} onPress={() =>
+                    confirmAction({
+                      title: t('trips.deleteTitle'),
+                      message: t('trips.deleteBody'),
+                      destructive: true,
+                      confirmLabel: t('trips.delete'),
+                      onConfirm: () =>
+                        del.mutate(trip.id, {
+                          onSuccess: () => toast.show({ message: t('trips.deleted'), tone: 'success' }),
+                          onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+                        }),
+                    })
+                  } testID={`trip-${trip.id}-delete`} />
               </View>
             </Card>
           ))
       )}
-      <ConfirmDialog
-        visible={!!toDelete}
-        title={t('trips.deleteTitle')}
-        message={t('trips.deleteBody')}
-        destructive
-        confirmLabel={t('trips.delete')}
-        loading={del.isPending}
-        error={del.isError ? errorMessage(del.error) : null}
-        onCancel={() => setToDelete(null)}
-        onConfirm={() =>
-          toDelete &&
-          del.mutate(toDelete.id, {
-            onSuccess: () => {
-              setToDelete(null);
-              toast.show({ message: t('trips.deleted'), tone: 'success' });
-            },
-          })
-        }
-        testID="trip-delete-dialog"
-      />
     </Screen>
   );
 }

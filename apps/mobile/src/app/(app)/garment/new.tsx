@@ -10,6 +10,7 @@ import { useCreateGarment } from '@/api/hooks';
 import { uploadImage } from '@/api/upload';
 import { Button, GarmentSilhouette, OfflineBanner, ProgressBar, Screen, Text, useToast } from '@/components/ui';
 import { colorsFromFamilies, type FieldKey, FormSection, GarmentFieldEditor } from '@/components/wardrobe/GarmentFields';
+import { useFormDraft } from '@/lib/drafts';
 import { pickFromLibrary, type PickResult, takePhoto } from '@/lib/media';
 import { radius, space, useTheme } from '@/theme';
 
@@ -66,6 +67,11 @@ export default function NewGarmentScreen() {
   const [draft, setDraft] = useState<GarmentWriteDto>(() => initialDraft(params));
   const [photo, setPhoto] = useState<PhotoState | null>(null);
   const [showError, setShowError] = useState(false);
+  // A blank "add by hand" form keeps its answers if the app is closed; prefilled ones (from an import) do not.
+  const prefilled = Object.values(params).some(Boolean);
+  const saved = useFormDraft(prefilled ? null : 'garment/new', { draft }, (d) => {
+    if (d.draft) setDraft((cur) => ({ ...cur, ...d.draft }));
+  });
   const create = useCreateGarment();
 
   const patch = (p: Partial<GarmentWriteDto>) => setDraft((d) => ({ ...d, ...p }));
@@ -97,6 +103,7 @@ export default function NewGarmentScreen() {
     if (body.name !== undefined && !body.name.trim()) delete body.name;
     create.mutate(body, {
       onSuccess: (g) => {
+        saved.clear();
         toast.show({ message: t('new.saved'), tone: 'success' });
         router.replace({ pathname: '/garment/[id]', params: { id: g.id } });
       },

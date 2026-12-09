@@ -1,5 +1,5 @@
 import type { GarmentDto } from '@dressit/shared';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, type PressableProps, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { colorHex, colorLabel, statusLabel, subcategoryLabel } from '@/lib/vocab';
@@ -38,9 +38,12 @@ export interface GarmentTileProps {
   caption?: string | null;
   /** Narrow grids (3 columns): one short line under the photo. */
   dense?: boolean;
+  /** VoiceOver custom actions (mirrors the context menu). */
+  accessibilityActions?: PressableProps['accessibilityActions'];
+  onAccessibilityAction?: PressableProps['onAccessibilityAction'];
 }
 
-export function GarmentTile({ garment, onPress, onLongPress, selected, selectionMode, showMeta = true, testID, caption, dense }: GarmentTileProps) {
+export function GarmentTile({ garment, onPress, onLongPress, selected, selectionMode, showMeta = true, testID, caption, dense, accessibilityActions, onAccessibilityAction }: GarmentTileProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
   const img = garment.image;
@@ -53,6 +56,8 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
       accessibilityRole={selectionMode ? 'checkbox' : 'button'}
       accessibilityLabel={label}
       accessibilityState={selectionMode ? { checked: !!selected } : undefined}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       testID={testID ?? `garment-tile-${garment.id}`}
       style={({ pressed }) => [styles.tile, dense && styles.tileDense, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}
     >

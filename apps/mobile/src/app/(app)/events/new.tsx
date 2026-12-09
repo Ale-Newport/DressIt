@@ -84,7 +84,7 @@ export default function NewEventScreen() {
         onChangeText={setTitle}
         error={titleError}
         autoFocus
-        returnKeyType="next"
+        returnKeyType="done"
         maxLength={120}
         testID="event-new-title"
       />

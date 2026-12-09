@@ -123,6 +123,7 @@ export function GarmentFieldEditor({ field, draft, onChange, hideLabel, testIDPr
           value={draft.brand ?? ''}
           onChangeText={(brand) => onChange({ brand: brand || null })}
           autoCapitalize="words"
+          returnKeyType="done"
           testID={`${testIDPrefix}-brand`}
         />
       );
@@ -135,6 +136,7 @@ export function GarmentFieldEditor({ field, draft, onChange, hideLabel, testIDPr
           value={draft.size ?? ''}
           onChangeText={(size) => onChange({ size: size || null })}
           autoCapitalize="characters"
+          returnKeyType="done"
           testID={`${testIDPrefix}-size`}
         />
       );

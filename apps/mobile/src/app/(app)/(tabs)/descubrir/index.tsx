@@ -1,5 +1,5 @@
 import type { ShoppingSection, ShoppingSectionDto } from '@dressit/shared';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -12,10 +12,8 @@ import {
   Chip,
   ErrorState,
   Icon,
-  IconButton,
   OfflineBanner,
   Screen,
-  ScreenHeader,
   SectionHeader,
   Skeleton,
   SkeletonGroup,
@@ -57,18 +55,14 @@ export default function DiscoverScreen() {
   ];
 
   return (
-    <Screen edges={['top']} testID="descubrir-screen" onRefresh={refresh} refreshing={sections.isRefetching || gaps.isRefetching}>
-      <ScreenHeader
-        overline={t('discover.overline')}
-        title={t('discover.title')}
-        subtitle={t('discover.subtitle')}
-        right={
-          <>
-            <IconButton icon="search" label={t('discover.searchA11y')} onPress={() => router.push('/shop/search')} testID="descubrir-search" />
-            <IconButton icon="heart" label={t('discover.wishlistA11y')} onPress={() => router.push('/shop/wishlist')} testID="descubrir-wishlist" />
-          </>
-        }
-      />
+    <Screen edges={[]} testID="descubrir-screen" onRefresh={refresh} refreshing={sections.isRefetching || gaps.isRefetching}>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="magnifyingglass" accessibilityLabel={t('discover.searchA11y')} onPress={() => router.push('/shop/search')} />
+        <Stack.Toolbar.Button icon="heart" accessibilityLabel={t('discover.wishlistA11y')} onPress={() => router.push('/shop/wishlist')} />
+      </Stack.Toolbar>
+      <Text variant="body" tone="muted" style={styles.intro}>
+        {t('discover.subtitle')}
+      </Text>
       <OfflineBanner />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tools}>
@@ -177,5 +171,6 @@ function RailSkeleton() {
 }
 
 const styles = StyleSheet.create({
+  intro: { paddingTop: space.xs },
   tools: { gap: space.sm, paddingRight: space.lg },
 });

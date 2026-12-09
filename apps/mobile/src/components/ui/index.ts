@@ -23,4 +23,3 @@ export * from './States';
 export * from './Text';
 export * from './TextField';
 export * from './Toast';
-export * from './ProfileButton';

@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { type HostInstance, Keyboard, Platform, ScrollView, type ScrollViewInstance, StyleSheet, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { space, useTheme } from '@/theme';
@@ -17,15 +18,17 @@ const KeyboardScreenContext = createContext<KeyboardScreenContextValue>({ onFiel
 export const useKeyboardScreen = () => useContext(KeyboardScreenContext);
 
 /**
- * Bottom padding that follows the keyboard frame by frame (Reanimated, both platforms): the
- * safe-area inset while the keyboard is hidden, the keyboard height while it is shown. Applied to
- * a full-height column, it keeps whatever sits at the bottom (the primary button) above the keyboard.
+ * Bottom padding that follows the keyboard frame by frame, including the interactive swipe-down
+ * (react-native-keyboard-controller, which owns the keyboard events app-wide): the safe-area inset
+ * while the keyboard is hidden, the keyboard height while it is shown. Applied to a full-height
+ * column, it keeps whatever sits at the bottom (the primary button) above the keyboard.
  */
 export function useKeyboardInsetStyle() {
   const insets = useSafeAreaInsets();
-  const keyboard = useAnimatedKeyboard();
+  const { height } = useReanimatedKeyboardAnimation();
   const bottom = Math.max(insets.bottom, space.sm);
-  return useAnimatedStyle(() => ({ paddingBottom: Math.max(keyboard.height.value, bottom) }));
+  // `height` goes from 0 to -keyboardHeight.
+  return useAnimatedStyle(() => ({ paddingBottom: Math.max(-height.value, bottom) }));
 }
 
 /** Whether the software keyboard is (about to be) shown. */

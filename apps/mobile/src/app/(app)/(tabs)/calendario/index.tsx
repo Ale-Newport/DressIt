@@ -1,7 +1,7 @@
 import type { CalendarDayDto } from '@dressit/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -122,27 +122,24 @@ export default function CalendarScreen() {
   };
 
   return (
-    <Screen edges={['top']} refreshing={pulling} onRefresh={pull} testID="calendar-screen" contentStyle={styles.content}>
+    <Screen edges={[]} refreshing={pulling} onRefresh={pull} testID="calendar-screen" contentStyle={styles.content}>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="clock.arrow.circlepath" accessibilityLabel={t('actions.history')} onPress={() => router.push('/history')} />
+      </Stack.Toolbar>
       <OfflineBanner />
-      <View style={styles.top}>
-        <StreakBadge streak={data?.stats.streak ?? 0} loggedToday={data?.stats.loggedToday ?? false} />
-        <View style={styles.topRight}>
-          <SegmentedControl<CalendarView>
-            value={view}
-            onChange={changeView}
-            accessibilityLabel={t('views.label')}
-            segments={[
-              { id: 'month', label: t('views.month'), testID: 'calendar-view-month' },
-              { id: 'week', label: t('views.week'), testID: 'calendar-view-week' },
-            ]}
-            style={styles.segments}
-          />
-          <IconButton icon="clock" label={t('actions.history')} onPress={() => router.push('/history')} testID="calendar-history" />
-        </View>
-      </View>
+      <StreakBadge streak={data?.stats.streak ?? 0} loggedToday={data?.stats.loggedToday ?? false} />
+      <SegmentedControl<CalendarView>
+        value={view}
+        onChange={changeView}
+        accessibilityLabel={t('views.label')}
+        segments={[
+          { id: 'month', label: t('views.month'), testID: 'calendar-view-month' },
+          { id: 'week', label: t('views.week'), testID: 'calendar-view-week' },
+        ]}
+      />
 
       <View style={styles.nav}>
-        <Text variant="title" style={styles.title} accessibilityRole="header" accessibilityLiveRegion="polite" numberOfLines={1} adjustsFontSizeToFit testID="calendar-title">
+        <Text variant="heading" style={styles.title} accessibilityRole="header" accessibilityLiveRegion="polite" testID="calendar-title">
           {title}
         </Text>
         {!current ? <Button size="sm" variant="ghost" label={t('nav.today')} accessibilityHint={t('nav.todayHint')} onPress={goToday} testID="calendar-today" /> : null}
@@ -288,12 +285,9 @@ function CalendarSkeleton({ view }: { view: CalendarView }) {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.lg, gap: space.lg },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: space.md },
-  topRight: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  segments: { borderBottomWidth: 0 },
-  nav: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  title: { flex: 1 },
+  content: { paddingHorizontal: space.lg, gap: space.lg, paddingTop: space.sm },
+  nav: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs },
+  title: { flexGrow: 1, flexShrink: 1, minWidth: 160 },
   banner: { flexDirection: 'row', gap: space.md, padding: space.lg, borderRadius: radius.lg },
   bannerButton: { alignSelf: 'flex-start', marginTop: space.xs },
   intro: { gap: space.xs },

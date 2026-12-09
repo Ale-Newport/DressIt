@@ -52,11 +52,11 @@ const WeekRow = memo(function WeekRow({ date, day, today, next, onPress }: { dat
       style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={styles.dateCol}>
-        <Text variant="caption" tone={isToday ? 'default' : 'subtle'} maxFontSizeMultiplier={1.2}>
+        <Text variant="caption" tone={isToday ? 'default' : 'subtle'} maxFontSizeMultiplier={1.6}>
           {formatWeekdayShort(date).replace('.', '').toUpperCase()}
         </Text>
         <View style={[styles.dayNumber, isToday && { backgroundColor: colors.ink }]}>
-          <Text variant="heading" color={isToday ? colors.inkInverse : colors.ink} maxFontSizeMultiplier={1.2}>
+          <Text variant="heading" color={isToday ? colors.inkInverse : colors.ink}>
             {parseISODate(date).getDate()}
           </Text>
         </View>
@@ -72,7 +72,7 @@ const WeekRow = memo(function WeekRow({ date, day, today, next, onPress }: { dat
       </View>
       <View style={styles.info}>
         {status ? (
-          <Text variant="overline" tone={dl.state === 'worn' || dl.state === 'garments' ? 'default' : 'subtle'} maxFontSizeMultiplier={1.4}>
+          <Text variant="overline" tone={dl.state === 'worn' || dl.state === 'garments' ? 'default' : 'subtle'} maxFontSizeMultiplier={1.6}>
             {status}
           </Text>
         ) : null}
@@ -100,8 +100,8 @@ const WeekRow = memo(function WeekRow({ date, day, today, next, onPress }: { dat
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  dateCol: { width: 44, alignItems: 'center', gap: 2 },
-  dayNumber: { minWidth: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  dateCol: { minWidth: 44, alignItems: 'center', gap: 2 },
+  dayNumber: { minWidth: 36, minHeight: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   figure: { width: 64 },
   slot: { width: '100%', aspectRatio: 0.42, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1, gap: 2 },

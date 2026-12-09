@@ -10,13 +10,11 @@ import { useMe, usePlan, usePreferences, useRestartOnboarding, useUpdatePreferen
 import {
   Badge,
   Card,
-  ConfirmDialog,
   Divider,
   ErrorState,
   ListRow,
   OfflineBanner,
   Screen,
-  ScreenHeader,
   SegmentedControl,
   Skeleton,
   SkeletonGroup,
@@ -24,6 +22,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { usePremiumGate } from '@/state/premium';
+import { confirmAction } from '@/lib/dialogs';
 import { useSession } from '@/state/session';
 import { space, type ThemePreference, useTheme } from '@/theme';
 
@@ -35,7 +34,6 @@ export default function PerfilScreen() {
   const plan = usePlan();
   const { signOut } = useSession();
   const { preference, setPreference } = useTheme();
-  const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const restart = useRestartOnboarding();
   const toast = useToast();
@@ -54,7 +52,6 @@ export default function PerfilScreen() {
 
   return (
     <Screen testID="perfil-screen" refreshing={me.isRefetching} onRefresh={() => me.refetch()}>
-      <ScreenHeader title={t('title')} />
       <OfflineBanner />
       {me.data ? (
         <Card tone="sunken" testID="perfil-user">
@@ -83,7 +80,7 @@ export default function PerfilScreen() {
         <Divider inset={48} />
         <ListRow icon="activity" title={t('rows.styleProfile')} subtitle={t('rows.styleProfileSub')} onPress={() => router.push('/profile/style-profile')} />
         <Divider inset={48} />
-        <ListRow icon="user" title="Tu avatar" subtitle="Tus fotos para verte con tus conjuntos" onPress={() => router.push('/profile/avatar')} testID="perfil-avatar" />
+        <ListRow icon="user" title={t('rows.avatar')} subtitle={t('rows.avatarSub')} onPress={() => router.push('/profile/avatar')} testID="perfil-avatar" />
         <Divider inset={48} />
         <ListRow icon="map-pin" title={t('rows.city')} value={me.data?.location?.name ?? t('rows.cityEmpty')} onPress={() => router.push('/profile/location')} testID="perfil-city" />
         <Divider inset={48} />
@@ -150,32 +147,38 @@ export default function PerfilScreen() {
         <Divider inset={48} />
         <ListRow icon="info" title={t('rows.about')} onPress={() => router.push('/profile/about')} />
         <Divider inset={48} />
-        <ListRow icon="log-out" title={t('rows.logout')} destructive onPress={() => setConfirmLogout(true)} testID="perfil-logout" />
+        <ListRow
+          icon="log-out"
+          title={t('rows.logout')}
+          destructive
+          // While signing out the row is inert (as the old dialog's spinner was).
+          onPress={
+            loggingOut
+              ? undefined
+              : () =>
+                  confirmAction({
+                    title: t('logoutConfirm.title'),
+                    message: t('logoutConfirm.message'),
+                    confirmLabel: t('logoutConfirm.confirm'),
+                    destructive: true,
+                    onConfirm: async () => {
+                      setLoggingOut(true);
+                      try {
+                        await signOut();
+                      } finally {
+                        setLoggingOut(false);
+                      }
+                    },
+                  })
+          }
+          testID="perfil-logout"
+        />
       </View>
 
       <Text variant="caption" tone="subtle">
         {tc('demoNotice')}
       </Text>
 
-      <ConfirmDialog
-        visible={confirmLogout}
-        title={t('logoutConfirm.title')}
-        message={t('logoutConfirm.message')}
-        confirmLabel={t('logoutConfirm.confirm')}
-        destructive
-        loading={loggingOut}
-        onCancel={() => setConfirmLogout(false)}
-        onConfirm={async () => {
-          setLoggingOut(true);
-          try {
-            await signOut();
-          } finally {
-            setLoggingOut(false);
-            setConfirmLogout(false);
-          }
-        }}
-        testID="logout-dialog"
-      />
     </Screen>
   );
 }

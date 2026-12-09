@@ -1,79 +1,90 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 
-import { fonts, useTheme } from '@/theme';
+import { useStackScreenOptions } from '@/components/navigation/stackOptions';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
 /**
- * Signed-in navigator. Tabs at the root; detail screens push over the tabs;
- * flows that are self-contained (capture, link import, builder…) are modals.
+ * Signed-in navigator. The tab bar at the root; detail screens push over it; self-contained flows
+ * (capture, link import, builder…) are sheets: `modal` is the iOS page sheet, `/add` a form sheet
+ * sized to its content. Every sheet gets the system close button (xmark) on the left as well as the
+ * swipe down.
  */
 export default function AppLayout() {
-  const { colors } = useTheme();
+  const { t } = useTranslation();
+  const closeButton = (
+    <Stack.Toolbar placement="left">
+      <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t('actions.close')} onPress={() => router.back()} />
+    </Stack.Toolbar>
+  );
+  const sheet = (name: string, title: string) => (
+    <Stack.Screen name={name} options={{ title, presentation: 'modal' }}>
+      {closeButton}
+    </Stack.Screen>
+  );
   return (
-    <Stack
-      screenOptions={{
-        headerShown: true,
-        headerTransparent: false,
-        headerStyle: { backgroundColor: colors.background },
-        headerShadowVisible: false,
-        headerTintColor: colors.ink,
-        headerTitleStyle: { fontFamily: fonts.sansSemiBold, color: colors.ink },
-        headerBackTitleStyle: { fontFamily: fonts.sans },
-        headerBackButtonDisplayMode: 'minimal',
-        contentStyle: { backgroundColor: colors.background },
-      }}
-    >
+    <Stack screenOptions={useStackScreenOptions()}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="add"
+        options={{
+          title: t('nav.add'),
+          headerShown: false,
+          presentation: 'formSheet',
+          sheetAllowedDetents: 'fitToContents',
+          sheetGrabberVisible: true,
+        }}
+      />
       {/* Home & assistant */}
-      <Stack.Screen name="assistant" options={{ title: 'Asistente' }} />
-      <Stack.Screen name="events/new" options={{ title: 'Nuevo evento', presentation: 'modal' }} />
+      <Stack.Screen name="assistant" options={{ title: t('nav.assistant') }} />
+      {sheet('events/new', t('nav.newEvent'))}
       {/* Wardrobe */}
       <Stack.Screen name="garment/[id]" options={{ title: '' }} />
-      <Stack.Screen name="garment/new" options={{ title: 'Añadir prenda', presentation: 'modal' }} />
-      <Stack.Screen name="garment/recut" options={{ title: 'Corregir recorte' }} />
-      <Stack.Screen name="wardrobe/stats" options={{ title: 'Estadísticas' }} />
-      <Stack.Screen name="wardrobe/spaces" options={{ title: 'Espacios' }} />
+      {sheet('garment/new', t('nav.newGarment'))}
+      <Stack.Screen name="garment/recut" options={{ title: t('nav.recut') }} />
+      <Stack.Screen name="wardrobe/stats" options={{ title: t('nav.stats') }} />
+      <Stack.Screen name="wardrobe/spaces" options={{ title: t('nav.spaces') }} />
       {/* Capture & imports */}
       <Stack.Screen name="capture/camera" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-      <Stack.Screen name="capture/session" options={{ title: 'Subiendo fotos' }} />
-      <Stack.Screen name="capture/job" options={{ title: 'Analizando' }} />
-      <Stack.Screen name="capture/review/[jobId]" options={{ title: 'Revisar prendas' }} />
-      <Stack.Screen name="capture/imports" options={{ title: 'Importaciones' }} />
+      <Stack.Screen name="capture/session" options={{ title: t('nav.uploading') }} />
+      <Stack.Screen name="capture/job" options={{ title: t('nav.analysing') }} />
+      <Stack.Screen name="capture/review/[jobId]" options={{ title: t('nav.review') }} />
+      <Stack.Screen name="capture/imports" options={{ title: t('nav.imports') }} />
       <Stack.Screen name="capture/scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-      <Stack.Screen name="capture/text" options={{ title: 'Ticket, captura o correo', presentation: 'modal' }} />
-      <Stack.Screen name="import/link" options={{ title: 'Importar enlace', presentation: 'modal' }} />
-      <Stack.Screen name="import/browser" options={{ title: 'Navegador', presentation: 'fullScreenModal' }} />
-      <Stack.Screen name="import/product/[id]" options={{ title: 'Producto importado' }} />
-      <Stack.Screen name="share-intent" options={{ title: 'Compartido con DressIt', presentation: 'modal' }} />
+      {sheet('capture/text', t('nav.textImport'))}
+      {sheet('import/link', t('nav.linkImport'))}
+      <Stack.Screen name="import/browser" options={{ title: t('nav.browser'), presentation: 'fullScreenModal' }} />
+      <Stack.Screen name="import/product/[id]" options={{ title: t('nav.importedProduct') }} />
+      {sheet('share-intent', t('nav.shared'))}
       {/* Outfits */}
       <Stack.Screen name="outfit/[id]" options={{ title: '' }} />
-      <Stack.Screen name="outfit/builder" options={{ title: 'Crear conjunto', presentation: 'modal' }} />
-      <Stack.Screen name="outfit/compare" options={{ title: 'Comparar' }} />
-      <Stack.Screen name="looks" options={{ title: '' }} />
-      <Stack.Screen name="planner" options={{ title: 'Planificador' }} />
-      <Stack.Screen name="history" options={{ title: 'Historial' }} />
-      <Stack.Screen name="trips/index" options={{ title: 'Viajes' }} />
-      <Stack.Screen name="trips/new" options={{ title: 'Nuevo viaje', presentation: 'modal' }} />
+      {sheet('outfit/builder', t('nav.builder'))}
+      <Stack.Screen name="outfit/compare" options={{ title: t('nav.compare') }} />
+      <Stack.Screen name="looks" options={{ title: t('nav.looks') }} />
+      <Stack.Screen name="planner" options={{ title: t('nav.planner') }} />
+      <Stack.Screen name="history" options={{ title: t('nav.history') }} />
+      <Stack.Screen name="trips/index" options={{ title: t('nav.trips') }} />
+      {sheet('trips/new', t('nav.newTrip'))}
       <Stack.Screen name="trips/[id]" options={{ title: '' }} />
       {/* Shopping */}
-      <Stack.Screen name="shop/search" options={{ title: 'Buscar en tiendas' }} />
+      <Stack.Screen name="shop/search" options={{ title: t('nav.shopSearch') }} />
       <Stack.Screen name="shop/product/[id]" options={{ title: '' }} />
-      <Stack.Screen name="shop/simulate" options={{ title: 'Con tu ropa' }} />
-      <Stack.Screen name="shop/wishlist" options={{ title: 'Lista de deseos' }} />
-      <Stack.Screen name="shop/visual-search" options={{ title: 'Búsqueda visual', presentation: 'modal' }} />
-      <Stack.Screen name="shop/retailers" options={{ title: 'Tiendas e integraciones' }} />
+      <Stack.Screen name="shop/simulate" options={{ title: t('nav.simulate') }} />
+      <Stack.Screen name="shop/wishlist" options={{ title: t('nav.wishlist') }} />
+      {sheet('shop/visual-search', t('nav.visualSearch'))}
+      <Stack.Screen name="shop/retailers" options={{ title: t('nav.retailers') }} />
       {/* Profile */}
-      <Stack.Screen name="profile/index" options={{ title: '' }} />
-      <Stack.Screen name="profile/preferences" options={{ title: 'Estilo y preferencias' }} />
-      <Stack.Screen name="profile/style-profile" options={{ title: 'Tu perfil de estilo' }} />
-      <Stack.Screen name="profile/consents" options={{ title: 'Permisos y consentimientos' }} />
-      <Stack.Screen name="profile/avatar" options={{ title: 'Tu avatar' }} />
-      <Stack.Screen name="profile/privacy" options={{ title: 'Privacidad y datos' }} />
-      <Stack.Screen name="profile/premium" options={{ title: 'DressIt Premium' }} />
-      <Stack.Screen name="profile/location" options={{ title: 'Tu ciudad', presentation: 'modal' }} />
-      <Stack.Screen name="profile/calendar" options={{ title: 'Calendario' }} />
-      <Stack.Screen name="profile/about" options={{ title: 'Acerca de' }} />
+      <Stack.Screen name="profile/index" options={{ title: t('nav.profile') }} />
+      <Stack.Screen name="profile/preferences" options={{ title: t('nav.preferences') }} />
+      <Stack.Screen name="profile/style-profile" options={{ title: t('nav.styleProfile') }} />
+      <Stack.Screen name="profile/consents" options={{ title: t('nav.consents') }} />
+      <Stack.Screen name="profile/avatar" options={{ title: t('nav.avatar') }} />
+      <Stack.Screen name="profile/privacy" options={{ title: t('nav.privacy') }} />
+      <Stack.Screen name="profile/premium" options={{ title: t('nav.premium') }} />
+      {sheet('profile/location', t('nav.location'))}
+      <Stack.Screen name="profile/calendar" options={{ title: t('nav.calendar') }} />
+      <Stack.Screen name="profile/about" options={{ title: t('nav.about') }} />
     </Stack>
   );
 }

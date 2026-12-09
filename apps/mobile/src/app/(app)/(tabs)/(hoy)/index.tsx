@@ -1,5 +1,5 @@
 import type { FeedbackRequest, GarmentDto, GarmentStatus, OutfitDto, RecommendationRequest } from '@dressit/shared';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -18,6 +18,7 @@ import {
 } from '@/components/home/MoreOptionsSheet';
 import { AssistantEntry, PendingReviewsBanner, TodayPlanCard, UpcomingEvents } from '@/components/home/HomeSections';
 import { LookCard } from '@/components/home/LookCard';
+import { useQuickAdd } from '@/components/add/QuickAdd';
 import { AlternativesSheet } from '@/components/outfits/AlternativesSheet';
 import { RejectSheet } from '@/components/outfits/RejectSheet';
 import {
@@ -28,7 +29,6 @@ import {
   ErrorState,
   Icon,
   OfflineBanner,
-  ProfileButton,
   Screen,
   Skeleton,
   SkeletonCard,
@@ -53,6 +53,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const toast = useToast();
   const { colors } = useTheme();
+  const quickAdd = useQuickAdd();
   const date = today();
 
   const home = useHome();
@@ -180,8 +181,9 @@ export default function HomeScreen() {
   // --- Full-screen states -----------------------------------------------------
   if (home.data === undefined && home.isError) {
     return (
-      <Screen edges={['top']} testID="home-screen" onRefresh={onRefresh} refreshing={refreshing}>
-        <HomeHeader overline={capitalize(formatLongDate(date))} title={t('title')} />
+      <Screen edges={[]} testID="home-screen" onRefresh={onRefresh} refreshing={refreshing}>
+        <HomeToolbar />
+        <Greeting date={date} title={t('title')} />
         <OfflineBanner />
         <ErrorState error={home.error} onRetry={() => home.refetch()} title={t('errors.homeTitle')} />
         <AssistantEntry />
@@ -191,7 +193,8 @@ export default function HomeScreen() {
 
   if (home.data === undefined) {
     return (
-      <Screen edges={['top']} testID="home-screen">
+      <Screen edges={[]} testID="home-screen">
+        <HomeToolbar />
         <SkeletonGroup label={t('outfits.loading')} style={{ gap: space.md, paddingTop: space.xl }}>
           <Skeleton width="40%" height={12} />
           <Skeleton width="80%" height={36} />
@@ -205,10 +208,9 @@ export default function HomeScreen() {
   const homeData = home.data;
 
   return (
-    <Screen edges={['top']} testID="home-screen" onRefresh={onRefresh} refreshing={refreshing}>
-      <View testID="home-greeting">
-        <HomeHeader overline={capitalize(formatLongDate(date))} title={greetingTitle(greeting) ?? t('greetingFallback')} subtitle={greetingSubtitle(greeting)} />
-      </View>
+    <Screen edges={[]} testID="home-screen" onRefresh={onRefresh} refreshing={refreshing}>
+      <HomeToolbar />
+      <Greeting date={date} title={greetingTitle(greeting) ?? t('greetingFallback')} subtitle={greetingSubtitle(greeting)} />
       <OfflineBanner />
 
       <WeatherSummary weather={weather} weatherError={weatherError} />
@@ -221,7 +223,7 @@ export default function HomeScreen() {
           title={t('emptyWardrobe.title')}
           body={t('emptyWardrobe.body')}
           actionLabel={t('emptyWardrobe.action')}
-          onAction={() => router.push({ pathname: '/armario', params: { add: '1' } })}
+          onAction={quickAdd.open}
           secondaryLabel={t('emptyWardrobe.secondary')}
           onSecondary={() => router.push('/assistant')}
           testID="home-empty-wardrobe"
@@ -338,7 +340,6 @@ export default function HomeScreen() {
                       width={cardWidth}
                       testID={`home-outfit-${i}`}
                       busy={busyFor(outfit.id) === 'wear' ? 'wear' : busyFor(outfit.id) === 'save' ? 'save' : busyFor(outfit.id) === 'reject' ? 'reject' : null}
-                      onOpen={() => router.push({ pathname: '/outfit/[id]', params: { id: outfit.id } })}
                       onWear={() => onWear(outfit)}
                       onToggleSave={() => sendFeedback(outfit, { action: outfit.isSaved ? 'unsave' : 'save' }, outfit.isSaved ? t('toasts.unsaved') : t('toasts.saved'))}
                       onSwap={() => setSwapOutfit(outfit)}
@@ -382,30 +383,35 @@ export default function HomeScreen() {
   );
 }
 
-/** Date, greeting and the profile button: the top of Hoy. */
-function HomeHeader({ overline, title, subtitle }: { overline: string; title: string; subtitle?: string | null }) {
+/** "+" (Añadir) and the profile, in the native toolbar of Hoy. */
+function HomeToolbar() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const quickAdd = useQuickAdd();
   return (
-    <View style={styles.header}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="overline" tone="muted">
-          {overline}
-        </Text>
-        <Text variant="title" accessibilityRole="header">
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text variant="small" tone="muted">
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      <ProfileButton />
+    <Stack.Toolbar placement="right">
+      <Stack.Toolbar.Button icon="plus" accessibilityLabel={t('nav.add')} onPress={quickAdd.open} />
+      <Stack.Toolbar.Button icon="person.crop.circle" accessibilityLabel={t('nav.profile')} onPress={() => router.push('/profile')} />
+    </Stack.Toolbar>
+  );
+}
+
+/** The greeting under the large title, with today's date. */
+function Greeting({ date, title, subtitle }: { date: string; title: string; subtitle?: string | null }) {
+  return (
+    <View style={styles.greeting} testID="home-greeting">
+      <Text variant="heading" accessibilityRole="header">
+        {title}
+      </Text>
+      <Text variant="small" tone="muted">
+        {[capitalize(formatLongDate(date)), subtitle].filter(Boolean).join(' · ')}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingTop: space.md },
+  greeting: { gap: space.xs, paddingTop: space.sm },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   bleed: { marginHorizontal: -space.xl },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },

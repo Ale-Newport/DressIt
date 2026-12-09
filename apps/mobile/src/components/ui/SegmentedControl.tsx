@@ -1,4 +1,6 @@
-import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
+import { accessibilityIdentifier, accessibilityLabel as a11yLabel, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
+import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { radius, space, useTheme } from '@/theme';
 
@@ -18,8 +20,37 @@ export interface SegmentedControlProps<T extends string> {
   accessibilityLabel?: string;
 }
 
-/** Underlined editorial tabs (role tablist). */
-export function SegmentedControl<T extends string>({ segments, value, onChange, style, accessibilityLabel }: SegmentedControlProps<T>) {
+/**
+ * The system segmented control: SwiftUI `Picker` with the segmented style on iOS (Liquid Glass,
+ * Dynamic Type, VoiceOver "1 of 2" for free); underlined tabs elsewhere.
+ */
+export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
+  return Platform.OS === 'ios' ? <NativeSegmentedControl {...props} /> : <TabsSegmentedControl {...props} />;
+}
+
+function NativeSegmentedControl<T extends string>({ segments, value, onChange, style, accessibilityLabel }: SegmentedControlProps<T>) {
+  const { scheme } = useTheme();
+  return (
+    <Host matchContents={{ vertical: true }} colorScheme={scheme} style={[styles.host, style]}>
+      <Picker<string>
+        selection={value}
+        onSelectionChange={(v) => {
+          if (typeof v === 'string' && v !== value) onChange(v as T);
+        }}
+        modifiers={[pickerStyle('segmented'), ...(accessibilityLabel ? [a11yLabel(accessibilityLabel)] : [])]}
+      >
+        {segments.map((s) => (
+          <SwiftText key={s.id} modifiers={[tag(s.id), ...(s.testID ? [accessibilityIdentifier(s.testID)] : [])]}>
+            {s.label}
+          </SwiftText>
+        ))}
+      </Picker>
+    </Host>
+  );
+}
+
+/** Underlined editorial tabs (role tablist): the Android fallback. */
+function TabsSegmentedControl<T extends string>({ segments, value, onChange, style, accessibilityLabel }: SegmentedControlProps<T>) {
   const { colors } = useTheme();
   return (
     <View style={[styles.row, { borderBottomColor: colors.line }, style]} accessibilityRole="tablist" accessibilityLabel={accessibilityLabel}>
@@ -46,6 +77,7 @@ export function SegmentedControl<T extends string>({ segments, value, onChange, 
 }
 
 const styles = StyleSheet.create({
+  host: { alignSelf: 'stretch', minHeight: 32 },
   row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, gap: space.lg },
   tab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -StyleSheet.hairlineWidth, paddingHorizontal: 2, borderRadius: radius.xs },
 });

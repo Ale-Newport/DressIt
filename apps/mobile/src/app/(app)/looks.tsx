@@ -1,5 +1,5 @@
 import type { OutfitDto } from '@dressit/shared';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +16,6 @@ import {
   type IconName,
   OfflineBanner,
   Screen,
-  ScreenHeader,
   SegmentedControl,
   SkeletonCard,
   SkeletonGrid,
@@ -45,7 +44,7 @@ export default function OutfitsScreen() {
 
   return (
     <Screen refreshing={refreshing} onRefresh={onRefresh} testID="outfits-screen">
-      <ScreenHeader overline={t('overline')} title={t('title')} />
+      <Stack.Screen options={{ title: t('title') }} />
       <OfflineBanner />
       <EntryTiles />
       <SegmentedControl<Segment>

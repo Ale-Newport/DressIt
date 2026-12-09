@@ -1,11 +1,10 @@
-import type { OutboundLinkResponse } from '@dressit/shared';
-import { useState } from 'react';
 import { Linking } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
 import { type ProductRef, useOutboundLink } from '@/api/hooks';
-import { Button, type ButtonVariant, ConfirmDialog, useToast } from '@/components/ui';
+import { Button, type ButtonVariant, useToast } from '@/components/ui';
+import { confirmAction } from '@/lib/dialogs';
 
 export interface OutboundButtonProps {
   product: ProductRef;
@@ -26,7 +25,6 @@ export function OutboundButton({ product, storeName, label, variant = 'primary',
   const { t } = useTranslation('shop');
   const toast = useToast();
   const outbound = useOutboundLink();
-  const [pending, setPending] = useState<OutboundLinkResponse | null>(null);
 
   const open = async (url: string) => {
     try {
@@ -37,38 +35,29 @@ export function OutboundButton({ product, storeName, label, variant = 'primary',
   };
 
   return (
-    <>
-      <Button
-        label={label ?? t('product.buyAt', { store: storeName })}
-        icon="external-link"
-        variant={variant}
-        loading={outbound.isPending}
-        fullWidth
-        testID={testID}
-        accessibilityHint={t('product.buyHint')}
-        onPress={() =>
-          outbound.mutate(
-            { product, context },
-            {
-              onSuccess: (res) => setPending(res),
-              onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
-            },
-          )
-        }
-      />
-      <ConfirmDialog
-        visible={!!pending}
-        title={t('product.outboundTitle', { store: storeName })}
-        message={[pending?.disclosure, t('product.outboundBody')].filter(Boolean).join('\n\n')}
-        confirmLabel={t('product.outboundContinue')}
-        testID={`${testID}-dialog`}
-        onCancel={() => setPending(null)}
-        onConfirm={() => {
-          const url = pending?.url;
-          setPending(null);
-          if (url) open(url);
-        }}
-      />
-    </>
+    <Button
+      label={label ?? t('product.buyAt', { store: storeName })}
+      icon="external-link"
+      variant={variant}
+      loading={outbound.isPending}
+      fullWidth
+      testID={testID}
+      accessibilityHint={t('product.buyHint')}
+      onPress={() =>
+        outbound.mutate(
+          { product, context },
+          {
+            onSuccess: (res) =>
+              confirmAction({
+                title: t('product.outboundTitle', { store: storeName }),
+                message: [res.disclosure, t('product.outboundBody')].filter(Boolean).join('\n\n'),
+                confirmLabel: t('product.outboundContinue'),
+                onConfirm: () => void open(res.url),
+              }),
+            onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+          },
+        )
+      }
+    />
   );
 }

@@ -13,7 +13,10 @@ export interface TextProps extends RNTextProps {
 
 const HEADING_VARIANTS: TextVariant[] = ['display', 'title', 'heading'];
 
-/** Themed text. Supports Dynamic Type (font scaling) with a cap on display sizes to keep layouts intact. */
+/**
+ * Themed text. Follows Dynamic Type all the way for reading sizes; the big display sizes (already
+ * 21–40 pt) stop growing at 1.6× so a title still fits a small phone, and wrap instead of clipping.
+ */
 export function Text({ variant = 'body', tone = 'default', align, color, style, maxFontSizeMultiplier, accessibilityRole, ...rest }: TextProps) {
   const { colors } = useTheme();
   const toneColor: Record<TextTone, string> = {
@@ -31,7 +34,7 @@ export function Text({ variant = 'body', tone = 'default', align, color, style, 
   return (
     <RNText
       accessibilityRole={accessibilityRole ?? (isHeading ? 'header' : undefined)}
-      maxFontSizeMultiplier={maxFontSizeMultiplier ?? (isHeading ? 1.35 : 1.8)}
+      maxFontSizeMultiplier={maxFontSizeMultiplier ?? (isHeading ? 1.6 : undefined)}
       style={[typography[variant], { color: color ?? toneColor[tone], textAlign: align }, style]}
       {...rest}
     />

@@ -17,6 +17,7 @@ import { garment, outfit } from '../fixtures';
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true, setParams: jest.fn(), dismiss: jest.fn() };
 
 jest.mock('expo-router', () => ({
+  ...require('../routerMocks').routerComponents(() => mockRouter),
   useRouter: () => mockRouter,
   router: mockRouter,
   useLocalSearchParams: () => ({}),
@@ -103,7 +104,7 @@ async function renderScreen(ui: ReactElement) {
 }
 
 const Calendar = () => {
-  const Screen = require('@/app/(app)/(tabs)/calendario').default;
+  const Screen = require('@/app/(app)/(tabs)/calendario/index').default;
   return <Screen />;
 };
 

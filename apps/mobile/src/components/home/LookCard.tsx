@@ -1,4 +1,5 @@
 import type { OutfitDto } from '@dressit/shared';
+import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -10,7 +11,6 @@ export interface LookCardProps {
   outfit: OutfitDto;
   width: number;
   busy?: 'wear' | 'save' | 'reject' | null;
-  onOpen: () => void;
   onWear: () => void;
   onToggleSave: () => void;
   onSwap: () => void;
@@ -22,35 +22,69 @@ export interface LookCardProps {
 /**
  * One suggested look, editorial style: the outfit large on soft grey, a one-line reason, and the one
  * action that matters ("Me lo pongo", which logs it in the calendar) next to quiet round buttons.
+ * Tapping the look opens it; a long press shows the same actions in the system context menu (iOS),
+ * and VoiceOver lists them as actions.
  */
-export function LookCard({ outfit, width, busy, onOpen, onWear, onToggleSave, onSwap, onReject, onMore, testID }: LookCardProps) {
+export function LookCard({ outfit, width, busy, onWear, onToggleSave, onSwap, onReject, onMore, testID }: LookCardProps) {
   const { t } = useTranslation('home');
   const { colors } = useTheme();
   const worn = outfit.status === 'worn';
   const reason = outfit.explanation[0] ?? outfit.weatherNote ?? null;
   const title = outfit.name ?? (outfit.occasion ? occasionLabel(outfit.occasion) : t('look.fallbackTitle'));
+  const saveLabel = outfit.isSaved ? t('actions.unsave') : t('actions.save');
+  const run: Record<string, () => void> = {
+    wear: onWear,
+    save: onToggleSave,
+    swap: onSwap,
+    reject: onReject,
+  };
   return (
     <View style={{ width, gap: space.md }} testID={testID}>
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`${title}. ${outfit.items.map((i) => i.garment?.name ?? i.candidateProduct?.title ?? '').filter(Boolean).join(', ')}`}
-        accessibilityHint={t('look.openHint')}
-        style={({ pressed }) => [styles.stage, { backgroundColor: colors.photo, transform: [{ scale: pressed ? 0.985 : 1 }] }]}
-        testID={`${testID}-open`}
-      >
-        <OutfitCanvas items={outfit.items} style={styles.canvas} testID={`${testID}-canvas`} />
-        <View style={styles.topRow} pointerEvents="box-none">
-          {outfit.occasion ? (
-            <View style={[styles.pill, { backgroundColor: colors.surface }]}>
-              <Text variant="caption">{occasionLabel(outfit.occasion)}</Text>
+      <Link href={{ pathname: '/outfit/[id]', params: { id: outfit.id } }} asChild>
+        <Link.Trigger>
+          <Pressable
+            accessibilityActions={[
+              ...(worn ? [] : [{ name: 'wear', label: t('look.wear') }]),
+              { name: 'save', label: saveLabel },
+              { name: 'swap', label: t('actions.swap') },
+              { name: 'reject', label: t('actions.reject') },
+            ]}
+            onAccessibilityAction={(e) => run[e.nativeEvent.actionName]?.()}
+            accessibilityRole="button"
+            accessibilityLabel={`${title}. ${outfit.items
+              .map((i) => i.garment?.name ?? i.candidateProduct?.title ?? '')
+              .filter(Boolean)
+              .join(', ')}`}
+            accessibilityHint={t('look.openHint')}
+            style={({ pressed }) => [
+              styles.stage,
+              {
+                backgroundColor: colors.photo,
+                transform: [{ scale: pressed ? 0.985 : 1 }],
+              },
+            ]}
+            testID={`${testID}-open`}
+          >
+            <OutfitCanvas items={outfit.items} style={styles.canvas} testID={`${testID}-canvas`} />
+            <View style={styles.topRow} pointerEvents="box-none">
+              {outfit.occasion ? (
+                <View style={[styles.pill, { backgroundColor: colors.surface }]}>
+                  <Text variant="caption">{occasionLabel(outfit.occasion)}</Text>
+                </View>
+              ) : (
+                <View />
+              )}
+              <Round icon="heart" label={saveLabel} onPress={onToggleSave} filled={outfit.isSaved} busy={busy === 'save'} testID={`${testID}-save`} />
             </View>
-          ) : (
-            <View />
-          )}
-          <Round icon="heart" label={outfit.isSaved ? t('actions.unsave') : t('actions.save')} onPress={onToggleSave} filled={outfit.isSaved} busy={busy === 'save'} testID={`${testID}-save`} />
-        </View>
-      </Pressable>
+          </Pressable>
+        </Link.Trigger>
+        <Link.Menu title={title}>
+          {worn ? null : <Link.MenuAction title={t('look.wear')} icon="sun.max" onPress={onWear} />}
+          <Link.MenuAction title={saveLabel} icon={outfit.isSaved ? 'heart.slash' : 'heart'} onPress={onToggleSave} />
+          <Link.MenuAction title={t('actions.swap')} icon="shuffle" onPress={onSwap} />
+          <Link.MenuAction title={t('actions.reject')} icon="hand.thumbsdown" destructive onPress={onReject} />
+        </Link.Menu>
+      </Link>
       <View style={{ gap: 2 }}>
         <Text variant="heading" numberOfLines={1}>
           {title}
@@ -69,7 +103,13 @@ export function LookCard({ outfit, width, busy, onOpen, onWear, onToggleSave, on
           accessibilityLabel={worn ? t('actions.worn') : t('look.wear')}
           accessibilityHint={t('look.wearHint')}
           accessibilityState={{ disabled: worn, busy: busy === 'wear' }}
-          style={({ pressed }) => [styles.wear, { backgroundColor: worn ? colors.successSoft : colors.ink, opacity: pressed ? 0.85 : 1 }]}
+          style={({ pressed }) => [
+            styles.wear,
+            {
+              backgroundColor: worn ? colors.successSoft : colors.ink,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
           testID={`${testID}-wear`}
         >
           {busy === 'wear' ? (
@@ -99,7 +139,13 @@ function Round({ icon, label, onPress, filled, busy, testID }: { icon: IconName;
       accessibilityLabel={label}
       accessibilityState={{ selected: !!filled, busy: !!busy }}
       hitSlop={4}
-      style={({ pressed }) => [styles.round, { backgroundColor: filled ? colors.ink : colors.surfaceAlt, opacity: pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [
+        styles.round,
+        {
+          backgroundColor: filled ? colors.ink : colors.surfaceAlt,
+          opacity: pressed ? 0.7 : 1,
+        },
+      ]}
       testID={testID}
     >
       {busy ? <ActivityIndicator size="small" color={colors.inkMuted} /> : <Icon name={icon} size={18} color={filled ? colors.inkInverse : colors.ink} />}
@@ -108,11 +154,44 @@ function Round({ icon, label, onPress, filled, busy, testID }: { icon: IconName;
 }
 
 const styles = StyleSheet.create({
-  stage: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.xl, overflow: 'hidden' },
+  stage: {
+    width: '100%',
+    aspectRatio: 4 / 5,
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+  },
   canvas: { flex: 1 },
-  topRow: { position: 'absolute', top: space.md, left: space.md, right: space.md, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  pill: { paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill },
+  topRow: {
+    position: 'absolute',
+    top: space.md,
+    left: space.md,
+    right: space.md,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  pill: {
+    paddingHorizontal: space.md,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  wear: { flex: 1, height: 48, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  wear: {
+    flex: 1,
+    minHeight: 48,
+    paddingVertical: space.xs,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+  },
+  round: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

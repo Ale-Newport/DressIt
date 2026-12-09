@@ -24,8 +24,8 @@ name: Registro, onboarding, prenda manual e Inicio
     visible:
       id: "armario-screen"
     timeout: 15000
-- tapOn:
-    id: "tab-add"
+# "Añadir" is the "+" in the native header (toolbar items have no testID; VoiceOver label).
+- tapOn: "Añadir"
 - tapOn:
     id: "add-sheet-manual"
 - extendedWaitUntil:

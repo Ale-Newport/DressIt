@@ -1,6 +1,6 @@
 import type { Fit, PreferencesDto, Priority, StyleId } from '@dressit/shared';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, type TextInputInstance, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { TimeField } from '@/components/DateField';
@@ -80,6 +80,9 @@ export function FitSizesSection({ value, onChange }: SectionProps) {
   const fit = value.fitPreferences ?? {};
   const sizes = value.sizes ?? {};
   const setSize = (k: keyof NonNullable<PreferencesDto['sizes']>, v: string) => onChange({ sizes: { ...sizes, [k]: v.trim() ? v : undefined } });
+  const bottomRef = useRef<TextInputInstance>(null);
+  const shoesRef = useRef<TextInputInstance>(null);
+  const dressRef = useRef<TextInputInstance>(null);
   return (
     <View style={styles.section}>
       <Label>{t('preferences.fitTop')}</Label>
@@ -93,10 +96,42 @@ export function FitSizesSection({ value, onChange }: SectionProps) {
       />
       <Label>{t('preferences.sizes')}</Label>
       <View style={styles.grid2}>
-        <TextField containerStyle={styles.half} label={t('preferences.sizeTop')} value={sizes.top ?? ''} onChangeText={(v) => setSize('top', v)} placeholder="M" autoCapitalize="characters" />
-        <TextField containerStyle={styles.half} label={t('preferences.sizeBottom')} value={sizes.bottom ?? ''} onChangeText={(v) => setSize('bottom', v)} placeholder="40" />
-        <TextField containerStyle={styles.half} label={t('preferences.sizeShoes')} value={sizes.shoes ?? ''} onChangeText={(v) => setSize('shoes', v)} placeholder="41" keyboardType="numbers-and-punctuation" />
-        <TextField containerStyle={styles.half} label={t('preferences.sizeDress')} value={sizes.dress ?? ''} onChangeText={(v) => setSize('dress', v)} placeholder="38" />
+        {/* Return moves to the next size; the last one closes the keyboard. */}
+        <TextField
+          containerStyle={styles.half}
+          label={t('preferences.sizeTop')}
+          value={sizes.top ?? ''}
+          onChangeText={(v) => setSize('top', v)}
+          placeholder="M"
+          autoCapitalize="characters"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => bottomRef.current?.focus()}
+        />
+        <TextField
+          ref={bottomRef}
+          containerStyle={styles.half}
+          label={t('preferences.sizeBottom')}
+          value={sizes.bottom ?? ''}
+          onChangeText={(v) => setSize('bottom', v)}
+          placeholder="40"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => shoesRef.current?.focus()}
+        />
+        <TextField
+          ref={shoesRef}
+          containerStyle={styles.half}
+          label={t('preferences.sizeShoes')}
+          value={sizes.shoes ?? ''}
+          onChangeText={(v) => setSize('shoes', v)}
+          placeholder="41"
+          keyboardType="numbers-and-punctuation"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => dressRef.current?.focus()}
+        />
+        <TextField ref={dressRef} containerStyle={styles.half} label={t('preferences.sizeDress')} value={sizes.dress ?? ''} onChangeText={(v) => setSize('dress', v)} placeholder="38" returnKeyType="done" />
       </View>
     </View>
   );

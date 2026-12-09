@@ -10,6 +10,7 @@ import { SUPABASE_AUTH } from '@/api/hooks/auth';
 import { useDeleteAccount, useExportData } from '@/api/hooks/me';
 import { Button, Card, ConfirmDialog, ListRow, OfflineBanner, Screen, Text, useIsOnline, useToast } from '@/components/ui';
 import { today } from '@/lib/dates';
+import { confirmAction, promptText, SYSTEM_PROMPT } from '@/lib/dialogs';
 import { intelligenceStatus, onDeviceAIEnabled, setOnDeviceAIEnabled, unavailableReason } from '@/lib/intelligence';
 import { manageSubscriptions } from '@/lib/purchases';
 import { useSession } from '@/state/session';
@@ -40,6 +41,26 @@ export default function PrivacyScreen() {
   useEffect(() => {
     void onDeviceAIEnabled().then(setAiOn);
   }, []);
+
+  const runDelete = (password?: string) =>
+    deleteAccount.mutate(password, {
+      onSuccess: async () => {
+        setConfirmDelete(false);
+        toast.show({ message: t('privacy.deleted'), tone: 'success' });
+        await forgetDevice();
+      },
+      onError: (e) => {
+        if (!confirmDelete) toast.show({ message: errorMessage(e), tone: 'error' });
+      },
+    });
+  const deleteMessage = `${t(SUPABASE_AUTH ? 'privacy.deleteConfirmMessageNoPassword' : 'privacy.deleteConfirmMessage')}\n\n${t('privacy.deleteSubscription')}`;
+  const askDelete = () => {
+    if (SUPABASE_AUTH)
+      confirmAction({ title: t('privacy.deleteConfirmTitle'), message: deleteMessage, confirmLabel: t('privacy.deleteConfirm'), destructive: true, onConfirm: () => runDelete() });
+    else if (SYSTEM_PROMPT)
+      promptText({ title: t('privacy.deleteConfirmTitle'), message: deleteMessage, confirmLabel: t('privacy.deleteConfirm'), destructive: true, secure: true, required: true, onConfirm: runDelete });
+    else setConfirmDelete(true);
+  };
 
   const doExport = () =>
     exportData.mutate(undefined, {
@@ -107,10 +128,11 @@ export default function PrivacyScreen() {
             {t('privacy.deleteSubscription')}
           </Text>
           <Button label={t('privacy.deleteManage')} variant="ghost" icon="external-link" onPress={() => void manageSubscriptions()} testID="privacy-manage-subscription" />
-          <Button label={t('privacy.deleteAction')} variant="danger" icon="trash-2" onPress={() => setConfirmDelete(true)} disabled={!online} testID="privacy-delete" />
+          <Button label={t('privacy.deleteAction')} variant="danger" icon="trash-2" loading={deleteAccount.isPending} onPress={askDelete} disabled={!online} testID="privacy-delete" />
         </View>
       </Card>
 
+      {/* Android only: the system alert there cannot take a password. */}
       <ConfirmDialog
         visible={confirmDelete}
         title={t('privacy.deleteConfirmTitle')}
@@ -124,15 +146,7 @@ export default function PrivacyScreen() {
           deleteAccount.reset();
           setConfirmDelete(false);
         }}
-        onConfirm={(password) =>
-          deleteAccount.mutate(password, {
-            onSuccess: async () => {
-              setConfirmDelete(false);
-              toast.show({ message: t('privacy.deleted'), tone: 'success' });
-              await forgetDevice();
-            },
-          })
-        }
+        onConfirm={(password) => runDelete(password)}
         testID="delete-account-dialog"
       />
     </Screen>

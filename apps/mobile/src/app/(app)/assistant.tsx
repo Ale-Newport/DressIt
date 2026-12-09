@@ -5,8 +5,6 @@ import { useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   type ScrollViewInstance,
@@ -15,12 +13,13 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { errorMessage } from '@/api/client';
 import { useSendAssistantMessage } from '@/api/hooks';
 import { AssistantCardView } from '@/components/home/AssistantCards';
-import { Chip, Icon, IconButton, OfflineBanner, Text, useIsOnline } from '@/components/ui';
+import { Chip, Icon, OfflineBanner, Text, useIsOnline } from '@/components/ui';
 import { fonts, hairline, radius, space, touchTarget, useTheme } from '@/theme';
 
 type Message =
@@ -81,15 +80,14 @@ export default function AssistantScreen() {
 
   return (
     <SafeAreaView edges={['bottom']} style={[styles.fill, { backgroundColor: colors.background }]}>
-      <Stack.Screen
-        options={{
-          title: t('title'),
-          headerRight: messages.length
-            ? () => <IconButton icon="edit" label={t('newConversation')} accessibilityHint={t('newConversationHint')} onPress={reset} testID="assistant-new" />
-            : undefined,
-        }}
-      />
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={headerHeight}>
+      <Stack.Screen options={{ title: t('title') }} />
+      {messages.length ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel={t('newConversation')} accessibilityHint={t('newConversationHint')} onPress={reset} />
+        </Stack.Toolbar>
+      ) : null}
+      {/* The composer rides the keyboard frame by frame, including the interactive swipe-down. */}
+      <KeyboardAvoidingView style={styles.fill} behavior="padding" keyboardVerticalOffset={headerHeight}>
         <ScrollView
           ref={scrollRef}
           style={styles.fill}

@@ -9,6 +9,7 @@ import { AuthTopBar } from '@/components/onboarding/AuthTopBar';
 import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
 import { KeyboardScreen, useKeyboardScreen, useKeyboardVisible } from '@/components/onboarding/KeyboardScreen';
 import { Button, Icon, OfflineBanner, Sheet, Text, TextField } from '@/components/ui';
+import { useFormDraft } from '@/lib/drafts';
 import { radius, space, useTheme } from '@/theme';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -26,6 +27,11 @@ export default function RegisterScreen() {
   const [showTerms, setShowTerms] = useState(false);
   const [touched, setTouched] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  // Name and email survive leaving the app mid-sign-up; the password and the terms never do.
+  const draft = useFormDraft('register', { name, email }, (d) => {
+    if (d.name) setName(d.name);
+    if (d.email) setEmail(d.email);
+  });
 
   const errors = {
     name: !name.trim() ? t('register.errors.name') : null,
@@ -39,7 +45,15 @@ export default function RegisterScreen() {
     setTouched(true);
     if (!valid) return;
     const address = email.trim().toLowerCase();
-    register.mutate({ displayName: name.trim(), email: address, password, acceptTerms: true }, { onSuccess: (r) => r.confirmEmail && setConfirmEmail(address) });
+    register.mutate(
+      { displayName: name.trim(), email: address, password, acceptTerms: true },
+      {
+        onSuccess: (r) => {
+          draft.clear();
+          if (r.confirmEmail) setConfirmEmail(address);
+        },
+      },
+    );
   };
 
   if (confirmEmail) {

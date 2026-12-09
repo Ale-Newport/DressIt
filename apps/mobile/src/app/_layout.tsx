@@ -16,6 +16,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useMemo } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { isConsentGranted, useConsents, useMe } from '@/api/hooks/me';
@@ -46,31 +47,34 @@ function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ShareIntentProvider options={{ resetOnBackground: false }}>
-        <SafeAreaProvider>
-          <ThemeProvider>
-            <PersistQueryClientProvider
-              client={queryClient}
-              persistOptions={{
-                persister,
-                maxAge: PERSIST_MAX_AGE,
-                buster: 'v1',
-                dehydrateOptions: {
-                  shouldDehydrateQuery: (q) => q.state.status === 'success' && shouldPersistQuery(q.queryKey),
-                },
-              }}
-            >
-              <SessionProvider>
-                <ToastProvider>
-                  <PremiumProvider>
-                    <RootNavigator ready={fontsLoaded || !!fontError} />
-                  </PremiumProvider>
-                </ToastProvider>
-              </SessionProvider>
-            </PersistQueryClientProvider>
-          </ThemeProvider>
-        </SafeAreaProvider>
-      </ShareIntentProvider>
+      {/* Tracks the keyboard frame by frame so fields and their submit buttons stay above it. */}
+      <KeyboardProvider>
+        <ShareIntentProvider options={{ resetOnBackground: false }}>
+          <SafeAreaProvider>
+            <ThemeProvider>
+              <PersistQueryClientProvider
+                client={queryClient}
+                persistOptions={{
+                  persister,
+                  maxAge: PERSIST_MAX_AGE,
+                  buster: 'v1',
+                  dehydrateOptions: {
+                    shouldDehydrateQuery: (q) => q.state.status === 'success' && shouldPersistQuery(q.queryKey),
+                  },
+                }}
+              >
+                <SessionProvider>
+                  <ToastProvider>
+                    <PremiumProvider>
+                      <RootNavigator ready={fontsLoaded || !!fontError} />
+                    </PremiumProvider>
+                  </ToastProvider>
+                </SessionProvider>
+              </PersistQueryClientProvider>
+            </ThemeProvider>
+          </SafeAreaProvider>
+        </ShareIntentProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }
