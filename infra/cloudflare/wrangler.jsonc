@@ -67,7 +67,9 @@
     // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
     "IMAGEGEN_MLX_COST_CENTS": "0.9",
     "IMAGEGEN_MLX_LABEL": "DressIt IA",
-    "CATALOG_MONTHLY_BUDGET_CENTS": "5000"
+    "CATALOG_MONTHLY_BUDGET_CENTS": "5000",
+    // Hard cap on every Workers AI call (estimated cost, counted in the Worker): see docs/costes-nube.md §4.
+    "AI_MONTHLY_BUDGET_CENTS": "7500"
   },
   "env": {
     "staging": {
@@ -110,7 +112,9 @@
         // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
         "IMAGEGEN_MLX_COST_CENTS": "0.9",
         "IMAGEGEN_MLX_LABEL": "DressIt IA",
-        "CATALOG_MONTHLY_BUDGET_CENTS": "500"
+        "CATALOG_MONTHLY_BUDGET_CENTS": "500",
+        // Hard cap on every Workers AI call (estimated cost, counted in the Worker): see docs/costes-nube.md §4.
+        "AI_MONTHLY_BUDGET_CENTS": "1000"
       }
     }
   }

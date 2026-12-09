@@ -99,7 +99,9 @@ def ask_vlm(images: list[Image.Image], question: str, max_tokens: int, timeout: 
 
 
 FLAGGED_SEEDS = 2  # seeds tried when Workers AI's output filter blocks an image (code 3030)
-OUTPUT_REFUSED = 422  # final: the provider will not draw this garment (the API keeps the user's own cutout)
+OUTPUT_REFUSED = 422
+# The Worker refuses calls past the month's AI budget (AI_MONTHLY_BUDGET_CENTS): final, never retried.
+BUDGET_REACHED = 402  # final: the provider will not draw this garment (the API keeps the user's own cutout)
 
 
 def edit(prompt: str, refs: list[Image.Image], width: int, height: int, steps: int, seed: int, timeout: float = 120) -> bytes:

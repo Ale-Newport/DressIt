@@ -32,5 +32,19 @@ class EditTest(unittest.TestCase):
         self.assertEqual(once.call_count, 1)
 
 
+class PostTest(unittest.TestCase):
+    def test_budget_refusal_is_not_retried(self):
+        import io
+        import urllib.error
+
+        refused = urllib.error.HTTPError("http://workers-ai.internal/m", 402, "budget", {}, io.BytesIO(b'{"errors":[{"message":"monthly AI budget reached"}]}'))
+        with mock.patch.dict("os.environ", {"AI_RUN_URL": "http://workers-ai.internal", "AI_RUN_TOKEN": "binding"}), mock.patch.object(cloud.urllib.request, "urlopen", side_effect=refused) as urlopen, mock.patch.object(cloud.time, "sleep") as sleep:
+            with self.assertRaises(cloud.CloudError) as e:
+                cloud._post("m", b"{}", "application/json", 5)
+        self.assertEqual(e.exception.status, cloud.BUDGET_REACHED)
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

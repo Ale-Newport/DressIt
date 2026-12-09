@@ -64,3 +64,20 @@ export function isAllowedModel(model: string, env: Record<string, unknown>): boo
     .filter(Boolean);
   return allowed.includes(model);
 }
+
+/**
+ * Estimated cost of one Workers AI call, in cents (docs/costes-nube.md): a FLUX.2 klein edit at the largest
+ * canvas (832×1040: 6 output tiles × 0.0287 ¢ + 2 input tiles × 0.0059 ¢ ≈ 0.18 ¢) and a Qwen VLM call
+ * (~1,500 tokens in, ~150 out ≈ 0.12 ¢). Overridable per model; the Cloudflare bill is the real figure.
+ */
+export function aiCallCostCents(model: string, env: Record<string, unknown>): number {
+  const num = (v: unknown, fallback: number) => (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : fallback);
+  if (model === env.CF_EDIT_MODEL) return num(env.CF_EDIT_COST_CENTS, 0.19);
+  if (model === env.CF_VLM_MODEL) return num(env.CF_VLM_COST_CENTS, 0.12);
+  return num(env.CF_OTHER_COST_CENTS, 0.2);
+}
+
+/** Can one more call of `cents` be made this month? A budget of 0 (unset) means no cap. */
+export function withinBudget(spentCents: number, cents: number, budgetCents: number): boolean {
+  return !(budgetCents > 0) || spentCents + cents <= budgetCents;
+}

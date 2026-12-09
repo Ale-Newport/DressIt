@@ -68,7 +68,11 @@ Solo tendría sentido para Premium.
 
 Configurados en el código (se activan al desplegar):
 
-- **Tope global mensual de IA**: `CATALOG_MONTHLY_BUDGET_CENTS` = 5000 (50 $) en producción y 500 en
+- **Tope duro de Workers AI**: `AI_MONTHLY_BUDGET_CENTS` = 7500 (75 $) en producción y 1000 en staging.
+  El Worker cobra a cada llamada su coste estimado (edición klein 0,19 ¢, modelo de visión 0,12 ¢) antes de
+  hacerla, y rechaza las que pasarían del tope ese mes natural (UTC). Cubre todo lo que usa IA: importar,
+  vista exprés, foto final, comprobaciones y probador. Es una estimación: la factura de Cloudflare manda.
+- **Tope de fotos de estudio**: `CATALOG_MONTHLY_BUDGET_CENTS` = 5000 (50 $) en producción y 500 en
   staging. Cada foto cuenta 0,9 céntimos (`IMAGEGEN_MLX_COST_CENTS`). Al llegar al tope ya no se hacen más
   fotos de estudio este mes: cada prenda se queda con su recorte y nadie pierde datos.
 - **Por usuario y mes**: Free 30 fotos de estudio y 0 pruebas; Premium 600 fotos y 150 pruebas
@@ -80,6 +84,6 @@ Configurados en el código (se activan al desplegar):
 Requieren tu cuenta (no se pueden crear desde el repositorio):
 
 - **Cloudflare**: Notificaciones → «Usage Based Billing» para Workers AI y Containers (por ejemplo, avisos
-  a 20 $ y a 50 $). Cloudflare no tiene un tope duro: el tope real es el de la API.
+  a 20 $ y a 50 $). Cloudflare no tiene un tope duro propio: el de DressIt es el del Worker.
 - **Supabase Pro**: deja activado el «Spend cap» (lo está por defecto), que impide los cargos por exceso.
 - **Apple / RevenueCat**: sin coste variable propio.

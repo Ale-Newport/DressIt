@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containerEnv, isAllowedModel, publicRoute } from '../src/routing.ts';
+import { aiCallCostCents, containerEnv, isAllowedModel, publicRoute, withinBudget } from '../src/routing.ts';
 
 const env = {
   AI: {},
@@ -59,5 +59,20 @@ describe('isAllowedModel', () => {
     expect(isAllowedModel('@cf/qwen/qwen3.8-27b', env)).toBe(true);
     expect(isAllowedModel('@cf/meta/llama-4-scout-17b-16e-instruct', env)).toBe(false);
     expect(isAllowedModel('@cf/meta/llama-4-scout-17b-16e-instruct', { ...env, CF_EXTRA_MODELS: ' @cf/meta/llama-4-scout-17b-16e-instruct ' })).toBe(true);
+  });
+});
+
+describe('Workers AI monthly cap', () => {
+  const models = { CF_EDIT_MODEL: '@cf/black-forest-labs/flux-2-klein-4b', CF_VLM_MODEL: '@cf/qwen/qwen3.8-27b' };
+  it('charges each call its estimated cost, overridable per model', () => {
+    expect(aiCallCostCents(models.CF_EDIT_MODEL, models)).toBe(0.19);
+    expect(aiCallCostCents(models.CF_VLM_MODEL, models)).toBe(0.12);
+    expect(aiCallCostCents(models.CF_VLM_MODEL, { ...models, CF_VLM_COST_CENTS: '0.3' })).toBe(0.3);
+    expect(aiCallCostCents(models.CF_VLM_MODEL, { ...models, CF_VLM_COST_CENTS: 'nonsense' })).toBe(0.12);
+  });
+  it('refuses the call that would pass the budget; 0 means no cap', () => {
+    expect(withinBudget(7499.9, 0.1, 7500)).toBe(true);
+    expect(withinBudget(7499.9, 0.19, 7500)).toBe(false);
+    expect(withinBudget(1e9, 0.19, 0)).toBe(true);
   });
 });

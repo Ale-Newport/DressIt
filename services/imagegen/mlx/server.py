@@ -735,7 +735,7 @@ class Handler(BaseHTTPRequestHandler):
             # final (the API keeps the user's own cutout).
             status = 500
             if CLOUD and isinstance(e, cloud.CloudError):
-                status = cloud.OUTPUT_REFUSED if e.status == cloud.OUTPUT_REFUSED else 503 if e.status == 429 or e.status >= 500 else 500
+                status = cloud.OUTPUT_REFUSED if e.status == cloud.OUTPUT_REFUSED else 503 if e.status in (429, cloud.BUDGET_REACHED) or e.status >= 500 else 500
             self._send(status, json.dumps({"error": type(e).__name__}).encode(), "application/json")
 
     def log_message(self, fmt: str, *args) -> None:  # quieter than the default

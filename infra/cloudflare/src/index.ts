@@ -11,7 +11,7 @@
  * binding. Only the Api container reaches the Internet (Supabase, R2, weather, stores).
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { containerEnv, isAllowedModel, publicRoute, type ServiceName } from './routing.ts';
+import { aiCallCostCents, containerEnv, isAllowedModel, publicRoute, withinBudget, type ServiceName } from './routing.ts';
 
 export interface Env {
   AI: Ai;
@@ -111,6 +111,19 @@ export class AiServer extends Service {
   protected override async intercepts() {
     await this.ctx.container!.interceptOutboundHttp('workers-ai.internal', this.ctx.exports.Internal({ props: { target: 'workers-ai' } }));
   }
+
+  /**
+   * The hard monthly cap on Workers AI: every call is charged its estimated cost here (one Durable Object,
+   * so calls never race) before it runs, and refused once the month's budget would be passed. Whatever the
+   * API counts or misses, no call reaches Workers AI past AI_MONTHLY_BUDGET_CENTS.
+   */
+  async spend(cents: number, budgetCents: number): Promise<{ ok: boolean; spentCents: number }> {
+    const key = `ai-spend:${new Date().toISOString().slice(0, 7)}`;
+    const spent = (await this.ctx.storage.get<number>(key)) ?? 0;
+    if (!withinBudget(spent, cents, budgetCents)) return { ok: false, spentCents: spent };
+    await this.ctx.storage.put(key, spent + cents);
+    return { ok: true, spentCents: spent + cents };
+  }
 }
 
 /** Handles the containers' calls to the `.internal` hosts (never reachable from the Internet). */
@@ -134,6 +147,12 @@ export class Internal extends WorkerEntrypoint<Env, { target: 'vision' | 'ai' | 
 async function runModel(env: Env, request: Request): Promise<Response> {
   const model = decodeURIComponent(new URL(request.url).pathname.slice(1));
   if (request.method !== 'POST' || !isAllowedModel(model, env)) return Response.json({ success: false, errors: [{ message: 'model not allowed' }] }, { status: 403 });
+  const budget = Number(env.AI_MONTHLY_BUDGET_CENTS ?? 0);
+  const charge = await env.AI_SERVER.getByName('main').spend(aiCallCostCents(model, env), Number.isFinite(budget) ? budget : 0);
+  if (!charge.ok) {
+    console.warn(`Workers AI: monthly budget reached (${charge.spentCents.toFixed(1)} ¢ of ${budget} ¢), call refused`);
+    return Response.json({ success: false, errors: [{ message: 'monthly AI budget reached' }] }, { status: 402 }); // final: not retried
+  }
   const type = request.headers.get('content-type') ?? '';
   try {
     const input = type.startsWith('multipart/form-data') ? { multipart: { body: request.body, contentType: type } } : await request.json();
