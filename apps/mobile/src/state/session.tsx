@@ -4,12 +4,13 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { api, SESSION_EXPIRED_MESSAGE } from '@/api/client';
 import { logout as apiLogout } from '@/api/hooks/auth';
 import { persister } from '@/api/queryClient';
+import { forgetPreviousInstallSession, wipeLocalAccountData } from '@/lib/localData';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 
 interface SessionContextValue {
   status: SessionStatus;
-  /** Set when the session ended because the refresh token was rejected. */
+  /** Set when the session ended because the refresh token was rejected (here or by Supabase). */
   expiredNotice: string | null;
   dismissExpiredNotice: () => void;
   signOut: () => Promise<void>;
@@ -30,16 +31,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
 
+  // Everything the account left on the phone goes when its session ends (sign-out, expiry, deletion).
   const wipeCache = useCallback(() => {
     qc.clear();
     Promise.resolve(persister.removeClient()).catch(() => {});
+    void wipeLocalAccountData();
   }, [qc]);
 
   useEffect(() => {
     let mounted = true;
-    api
-      .getStoredTokens()
-      .then((t) => mounted && setStatus(t ? 'signedIn' : 'signedOut'))
+    forgetPreviousInstallSession(
+      () => api.hasSession(),
+      () => api.clearSession('logout'),
+    )
+      .then(() => api.hasSession())
+      .then((signedIn) => mounted && setStatus(signedIn ? 'signedIn' : 'signedOut'))
       .catch(() => mounted && setStatus('signedOut'));
     const off = api.onSessionChange((event) => {
       if (event === 'started') {

@@ -1,4 +1,9 @@
+import { flushSentry, initSentry, reportError } from './lib/sentry.ts';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { SupabaseAuth } from './lib/supabase-auth.ts';
+import { rateLimitKey } from './lib/client-key.ts';
+import { ensureAccount } from './modules/auth/service.ts';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
@@ -17,7 +22,7 @@ import { BullJobQueue, InlineJobQueue, type JobQueue } from './jobs/queue.ts';
 import { createImageGenerator } from './modules/imagegen/generator.ts';
 import { TryonClient } from './modules/imagegen/tryon.ts';
 import { processGeneration } from './modules/imagegen/service.ts';
-import { createCatalogPhotoProviders, processCatalogPhoto } from './modules/catalog-photo/service.ts';
+import { createCatalogPhotoProviders, processCatalogPhoto, recoverInterruptedJobs } from './modules/catalog-photo/service.ts';
 import { processImageAnalysis } from './modules/imports/photo-pipeline.ts';
 import { VisionClient } from './modules/vision/client.ts';
 import { WeatherService } from './modules/weather/service.ts';
@@ -36,11 +41,14 @@ export interface BuildOptions {
   queue?: JobQueue;
   /** Start the job processor inside the API process (dev/tests). */
   inlineWorker?: boolean;
+  /** Benches and second instances: leave the running API's interrupted jobs alone. */
+  skipRecovery?: boolean;
   overrides?: Partial<AppContext>;
 }
 
 export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstance; ctx: AppContext; close: () => Promise<void> }> {
   const { cfg } = opts;
+  initSentry(cfg);
   const { db, pool } = createDb(cfg.DATABASE_URL);
   const queue = opts.queue ?? (opts.inlineWorker ? new InlineJobQueue() : new BullJobQueue(cfg.REDIS_URL));
   const imagegen = opts.overrides?.imagegen ?? createImageGenerator(cfg);
@@ -50,6 +58,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     storage: createStorage(cfg),
     signer: new UrlSigner(cfg.IMAGE_URL_SECRET, cfg.API_PUBLIC_URL),
     tokens: new TokenService(cfg.JWT_SECRET),
+    supabase: cfg.AUTH_PROVIDER === 'supabase' && cfg.SUPABASE_URL ? new SupabaseAuth(cfg.SUPABASE_URL, cfg.SUPABASE_SECRET_KEY) : null,
     vision: new VisionClient(cfg.VISION_SERVICE_URL, cfg.VISION_TIMEOUT_MS),
     weather: new WeatherService(db, cfg.OPEN_METEO_API_KEY),
     queue,
@@ -60,23 +69,38 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     ...opts.overrides,
   };
   if (opts.inlineWorker) {
-    await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt));
+    await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt), cfg.IMPORT_ANALYSIS_CONCURRENCY);
     await queue.startGenerationWorker((job, attempt) => processGeneration(ctx, job, attempt));
     await queue.startCatalogPhotoWorker((job, attempt) => processCatalogPhoto(ctx, job, attempt), cfg.CATALOG_PHOTO_CONCURRENCY);
+    // In-memory queue: jobs interrupted by the last stop are lost with it (the test suite starts empty).
+    if (queue.mode === 'inline' && cfg.NODE_ENV !== 'test' && !opts.skipRecovery) await recoverInterruptedJobs(ctx).catch(() => undefined);
   }
   await syncRetailers(ctx.db);
 
   const app = Fastify({
     logger: cfg.NODE_ENV === 'test' ? false : { level: cfg.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie', 'body.password', 'body.refreshToken'] },
     bodyLimit: 2 * 1024 * 1024,
-    trustProxy: true,
+    // The client address comes from Cloudflare's cf-connecting-ip (lib/client-key.ts), never X-Forwarded-For.
+    trustProxy: false,
     genReqId: () => crypto.randomUUID(),
+  });
+
+  // Operator endpoints (/docs, /metrics): checked on the matched route, so no spelling of the path gets
+  // past it. Open to a request made on this machine or its network in development; through Cloudflare
+  // (the Worker or the Mac's tunnel) or in production only with METRICS_TOKEN.
+  const opsToken = cfg.METRICS_TOKEN ? createHash('sha256').update(`Bearer ${cfg.METRICS_TOKEN}`).digest() : null;
+  app.addHook('onRequest', async (req) => {
+    const route = req.routeOptions.url ?? '';
+    if (route !== '/metrics' && route !== '/docs' && !route.startsWith('/docs/')) return;
+    if (opsToken && timingSafeEqual(opsToken, createHash('sha256').update(req.headers.authorization ?? '').digest())) return;
+    const viaInternet = req.headers['cf-connecting-ip'] !== undefined || req.headers['cf-ray'] !== undefined;
+    if (cfg.NODE_ENV === 'production' || viaInternet) throw new AppError(404, 'not_found', 'Ruta no encontrada.');
   });
 
   await app.register(helmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } });
   await app.register(cors, { origin: cfg.NODE_ENV === 'production' ? false : true });
   // Rate limiting is always on outside the automated test suite (which creates many users per minute).
-  if (cfg.NODE_ENV !== 'test') await app.register(rateLimit, { max: 300, timeWindow: '1 minute', keyGenerator: (req) => req.headers.authorization?.slice(-24) ?? req.ip });
+  if (cfg.NODE_ENV !== 'test') await app.register(rateLimit, { max: 300, timeWindow: '1 minute', keyGenerator: rateLimitKey(ctx) });
   await app.register(multipart, { limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 10 } });
   await app.register(swagger, {
     openapi: {
@@ -100,6 +124,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     if (err.code === 'FST_REQ_FILE_TOO_LARGE') return reply.status(413).send({ error: { code: 'file_too_large', message: 'La imagen supera el tamaño máximo (15 MB).' } });
     if (err.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: { code: err.code ?? 'bad_request', message: 'Petición no válida.' } });
     req.log.error({ err }, 'Unhandled error');
+    reportError(err, { userId: req.userId || undefined, route: req.routeOptions.url, method: req.method });
     return reply.status(500).send({ error: { code: 'internal', message: 'Ha ocurrido un error inesperado. Inténtalo de nuevo.' } });
   });
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }));
@@ -107,6 +132,12 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   const requireAuth = async (req: FastifyRequest, _reply: FastifyReply) => {
     const header = req.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw new AppError(401, 'unauthorized', 'Necesitas iniciar sesión.');
+    if (ctx.supabase) {
+      const u = await ctx.supabase.verify(header.slice(7));
+      await ensureAccount(ctx, u);
+      req.userId = u.id;
+      return;
+    }
     req.userId = await ctx.tokens.verifyAccess(header.slice(7));
   };
 
@@ -130,6 +161,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   await routes(app, ctx, requireAuth);
 
   const close = async () => {
+    await flushSentry();
     await app.close();
     await queue.close();
     await db.destroy();

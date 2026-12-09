@@ -13,6 +13,8 @@ export type GarmentRow = Selectable<Garments> & {
   img_source_url?: string | null;
   img_generated_by?: string | null;
   tag_names?: string[] | null;
+  /** 'preview' | 'processing' while its studio photo is being made (garmentSelect). */
+  studio_state?: string | null;
 };
 
 export function imageRef(
@@ -77,6 +79,7 @@ export function toGarmentDto(row: GarmentRow, signer: UrlSigner): GarmentDto {
           generated_by: row.img_generated_by ?? null,
         })
       : null,
+    studio: row.studio_state === 'preview' || row.studio_state === 'processing' ? row.studio_state : null,
     source: row.source as GarmentSource,
     sourceUrl: row.source_url,
     isDemo: row.is_demo,

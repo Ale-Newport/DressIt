@@ -1,0 +1,124 @@
+// DressIt on Cloudflare (docs/cloud.md). Secrets are not here: `wrangler secret put <NAME>` (list in docs/cloud.md).
+// Container images are built for linux/amd64 by `wrangler deploy`, normally from GitHub Actions (deploy-cloud.yml).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dressit-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  "ai": { "binding": "AI" },
+  // Per client IP, per Cloudflare location: a burst guard in front of the API's own per-user limits.
+  "ratelimits": [{ "name": "PUBLIC_LIMIT", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } }],
+  "containers": [
+    {
+      "class_name": "Api",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../../services/api/Dockerfile", "build_context": "../.." } }
+    },
+    {
+      "class_name": "Vision",
+      "scheduling_policy": "durable_object",
+      // The ~2.2 GB of model weights are baked into the image: no download at start, no Internet needed.
+      "images": { "base": { "dockerfile": "../../services/vision/Dockerfile", "build_context": "../../services/vision", "build_vars": { "PRELOAD_MODELS": "true" } } }
+    },
+    {
+      "class_name": "AiServer",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../../services/imagegen/Dockerfile.cloud", "build_context": "../../services/imagegen" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "API", "class_name": "Api" },
+      { "name": "VISION", "class_name": "Vision" },
+      { "name": "AI_SERVER", "class_name": "AiServer" }
+    ]
+  },
+  "exports": {
+    "Api": { "type": "durable-object", "storage": "sqlite" },
+    "Vision": { "type": "durable-object", "storage": "sqlite" },
+    "AiServer": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // 04:17 UTC daily: recover interrupted jobs, check the database (keeps a Supabase Free project awake).
+  "triggers": { "crons": ["17 4 * * *"] },
+  "vars": {
+    "NODE_ENV": "production",
+    "LOG_LEVEL": "info",
+    "API_PUBLIC_URL": "https://dressit-api.anewportd.workers.dev",
+    "STORAGE_DRIVER": "s3",
+    "S3_ENDPOINT": "https://334b560a97dbbc60f3732af65dd9748b.eu.r2.cloudflarestorage.com",
+    "S3_REGION": "auto",
+    "S3_BUCKET": "dressit-images",
+    "S3_FORCE_PATH_STYLE": "true",
+    "CF_EDIT_MODEL": "@cf/black-forest-labs/flux-2-klein-4b",
+    "CF_VLM_MODEL": "@cf/qwen/qwen3.8-27b",
+    "AI_CONCURRENCY": "8",
+    "PACKSHOT_PROVIDERS": "mlx",
+    "CATALOG_PHOTO_CONCURRENCY": "4",
+    // A cold vision container takes minutes (image + ~2 GB of models) before its first answer.
+    "VISION_TIMEOUT_MS": "420000",
+    "VISION_PRELOAD": "all",
+    "AUTH_PROVIDER": "supabase",
+    "APPLE_TEAM_ID": "SM3MGV3PY8",
+    "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
+    "BILLING_ENFORCED": "true",
+    "SENTRY_ENVIRONMENT": "production",
+    // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
+    "IMAGEGEN_MLX_COST_CENTS": "0.9",
+    "IMAGEGEN_MLX_LABEL": "DressIt IA",
+    "CATALOG_MONTHLY_BUDGET_CENTS": "5000",
+    // Hard cap on every Workers AI call (estimated cost, counted in the Worker): see docs/costes-nube.md §4.
+    "AI_MONTHLY_BUDGET_CENTS": "7500"
+  },
+  "env": {
+    "staging": {
+      "name": "dressit-api-staging",
+      "ai": { "binding": "AI" },
+      "ratelimits": [{ "name": "PUBLIC_LIMIT", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } }],
+      "containers": [
+        { "class_name": "Api", "scheduling_policy": "durable_object", "images": { "base": { "dockerfile": "../../services/api/Dockerfile", "build_context": "../.." } } },
+        { "class_name": "Vision", "scheduling_policy": "durable_object", "images": { "base": { "dockerfile": "../../services/vision/Dockerfile", "build_context": "../../services/vision", "build_vars": { "PRELOAD_MODELS": "true" } } } },
+        { "class_name": "AiServer", "scheduling_policy": "durable_object", "images": { "base": { "dockerfile": "../../services/imagegen/Dockerfile.cloud", "build_context": "../../services/imagegen" } } }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "API", "class_name": "Api" },
+          { "name": "VISION", "class_name": "Vision" },
+          { "name": "AI_SERVER", "class_name": "AiServer" }
+        ]
+      },
+      "triggers": { "crons": [] },
+      "vars": {
+        "NODE_ENV": "production",
+        "LOG_LEVEL": "debug",
+        "API_PUBLIC_URL": "https://dressit-api-staging.anewportd.workers.dev",
+        "STORAGE_DRIVER": "s3",
+        "S3_ENDPOINT": "https://334b560a97dbbc60f3732af65dd9748b.eu.r2.cloudflarestorage.com",
+        "S3_REGION": "auto",
+        "S3_BUCKET": "dressit-images-staging",
+        "S3_FORCE_PATH_STYLE": "true",
+        "CF_EDIT_MODEL": "@cf/black-forest-labs/flux-2-klein-4b",
+        "CF_VLM_MODEL": "@cf/qwen/qwen3.8-27b",
+        "AI_CONCURRENCY": "4",
+        "PACKSHOT_PROVIDERS": "mlx",
+        "CATALOG_PHOTO_CONCURRENCY": "2",
+        "VISION_TIMEOUT_MS": "420000",
+        "VISION_PRELOAD": "all",
+        "AUTH_PROVIDER": "supabase",
+        "APPLE_TEAM_ID": "SM3MGV3PY8",
+        "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
+        "BILLING_ENFORCED": "true",
+        "SENTRY_ENVIRONMENT": "staging",
+        // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
+        "IMAGEGEN_MLX_COST_CENTS": "0.9",
+        "IMAGEGEN_MLX_LABEL": "DressIt IA",
+        "CATALOG_MONTHLY_BUDGET_CENTS": "500",
+        // Hard cap on every Workers AI call (estimated cost, counted in the Worker): see docs/costes-nube.md §4.
+        "AI_MONTHLY_BUDGET_CENTS": "1000"
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+ "name": "cf-q-current",
+ "seed": 1234,
+ "width": 832,
+ "height": 1040,
+ "steps": 3,
+ "referenceMp": 0.8,
+ "detailMp": 0.4,
+ "descTag": "cf"
+}

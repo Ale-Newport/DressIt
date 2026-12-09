@@ -15,6 +15,7 @@
  *  5. the user compares original / official / generated and chooses; the wardrobe is updated and the
  *     user's own photos are kept.
  */
+import { hasQuota, planStatus, requirePremium, requireQuota } from '../billing/service.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   getSubcategory,
@@ -27,8 +28,10 @@ import {
   type CatalogPhotoSummaryDto,
   type CatalogProviderStateDto,
   type OfficialPhotoUsage,
+  type StudioPhotoQuality,
 } from '@dressit/shared';
 import { sql, type Selectable } from 'kysely';
+import pg from 'pg';
 import sharp from 'sharp';
 import type { Config } from '../../config.ts';
 import type { AppContext } from '../../context.ts';
@@ -40,28 +43,72 @@ import { safeFetch } from '../../lib/safe-fetch.ts';
 import type { AttemptInfo, CatalogPhotoJob } from '../../jobs/queue.ts';
 import { nearestProducts } from '../catalog/service.ts';
 import { dHash, loadImageBytes, storeCutout, storeGenerated } from '../images/service.ts';
-import type { ImageGenerator } from '../imagegen/generator.ts';
+import { ComfyGenerator, type ImageGenerator } from '../imagegen/generator.ts';
 import { extractFromHtml } from '../retail/extract.ts';
 import type { CatalogCheckResult } from '../vision/client.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
-import { createPackshotGenerators, GenerationError, type PackshotGenerator } from './generate.ts';
+import { attributesOf, ComfyPackshot, createPackshotGenerators, GenerationError, MlxPackshot, type GarmentAttributes, type GarmentName, type PackshotGenerator, type StudioVerdict } from './generate.ts';
+import { GpuArbiter } from './gpu.ts';
+import { fixDarkGarmentTone } from './tone.ts';
 import { judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches, type MergedCandidate, type Recognised } from './matching.ts';
-import { buildPackshotPrompt, type GarmentDescription } from './prompt.ts';
+import { buildPackshotPrompt, buildStudioPrompt, sameKindOfItem, type GarmentDescription } from './prompt.ts';
 import { CloudVisionWeb, LykdatSearch, SearchError, SerpApiLens, type SearchProvider, type WebCandidate } from './search.ts';
 
 export interface CatalogPhotoProviders {
   search: SearchProvider[];
   generators: PackshotGenerator[];
+  /** The local MLX server's vision-language model (detects, names and describes garments). */
+  vlm?: MlxPackshot;
+  /** Qwen-Image-Edit-2511 in ComfyUI for the max-quality studio photo (PACKSHOT_MAX_QUALITY_URL); null: no such mode here. */
+  maxQuality?: PackshotGenerator | null;
 }
 
+/** How the MLX server and the max-quality ComfyUI take turns on the GPU (gpu.ts). */
+export const GPU_TURNS = {
+  // One call at a time on each: the MLX server works one at a time, and each Qwen photo's time limit then
+  // covers only its own drawing.
+  limit: { mlx: 1, comfy: 1 },
+  // A standard photo's MLX calls (naming it, the preview, the photo and its checks: about a minute) are not
+  // cut by a max-quality photo, which waits at most 2 more minutes for them. The GPU changes hands after
+  // 20 s without MLX work: between an attempt and its retry, the vision check runs on the CPU for 10-20 s
+  // (p95 20 s, the naming running alongside).
+  grace: { mlx: 120_000 },
+  linger: 20_000,
+} as const;
+
 export function createCatalogPhotoProviders(cfg: Config, imagegen: ImageGenerator, fetcher?: typeof fetch): CatalogPhotoProviders {
+  // The max-quality ComfyUI and the MLX server take turns on the GPU (gpu.ts): each frees its models
+  // before the other one starts. Without the mode, nothing waits.
+  let mlx: MlxPackshot | undefined;
+  let maxQuality: ComfyPackshot | null = null;
+  const gpu = cfg.PACKSHOT_MAX_QUALITY_URL
+    ? new GpuArbiter({
+        release: { mlx: async () => mlx?.release(), comfy: async () => maxQuality?.release() },
+        ...GPU_TURNS,
+        log: (m) => console.log(`[catalog-photo] ${m}`),
+      })
+    : null;
+  if (cfg.PACKSHOT_MAX_QUALITY_URL) {
+    if (cfg.IMAGEGEN_COMFY_URL && cfg.IMAGEGEN_COMFY_URL.replace(/\/$/, '') === cfg.PACKSHOT_MAX_QUALITY_URL.replace(/\/$/, '')) {
+      console.warn('[catalog-photo] IMAGEGEN_COMFY_URL es el mismo ComfyUI que PACKSHOT_MAX_QUALITY_URL: sus workflows no esperan su turno de GPU y pueden cargar modelos junto al servidor MLX.');
+    }
+    // Its own time limit: a stalled ComfyUI holds the GPU (every MLX call waits) until it gives up.
+    const timeoutMs = cfg.PACKSHOT_MAX_QUALITY_MINUTES * 2 * 60_000;
+    const comfy = new ComfyGenerator({ url: cfg.PACKSHOT_MAX_QUALITY_URL, timeoutMs, studioWorkflow: cfg.PACKSHOT_MAX_QUALITY_WORKFLOW, avatarWorkflow: cfg.IMAGEGEN_AVATAR_WORKFLOW, fetcher, tag: 'dressit-max' });
+    maxQuality = new ComfyPackshot(comfy, cfg.PACKSHOT_MAX_QUALITY_WORKFLOW, true, { gpu, requires: ['PACKSHOT_MAX_QUALITY_URL'], cooldownMs: 15 * 60_000 });
+  }
+  const generators = createPackshotGenerators(cfg, imagegen, fetcher, gpu);
+  mlx = generators.find((g): g is MlxPackshot => g instanceof MlxPackshot) ?? (cfg.IMAGEGEN_MLX_URL ? new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher, gpu }) : undefined);
   return {
     search: [
       new SerpApiLens({ apiKey: cfg.SERPAPI_API_KEY, country: cfg.SERPAPI_COUNTRY, hl: cfg.SERPAPI_HL, costCents: cfg.SERPAPI_COST_CENTS, fetcher }),
       new CloudVisionWeb({ apiKey: cfg.GOOGLE_CLOUD_VISION_API_KEY, costCents: cfg.GOOGLE_CLOUD_VISION_COST_CENTS, fetcher }),
       new LykdatSearch({ apiKey: cfg.LYKDAT_API_KEY, costCents: cfg.LYKDAT_COST_CENTS, fetcher }),
     ],
-    generators: createPackshotGenerators(cfg, imagegen, fetcher),
+    generators,
+    // The vision-language model (garment detection and names) whether or not MLX also generates.
+    vlm: mlx,
+    maxQuality,
   };
 }
 
@@ -93,7 +140,14 @@ interface StoredMatch {
 
 interface StoredAttempt extends CatalogAttemptDto {
   codes: string[];
+  /** What the vision-language model saw differ from the user's photo (English, for diagnosis). */
+  problems?: string[];
   imageId?: string | null;
+  /**
+   * Milliseconds of each step of the attempt: drawing it (`generateMs`, the whole call: waiting for the GPU
+   * included; `generatorMs`, what the generator itself reported), the vision check, the namer and the verifier.
+   */
+  timings?: { generateMs: number; generatorMs?: number; checkMs?: number; identifyMs?: number; verifyMs?: number };
 }
 
 interface GenerationState {
@@ -102,6 +156,29 @@ interface GenerationState {
   model?: string | null;
   promptVersion?: string;
   skipped?: string | null;
+  /** The garment's name from the local vision-language model, used in the prompt. */
+  name?: GarmentName | null;
+  /** Milliseconds the complete description took (after an express preview, which only had the name). */
+  describeMs?: number;
+  /** Whether every automatic check passed (`passed`: kept and applied, which soft failures allow). */
+  checksPassed?: boolean;
+  /** Express studio photo made at import (expressStudio), checked as the first attempt. */
+  preview?: StoredPreview | null;
+}
+
+interface StoredPreview {
+  imageId: string;
+  model: string;
+  /** From the photo's arrival to the stored image (quick name + generation). */
+  ms: number;
+  /** Generation alone, as the MLX server measured it. */
+  generationMs: number | null;
+  /** The quick look that named the garment, and the whole call to the generator (queue included). */
+  nameMs?: number;
+  editMs?: number;
+  /** Cutting it out (vision service); absent when it is shown uncut. */
+  cutMs?: number;
+  name: string;
 }
 
 interface SearchState {
@@ -112,13 +189,18 @@ interface SearchState {
 interface JobInput {
   force?: boolean;
   pendingChoice?: CatalogPhotoChoiceRequest | null;
+  /** Asked for when the job was created (the user's preference, or the request's); absent: standard. */
+  quality?: StudioPhotoQuality;
 }
+
+const jobQuality = (row: Pick<JobRow, 'search'>): StudioPhotoQuality => ((row.search as { input?: JobInput } | null)?.input?.quality === 'max' ? 'max' : 'standard');
 
 // ---------------------------------------------------------------------------
 // Status, consent, limits
 // ---------------------------------------------------------------------------
 
 export async function catalogPhotoStatus(ctx: AppContext): Promise<CatalogPhotoServiceStatusDto> {
+  const max = ctx.catalogPhoto.maxQuality ?? null;
   const gens = await Promise.all(
     ctx.catalogPhoto.generators.map(async (g) => ({ id: g.id, label: g.label, model: g.model, configured: g.configured, available: await g.available().catch(() => false), missing: g.configured ? [] : g.requires })),
   );
@@ -136,7 +218,22 @@ export async function catalogPhotoStatus(ctx: AppContext): Promise<CatalogPhotoS
       monthlyBudgetCents: ctx.cfg.CATALOG_MONTHLY_BUDGET_CENTS,
       maxAttempts: ctx.cfg.PACKSHOT_MAX_ATTEMPTS,
     },
+    maxQuality: {
+      configured: !!max,
+      available: max ? await max.available().catch(() => false) : false,
+      model: max?.model ?? null,
+      minutes: ctx.cfg.PACKSHOT_MAX_QUALITY_MINUTES,
+    },
   };
+}
+
+/** The user's choice for new studio photos (Perfil → Fotos de catálogo); standard where the server has no max quality. */
+async function preferredQuality(ctx: AppContext, trx: Tx): Promise<StudioPhotoQuality> {
+  if (!ctx.catalogPhoto.maxQuality) return 'standard';
+  const p = await trx.selectFrom('user_preferences').select('studio_photo_quality').executeTakeFirst();
+  if (p?.studio_photo_quality !== 'max') return 'standard';
+  // A preference saved before the plan ended: standard photos until Premium again.
+  return (await planStatus(ctx, trx)).features.maxQualityPhoto ? 'max' : 'standard';
 }
 
 async function consent(trx: Tx, kind: string): Promise<boolean> {
@@ -145,13 +242,15 @@ async function consent(trx: Tx, kind: string): Promise<boolean> {
 }
 
 /** Can this user spend one more paid call on `provider` today, within the monthly budget? */
-async function allowance(ctx: AppContext, trx: Tx, kind: 'search' | 'generation', costCents: number): Promise<string | null> {
+async function allowance(ctx: AppContext, trx: Tx, kind: 'search' | 'generation', costCents: number, local = false): Promise<string | null> {
   if (costCents > 0) {
     const spent = Number((await sql<{ c: string }>`select external_api_month_cost() as c`.execute(trx)).rows[0]?.c ?? 0);
     if (spent + costCents > ctx.cfg.CATALOG_MONTHLY_BUDGET_CENTS) return 'Se ha alcanzado el presupuesto mensual de este servicio.';
   }
-  const limit = kind === 'search' ? ctx.cfg.CATALOG_DAILY_SEARCHES_PER_USER : ctx.cfg.CATALOG_DAILY_GENERATIONS_PER_USER;
-  const providers = kind === 'search' ? ['serpapi_lens', 'cloud_vision', 'lykdat'] : ['fashn', 'fal', 'comfy'];
+  // Paid generators share the cost-control limit; this server's own free ones (MLX, ComfyUI) a larger
+  // one, so a whole wardrobe can be imported at once.
+  const limit = kind === 'search' ? ctx.cfg.CATALOG_DAILY_SEARCHES_PER_USER : local ? ctx.cfg.CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER : ctx.cfg.CATALOG_DAILY_GENERATIONS_PER_USER;
+  const providers = kind === 'search' ? ['serpapi_lens', 'cloud_vision', 'lykdat'] : local ? ['mlx', 'comfy'] : ['fashn', 'fal'];
   const used = await trx.selectFrom('external_api_usage').select((eb) => eb.fn.coalesce(eb.fn.sum<number>('calls'), sql<number>`0`).as('n')).where('provider', 'in', providers).where('day', '=', sql<string>`current_date`).executeTakeFirst();
   if (Number(used?.n ?? 0) >= limit) return kind === 'search' ? 'Has llegado al límite diario de búsquedas de fotos oficiales.' : 'Has llegado al límite diario de fotos generadas.';
   return null;
@@ -168,36 +267,174 @@ async function recordUsage(ctx: AppContext, userId: string, provider: string, co
 }
 
 // ---------------------------------------------------------------------------
+// Express studio photo
+// ---------------------------------------------------------------------------
+
+export interface ExpressStudio {
+  imageId: string;
+  /** The main garment as the quick look named it (English for the editor, Spanish for the app). */
+  name: GarmentName & { nameEs: string };
+  preview: StoredPreview;
+}
+
+/** Larger stored copy of a fast studio photo (the generator works at ~0.4 MP): Lanczos ×2 and a light sharpen. */
+export async function upscaleStudio(image: Buffer): Promise<Buffer> {
+  const meta = await sharp(image).metadata();
+  const w = meta.width ?? 0;
+  if (!w || w >= 1000) return image;
+  return sharp(image)
+    .resize({ width: w * 2, kernel: 'lanczos3' })
+    .sharpen({ sigma: 0.6 })
+    .png()
+    .toBuffer();
+}
+
+/**
+ * A studio photo's plain background made transparent in a few milliseconds, for the vision-language
+ * model's look at it (PACKSHOT_VLM_VERIFY). Flood fill from the borders over pixels close to the border's
+ * median colour: a garment as light as that grey (white, cream) loses parts of itself, so nothing the
+ * user sees is cut out this way (the express preview is cut by the vision service's matting model).
+ */
+export async function clearStudioBackground(image: Buffer, tolerance = 20): Promise<Buffer> {
+  const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width: w, height: h } = info;
+  const px = (i: number) => [data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!] as const;
+  const border: number[][] = [];
+  for (let x = 0; x < w; x += 4) border.push([...px(x)], [...px((h - 1) * w + x)]);
+  for (let y = 0; y < h; y += 4) border.push([...px(y * w)], [...px(y * w + w - 1)]);
+  const median = [0, 1, 2].map((c) => border.map((b) => b[c]!).sort((a, b) => a - b)[border.length >> 1]!);
+  const t2 = tolerance * tolerance;
+  const isBg = (i: number) => {
+    const dr = data[i * 4]! - median[0]!, dg = data[i * 4 + 1]! - median[1]!, db = data[i * 4 + 2]! - median[2]!;
+    return dr * dr + dg * dg + db * db <= t2;
+  };
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+  while (stack.length) {
+    const i = stack.pop()!;
+    if (seen[i] || !isBg(i)) continue;
+    seen[i] = 1;
+    data[i * 4 + 3] = 0;
+    const x = i % w;
+    if (x > 0) stack.push(i - 1);
+    if (x < w - 1) stack.push(i + 1);
+    if (i >= w) stack.push(i - w);
+    if (i < w * (h - 1)) stack.push(i + w);
+  }
+  // Soften the outline: a garment pixel next to the background keeps 60 % opacity.
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i]) continue;
+    const x = i % w;
+    if ((x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i < w * (h - 1) && seen[i + w])) data[i * 4 + 3] = 153;
+  }
+  return sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+}
+
+/**
+ * The express studio photo of a photo of ONE garment (import mode single), made the moment the photo
+ * arrives so the app can show it within seconds: the local vision-language model names the garment from
+ * a small copy (~1 s) and FLUX.2 klein draws it with the studio prompt for that name (~5 s). It is stored
+ * as a preview: the catalogue-photo job then checks it as its first attempt and only generates again when
+ * it fails. Null when it cannot be made (off, no consent for AI images, no MLX server, daily limit, not
+ * clothing): the job then generates as before.
+ */
+export async function expressStudio(ctx: AppContext, userId: string, photo: Buffer, sourceImageId: string): Promise<ExpressStudio | null> {
+  if (!ctx.cfg.EXPRESS_STUDIO || ctx.cfg.CATALOG_STUDIO_PROMPT !== 'studio') return null;
+  const mlx = localVlm(ctx);
+  const gen = ctx.catalogPhoto.generators.find((g) => g.id === 'mlx');
+  if (!mlx || !gen) return null;
+  // Free on the Mac, paid per call in the cloud: counted against the monthly budget like any generation.
+  const cost = gen.estimatedCostCents;
+  const t0 = Date.now();
+  const blocked = await withUser(ctx.db, userId, async (trx) => {
+    if (!(await consent(trx, 'ai_image_generation'))) return 'no_consent';
+    // The preview is this import's studio photo: over the month's allowance the import keeps the cutout.
+    if (!(await hasQuota(ctx, trx, 'studioPhoto')).ok) return 'quota';
+    return allowance(ctx, trx, 'generation', cost, true);
+  });
+  if (blocked) return null;
+  const small = await sharp(photo).rotate().resize(768, 768, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+  const tName = Date.now();
+  const name = await mlx.quickName(small);
+  const nameMs = Date.now() - tName;
+  // Without a preview the import waits for the slower detection: say why (it used to fail silently).
+  const skip = (why: string) => (console.warn(`[catalog-photo] no express preview: ${why}`), null);
+  if (!name) return skip(`the quick look named nothing in ${nameMs} ms`);
+  if (!CATEGORIES.has(name.category === 'swimwear' ? 'top' : name.category)) return null;
+  const desc: GarmentDescription = { category: name.category === 'swimwear' ? 'top' : name.category, subcategory: '', colors: [], pattern: null, materials: [], text: null, brand: null };
+  const prompt = buildStudioPrompt(desc, { name: { name: name.name, category: name.category }, partial: !name.whole, fidelity: true });
+  let out;
+  const tEdit = Date.now();
+  try {
+    out = await mlx.generate({ photo: await studioInput(photo, null, false), mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...mlx.expressCanvas }, { express: true });
+  } catch (e) {
+    return skip(`the generator failed after ${Date.now() - tEdit} ms (${e instanceof Error ? e.message : String(e)})`);
+  }
+  const editMs = Date.now() - tEdit;
+  await recordUsage(ctx, userId, 'mlx', cost).catch(() => undefined);
+  const model = `${out.model} · exprés`;
+  // Shown cut out like every studio photo, by the matting model that cuts the final one (~4 s on the CPU): a
+  // colour flood fill from the borders ate white and cream garments, as light as the studio grey, on every
+  // one of 8 previews of white slides. Shown uncut, on its grey, when the vision service cannot cut it.
+  const tCut = Date.now();
+  const cut = await ctx.vision
+    .matte(out.image, 'image/png', { studio: true })
+    .then((m) => (m.coverage >= 0.01 ? Buffer.from(m.png_base64, 'base64') : null))
+    .catch(() => null);
+  const cutMs = cut ? Date.now() - tCut : undefined;
+  const image = await upscaleStudio(cut ?? out.image);
+  const imageId = await withUser(ctx.db, userId, (trx) => storeGenerated(ctx, trx, userId, image, 'studio', { model, garmentId: null, parentImageId: sourceImageId }));
+  return { imageId, name, preview: { imageId, model, ms: Date.now() - t0, generationMs: out.seconds ? Math.round(out.seconds * 1000) : null, nameMs, editMs, cutMs, name: name.name } };
+}
+
+/** The import's express studio photo goes to the detection's catalogue-photo job, as its preview. */
+export async function attachPreview(trx: Tx, catalogJobId: string, express: ExpressStudio): Promise<void> {
+  await trx
+    .updateTable('catalog_photo_jobs')
+    .set({
+      generation: JSON.stringify({ preview: express.preview } satisfies GenerationState),
+      stage: JSON.stringify({ step: 2, total: 3, label: 'Comprobando la foto de estudio…' }),
+    })
+    .where('id', '=', catalogJobId)
+    .execute();
+}
+
+// ---------------------------------------------------------------------------
 // Creating jobs
 // ---------------------------------------------------------------------------
 
 async function busyJob(trx: Tx, by: { garmentId?: string; detectionId?: string }) {
-  let q = trx.selectFrom('catalog_photo_jobs').select('id').where('status', 'in', [...ACTIVE]);
+  let q = trx.selectFrom('catalog_photo_jobs').select(['id', 'search']).where('status', 'in', [...ACTIVE]);
   if (by.garmentId) q = q.where('garment_id', '=', by.garmentId);
   if (by.detectionId) q = q.where('detection_id', '=', by.detectionId);
   return q.executeTakeFirst();
 }
 
 /** Automatic job for a new detection of a photo import. Returns null when nothing should run. */
-export async function createForDetection(ctx: AppContext, trx: Tx, userId: string, detectionId: string): Promise<string | null> {
+export async function createForDetection(ctx: AppContext, trx: Tx, userId: string, detectionId: string): Promise<{ id: string; quality: StudioPhotoQuality } | null> {
   if (!ctx.cfg.CATALOG_PHOTO_AUTO) return null;
   const det = await trx.selectFrom('import_detections').select(['id', 'image_id', 'cutout_image_id', 'bbox', 'state']).where('id', '=', detectionId).executeTakeFirst();
   if (!det?.cutout_image_id || det.state !== 'pending') return null;
   if (await busyJob(trx, { detectionId })) return null;
+  // Over this month's allowance the import keeps the user's own cutout: no automatic studio photo.
+  if (!(await hasQuota(ctx, trx, 'studioPhoto')).ok) return null;
+  const quality = await preferredQuality(ctx, trx);
   const row = await trx
     .insertInto('catalog_photo_jobs')
-    .values({ user_id: userId, detection_id: det.id, source_image_id: det.image_id, cutout_image_id: det.cutout_image_id, bbox: det.bbox ? JSON.stringify(det.bbox) : null, trigger: 'import', mode: 'auto' })
+    .values({ user_id: userId, detection_id: det.id, source_image_id: det.image_id, cutout_image_id: det.cutout_image_id, bbox: det.bbox ? JSON.stringify(det.bbox) : null, trigger: 'import', mode: 'auto', search: JSON.stringify({ input: { quality } satisfies JobInput }) })
     .returning('id')
     .executeTakeFirstOrThrow();
-  return row.id;
+  return { id: row.id, quality };
 }
 
 /** `POST /v1/garments/:id/catalog-photo`: search and/or generate again for an existing garment. */
-export async function createForGarment(ctx: AppContext, trx: Tx, userId: string, garmentId: string, opts: { mode?: 'auto' | 'search' | 'generate'; force?: boolean } = {}): Promise<{ id: string; created: boolean }> {
+export async function createForGarment(ctx: AppContext, trx: Tx, userId: string, garmentId: string, opts: { mode?: 'auto' | 'search' | 'generate'; force?: boolean; quality?: StudioPhotoQuality } = {}): Promise<{ id: string; created: boolean; quality: StudioPhotoQuality }> {
   const g = await trx.selectFrom('garments').select(['id', 'primary_image_id', 'is_demo']).where('id', '=', garmentId).executeTakeFirst();
   if (!g) throw notFound('Prenda');
   const busy = await busyJob(trx, { garmentId });
-  if (busy) return { id: busy.id, created: false }; // already being prepared: not queued twice
+  if (busy) return { id: busy.id, created: false, quality: jobQuality(busy) }; // already being prepared: not queued twice
   // The user's own cutout and the photo it came from (never a generated or store image).
   const cutout = await trx
     .selectFrom('garment_images')
@@ -216,6 +453,11 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
   const det = await trx.selectFrom('import_detections').select(['bbox']).where('cutout_image_id', '=', cutout.id).executeTakeFirst();
   const prev = await trx.selectFrom('catalog_photo_jobs').selectAll().where('garment_id', '=', garmentId).where('status', '!=', 'dismissed').orderBy('created_at', 'desc').executeTakeFirst();
   const mode = opts.mode ?? 'auto';
+  if (opts.quality === 'max' && !ctx.catalogPhoto.maxQuality) throw badRequest('Este servidor no hace fotos de máxima calidad.');
+  if (opts.quality === 'max') await requirePremium(ctx, trx, 'maxQualityPhoto');
+  if (mode !== 'search') await requireQuota(ctx, trx, 'studioPhoto');
+  // A search makes no photo: standard, so it does not wait in the max-quality lane of the queue.
+  const quality: StudioPhotoQuality = mode === 'search' ? 'standard' : (opts.quality ?? (await preferredQuality(ctx, trx)));
   // A new job only redoes its own step: "generate again" keeps the official photos found before and
   // "search again" keeps the packshot already made.
   const prevSearch = (prev?.search ?? {}) as SearchState;
@@ -231,7 +473,7 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
       bbox: det?.bbox ? JSON.stringify(det.bbox) : null,
       trigger: prev ? 'regenerate' : 'manual',
       mode,
-      search: JSON.stringify({ ...(keepSearch ? { providers: prevSearch.providers, recognised: prevSearch.recognised } : {}), input: { force: !!opts.force } }),
+      search: JSON.stringify({ ...(keepSearch ? { providers: prevSearch.providers, recognised: prevSearch.recognised } : {}), input: { force: !!opts.force, quality } satisfies JobInput }),
       candidates: keepSearch ? JSON.stringify(prev.candidates) : '[]',
       official_match_id: keepSearch ? prev.official_match_id : null,
       official_image_id: keepSearch ? prev.official_image_id : null,
@@ -240,7 +482,7 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
-  return { id: row.id, created: true };
+  return { id: row.id, created: true, quality };
 }
 
 /** A detection became a garment: the job follows it, and a choice made in the review is applied. */
@@ -248,13 +490,20 @@ export async function linkDetectionToGarment(ctx: AppContext, trx: Tx, userId: s
   const job = await trx.selectFrom('catalog_photo_jobs').selectAll().where('detection_id', '=', detectionId).orderBy('created_at', 'desc').executeTakeFirst();
   if (!job) return;
   await trx.updateTable('catalog_photo_jobs').set({ garment_id: garmentId }).where('id', '=', job.id).execute();
-  const images = [job.generated_image_id, job.official_image_id].filter((x): x is string => !!x);
+  const gen = (job.generation as GenerationState) ?? {};
+  const previewId = (ACTIVE as readonly string[]).includes(job.status) ? (gen.preview?.imageId ?? null) : null;
+  const images = [job.generated_image_id, job.official_image_id, previewId].filter((x): x is string => !!x);
   if (images.length) await trx.updateTable('garment_images').set({ garment_id: garmentId }).where('id', 'in', images).execute();
+  // While the express studio photo is being checked, the garment shows it (the app labels it a preview).
+  if (previewId) await trx.updateTable('garments').set({ primary_image_id: previewId }).where('id', '=', garmentId).execute();
   const pending = (job.search as { input?: JobInput }).input?.pendingChoice;
   if (pending && (job.status === 'ready' || job.status === 'needs_user')) {
     // Adding the garment must not fail because the store photo could not be downloaded: the choice
     // stays pending on the garment's catalogue photo for the user to retry.
     await choose(ctx, trx, userId, job.id, pending).catch(() => undefined);
+  } else if (!pending && job.status === 'ready' && gen.passed && job.generated_image_id && !job.official_match_id) {
+    // A studio photo that passed every check becomes the garment's photo with no extra tap.
+    await choose(ctx, trx, userId, job.id, { choice: 'generated' }).catch(() => undefined);
   }
 }
 
@@ -306,6 +555,12 @@ async function imgRef(ctx: AppContext, trx: Tx, userId: string, id: string | nul
   return img ? imageRef(ctx.signer, userId, img) : null;
 }
 
+/** The express studio photo, only while the job is still checking it (afterwards `generated` is the result). */
+async function previewRef(ctx: AppContext, trx: Tx, userId: string, row: JobRow) {
+  if (!(ACTIVE as readonly string[]).includes(row.status)) return null;
+  return imgRef(ctx, trx, userId, (row.generation as GenerationState)?.preview?.imageId ?? null);
+}
+
 /** A choice made in the review, before the garment exists (applied when it is created). */
 const pendingChoice = (row: JobRow) => (row.search as { input?: JobInput }).input?.pendingChoice?.choice ?? null;
 
@@ -326,7 +581,10 @@ export async function jobDto(ctx: AppContext, trx: Tx, userId: string, row: JobR
     official: official ? matchDto(official) : null,
     alternatives: matches.filter((m) => m.id !== row.official_match_id).slice(0, 4).map(matchDto),
     generated: await imgRef(ctx, trx, userId, row.generated_image_id),
+    preview: await previewRef(ctx, trx, userId, row),
     generatedCheck: best?.check ?? null,
+    quality: jobQuality(row),
+    generatedQuality: best ? (best.provider === 'comfy' ? 'max' : 'standard') : null,
     attempts: attempts.map(({ codes: _c, imageId: _i, ...a }) => a),
     providers: search.providers ?? [],
     recognised: { brand: search.recognised?.brand ?? null, text: search.recognised?.text ?? null, reference: search.recognised?.references?.[0] ?? null },
@@ -348,6 +606,7 @@ export async function summaryDto(ctx: AppContext, trx: Tx, userId: string, row: 
     stage: (ACTIVE as readonly string[]).includes(row.status) ? ((row.stage as CatalogPhotoSummaryDto['stage']) ?? null) : null,
     official: official && official.usage !== 'reference_only' ? { imageUrl: official.imageUrl, retailer: official.retailer, verdict: official.verdict } : null,
     generated: await imgRef(ctx, trx, userId, row.generated_image_id),
+    preview: await previewRef(ctx, trx, userId, row),
     generatedPassed: (row.generation as GenerationState)?.passed === true,
     choice: (row.choice ?? pendingChoice(row)) as CatalogPhotoSummaryDto['choice'],
     message: row.message,
@@ -535,6 +794,8 @@ interface Material {
   embedding: number[] | null;
   consents: { external: boolean; generation: boolean };
   multiInPhoto: boolean;
+  /** How the vision-language model saw this garment when it was imported (name, complete description, partly visible). */
+  vlm: { name: string; nameEs: string; description: string; visible: 'whole' | 'partial'; category?: string; attributes?: GarmentAttributes | null } | null;
 }
 
 async function loadMaterial(ctx: AppContext, userId: string, id: string): Promise<Material | null> {
@@ -562,6 +823,8 @@ async function loadMaterial(ctx: AppContext, userId: string, id: string): Promis
     }
     const siblings = await trx.selectFrom('import_detections').select('id').where('image_id', '=', job.source_image_id).execute();
     const bbox = (job.bbox as [number, number, number, number] | null) ?? null;
+    const det = job.detection_id ? await trx.selectFrom('import_detections').select('predicted').where('id', '=', job.detection_id).executeTakeFirst() : undefined;
+    const vlm = (det?.predicted as { vlm?: Material['vlm'] } | undefined)?.vlm ?? null;
     return {
       job,
       photo: photo.body,
@@ -571,18 +834,24 @@ async function loadMaterial(ctx: AppContext, userId: string, id: string): Promis
       // One garment in the photo: the generator sees the whole photo, so a part the background removal
       // missed (IS-Net sometimes drops outstretched sleeves) is not lost. Several garments: the region
       // of this one, with 8 % of context.
-      generatorInput: siblings.length > 1 ? await cropAround(photo.body, bbox) : await cropAround(photo.body, null),
+      generatorInput:
+        ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio'
+          ? await studioInput(photo.body, bbox, siblings.length > 1)
+          : siblings.length > 1
+            ? await cropAround(photo.body, bbox)
+            : await cropAround(photo.body, null),
       bbox,
       desc,
       embedding,
       consents: { external: await consent(trx, 'visual_search_external'), generation: await consent(trx, 'ai_image_generation') },
       multiInPhoto: siblings.length > 1,
+      vlm: vlm?.name && vlm.description ? vlm : null,
     };
   });
 }
 
 /** The garment's region of the photo with 8 % context (what the generator and searches see). */
-export async function cropAround(photo: Buffer, bbox: [number, number, number, number] | null, maxSide = 1536): Promise<Buffer> {
+export async function cropAround(photo: Buffer, bbox: [number, number, number, number] | null, maxSide = 1536, context = 0.08): Promise<Buffer> {
   const img = sharp(photo).rotate();
   const meta = await img.metadata();
   const W = (meta.autoOrient?.width ?? meta.width) || 1;
@@ -590,13 +859,48 @@ export async function cropAround(photo: Buffer, bbox: [number, number, number, n
   let region = { left: 0, top: 0, width: W, height: H };
   if (bbox) {
     const [x0, y0, x1, y1] = bbox.every((v) => v <= 1.0001) ? [bbox[0] * W, bbox[1] * H, bbox[2] * W, bbox[3] * H] : bbox;
-    const pw = (x1 - x0) * 0.08;
-    const ph = (y1 - y0) * 0.08;
+    const pw = (x1 - x0) * context;
+    const ph = (y1 - y0) * context;
     const left = Math.max(0, Math.floor(x0 - pw));
     const top = Math.max(0, Math.floor(y0 - ph));
     region = { left, top, width: Math.max(1, Math.min(W, Math.ceil(x1 + pw)) - left), height: Math.max(1, Math.min(H, Math.ceil(y1 + ph)) - top) };
   }
   return sharp(photo).rotate().extract(region).resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
+}
+
+/**
+ * What the studio generator sees: the whole photo when it holds one garment (nothing the detector
+ * missed is lost); with several, this garment's region with 20 % context on each side (so the target
+ * sits in the centre, which the prompt names, with enough surroundings to read its shape and light).
+ */
+export async function studioInput(photo: Buffer, bbox: [number, number, number, number] | null, multi: boolean): Promise<Buffer> {
+  if (!multi || !bbox) return cropAround(photo, null);
+  return cropAround(photo, bbox, 1536, 0.2);
+}
+
+/**
+ * What the garment namer sees: the same view as the generator, with the detected garment inside a red
+ * rectangle. A small vision-language model then names the right item even when the crop shows several
+ * (a dress under a jacket, a skirt under a top), which it does not when only told "the centre item".
+ */
+export async function markGarment(photo: Buffer, bbox: [number, number, number, number] | null, multi: boolean, maxSide = 1024): Promise<Buffer> {
+  const meta = await sharp(photo).rotate().metadata();
+  const W = (meta.autoOrient?.width ?? meta.width) || 1;
+  const H = (meta.autoOrient?.height ?? meta.height) || 1;
+  if (!bbox) return sharp(photo).rotate().resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+  const [x0, y0, x1, y1] = bbox.every((v) => v <= 1.0001) ? [bbox[0] * W, bbox[1] * H, bbox[2] * W, bbox[3] * H] : bbox;
+  let region = { left: 0, top: 0, width: W, height: H };
+  if (multi) {
+    const pw = (x1 - x0) * 0.2;
+    const ph = (y1 - y0) * 0.2;
+    const left = Math.max(0, Math.floor(x0 - pw));
+    const top = Math.max(0, Math.floor(y0 - ph));
+    region = { left, top, width: Math.max(1, Math.min(W, Math.ceil(x1 + pw)) - left), height: Math.max(1, Math.min(H, Math.ceil(y1 + ph)) - top) };
+  }
+  const stroke = Math.max(3, Math.round(Math.max(region.width, region.height) / 150));
+  const rect = `<svg xmlns="http://www.w3.org/2000/svg" width="${region.width}" height="${region.height}"><rect x="${x0 - region.left}" y="${y0 - region.top}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="#ff0000" stroke-width="${stroke}"/></svg>`;
+  const marked = await sharp(photo).rotate().extract(region).composite([{ input: Buffer.from(rect) }]).png().toBuffer();
+  return sharp(marked).resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
 }
 
 /**
@@ -609,6 +913,38 @@ export function insufficientPhoto(bbox: [number, number, number, number] | null,
   const edge = 0.006;
   const cut = [bbox[0] <= edge, bbox[1] <= edge, bbox[2] >= 1 - edge, bbox[3] >= 1 - edge].filter(Boolean).length;
   return cut >= 2 ? 'La prenda sale cortada por los bordes de la foto: haz otra con la prenda entera para no inventar las partes que no se ven.' : null;
+}
+
+/**
+ * The in-process queue (one API process, jobs kept in memory) loses the jobs that were running when the
+ * API stopped: they stayed "generating" forever, and the garment with them (74 such jobs on 2026-11-29,
+ * the oldest from 25/11). At start, jobs still waiting their turn and recent running ones (≤ 2 h, someone
+ * may be waiting) go back to the queue; older running ones are closed as failed with a message, so nothing
+ * shows "Creando foto…" forever. A job that only waited is never failed: with max-quality photos (minutes
+ * each) a whole wardrobe can wait longer than 2 h. Needs the
+ * table owner's connection (DATABASE_ADMIN_URL): it looks at every user's jobs.
+ */
+export async function recoverInterruptedJobs(ctx: AppContext): Promise<{ requeued: number; failed: number }> {
+  if (!ctx.cfg.DATABASE_ADMIN_URL) return { requeued: 0, failed: 0 };
+  const client = new pg.Client({ connectionString: ctx.cfg.DATABASE_ADMIN_URL });
+  await client.connect();
+  try {
+    const failed = await client.query(
+      `update catalog_photo_jobs
+          set status = 'failed', stage = null, finished_at = now(),
+              error = 'Se interrumpió al reiniciarse el servidor.',
+              message = 'Se interrumpió al reiniciarse el servidor. Vuelve a intentarlo desde la prenda.'
+        where status in ('searching', 'generating') and updated_at < now() - interval '2 hours'`,
+    );
+    const recent = await client.query<{ id: string; user_id: string; search: JobRow['search'] }>(
+      `update catalog_photo_jobs set status = 'queued', stage = '{"step": 0, "total": 3, "label": "En cola…"}'::jsonb
+        where status in ('queued', 'searching', 'generating') returning id, user_id, search`,
+    );
+    for (const r of recent.rows) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: r.id, userId: r.user_id, quality: jobQuality(r) });
+    return { requeued: recent.rowCount ?? 0, failed: failed.rowCount ?? 0 };
+  } finally {
+    await client.end();
+  }
 }
 
 /** Worker: one catalogue-photo job end to end. */
@@ -669,6 +1005,7 @@ async function run(ctx: AppContext, userId: string, id: string) {
         : 'No hemos encontrado la foto oficial de esta prenda.';
     await update(ctx, userId, id, { status: 'ready', stage: null, message, finished_at: new Date() });
     businessEvents.inc({ event: 'catalog_photo', outcome: official ? 'official' : 'no_match' });
+    await settleGarmentPhoto(ctx, userId, id, ((m.job.generation as GenerationState) ?? {}).preview?.imageId ?? null).catch(() => undefined);
     return;
   }
   await generate(ctx, userId, m, recognised, matches, official);
@@ -858,6 +1195,79 @@ const studio = (k: CatalogCheckResult) => !k.presentation.codes.some((c) => ['ba
 // --- generation -------------------------------------------------------------
 
 /** Stores a packshot for the garment the job belongs to *now* (the detection may have been accepted meanwhile). */
+/**
+ * The complete description of the garment by the local vision-language model (the same detection as a
+ * multi-garment import: name, description of every part, length, sleeves, closures…), the item whose box
+ * overlaps this garment's the most. Null when the model is unavailable or finds nothing.
+ */
+async function describeFully(ctx: AppContext, m: Material): Promise<NonNullable<Material['vlm']> | null> {
+  const vlm = localVlm(ctx);
+  if (!vlm) return null;
+  const found = await vlm.garments(await studioInput(m.photo, null, false));
+  if (!found?.length) return null;
+  const area = (b: [number, number, number, number]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const overlap = (a: [number, number, number, number], b: [number, number, number, number]) => {
+    const inter = area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]);
+    return inter / (area(a) + area(b) - inter || 1);
+  };
+  const box = m.bbox && m.bbox.every((v) => v <= 1.0001) ? m.bbox : null;
+  const best = [...found].sort((a, b) => (box ? overlap(b.box, box) - overlap(a.box, box) : area(b.box) - area(a.box)))[0]!;
+  if (box && overlap(best.box, box) < 0.2 && m.multiInPhoto) return null;
+  return { name: best.name, nameEs: best.nameEs, description: best.description, visible: best.visible, category: best.category, attributes: best.attributes ?? null };
+}
+
+/**
+ * The garment's photo once its studio photo is settled (quick import: the garment exists while the
+ * photo is being made). A studio photo that passed every check replaces it with no extra tap (the user's
+ * own photo is kept and can be chosen back); otherwise an unchecked express preview shown meanwhile
+ * gives way to the user's own photo, and the studio photo waits for the user in the garment's screen.
+ */
+async function settleGarmentPhoto(ctx: AppContext, userId: string, jobId: string, previewId: string | null): Promise<void> {
+  await withUser(ctx.db, userId, async (trx) => {
+    const job = await trx.selectFrom('catalog_photo_jobs').selectAll().where('id', '=', jobId).executeTakeFirst();
+    if (!job?.garment_id || job.choice) return;
+    const gen = (job.generation as GenerationState) ?? {};
+    // A photo made again on request is compared and chosen by the user; a garment's first one is applied.
+    if (job.trigger !== 'regenerate' && job.status === 'ready' && gen.passed && job.generated_image_id && !job.official_match_id) {
+      await choose(ctx, trx, userId, job.id, { choice: 'generated' });
+      return;
+    }
+    if (previewId) {
+      await trx
+        .updateTable('garments')
+        .set({ primary_image_id: job.cutout_image_id ?? job.source_image_id })
+        .where('id', '=', job.garment_id)
+        .where('primary_image_id', '=', previewId)
+        .execute();
+    }
+  });
+}
+
+/**
+ * A studio photo just drawn, shown at once as the job's preview while it is checked (~25 s on the cloud's
+ * CPU, where the user used to wait for it): on its studio grey, uncut, as the app already shows a preview it
+ * could not cut, and labelled a preview there. It replaces the express one, on the garment too when the
+ * garment shows it (quick import). The checked photo, cut out and colour-matched, takes its place when it
+ * passes; otherwise settleGarmentPhoto puts the user's photo back, as for any preview.
+ */
+async function showUnchecked(ctx: AppContext, userId: string, jobId: string, image: Buffer, model: string, previous: StoredPreview | null, info: Pick<StoredPreview, 'ms' | 'generationMs' | 'name'>): Promise<StoredPreview | null> {
+  return withUser(ctx.db, userId, async (trx) => {
+    const job = await trx.selectFrom('catalog_photo_jobs').select(['garment_id', 'source_image_id']).where('id', '=', jobId).where('status', 'in', [...ACTIVE]).executeTakeFirst();
+    if (!job) return previous; // cancelled meanwhile: nothing to show
+    const imageId = await storeGenerated(ctx, trx, userId, image, 'studio', { model, garmentId: null, parentImageId: job.source_image_id });
+    const next: StoredPreview = { imageId, model, ...info };
+    await trx
+      .updateTable('catalog_photo_jobs')
+      .set({ generation: sql`coalesce(generation, '{}'::jsonb) || ${JSON.stringify({ preview: next })}::jsonb` })
+      .where('id', '=', jobId)
+      .execute();
+    if (job.garment_id && previous) {
+      await trx.updateTable('garments').set({ primary_image_id: imageId }).where('id', '=', job.garment_id).where('primary_image_id', '=', previous.imageId).execute();
+    }
+    return next;
+  });
+}
+
 async function storePackshot(ctx: AppContext, userId: string, jobId: string, m: Material, image: Buffer, model: string): Promise<string> {
   return withUser(ctx.db, userId, async (trx) => {
     const fresh = await trx.selectFrom('catalog_photo_jobs').select('garment_id').where('id', '=', jobId).executeTakeFirst();
@@ -865,11 +1275,111 @@ async function storePackshot(ctx: AppContext, userId: string, jobId: string, m: 
   });
 }
 
+/** The instruction for the generator: studio photo first (default) or the earlier white packshot. */
+function studioPrompt(ctx: AppContext, desc: GarmentDescription, multi: boolean, corrections: string[] = [], name: GarmentName | null = null, description: string | null = null, partial = false, fixes: string[] = [], traits: { length?: string | null; topHandle?: boolean | null; detailReference?: boolean } = {}) {
+  // fidelity: colours, mixes of colours, prints and logos copied as the photo shows them (the final photo).
+  if (ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio') return buildStudioPrompt(desc, { multi, corrections, name, description, partial, fixes, fidelity: true, ...traits });
+  const prompt = buildPackshotPrompt(desc, corrections);
+  if (multi) prompt.prompt += ' The photograph shows several items: use ONLY this garment and ignore the others.';
+  return prompt;
+}
+
+const CATEGORIES = new Set(['top', 'bottom', 'one_piece', 'outerwear', 'footwear', 'accessory']);
+
+/**
+ * Why a detected region is not rebuilt, from the namer's answer; null when it is. Only something that
+ * is not clothing: a garment seen in part is completed from its description (see `partial`).
+ */
+export function unclearDetection(name: GarmentName): string | null {
+  if (name.category === 'not_clothing') return 'Esto no parece una prenda ni un complemento. Si lo es, haz una foto de ella sola.';
+  return null;
+}
+
+/**
+ * What the check compares against. A studio photo is checked as such (cut out after generation, its
+ * grey background allowed), and the expected type is the namer's when it gives one of ours: the
+ * classifier took a plaid skirt for a scarf, and the generated skirt would then fail as "another type".
+ */
+export function checkTarget(ctx: Pick<AppContext, 'cfg'>, m: Pick<Material, 'desc'>, name: GarmentName | null): { kind: 'generated' | 'studio'; category: string | null; subcategory: string | null } {
+  if (ctx.cfg.CATALOG_STUDIO_PROMPT !== 'studio') return { kind: 'generated', category: m.desc.category, subcategory: m.desc.subcategory };
+  // The namer's six coarse categories and the app's taxonomy differ at the edges (a cardigan is a "top"
+  // for the classifier and often "outerwear" for the namer; it has no "swimwear"). When they disagree,
+  // one of the two is wrong and we cannot tell which: the type comparison is skipped (similarity,
+  // colours, pattern and texture still apply) instead of failing every attempt on "type".
+  if (name && CATEGORIES.has(name.category) && name.category !== m.desc.category) return { kind: 'studio', category: null, subcategory: null };
+  return { kind: 'studio', category: m.desc.category, subcategory: m.desc.subcategory };
+}
+
+/**
+ * Whether the garment's name says it is light (white, cream, light grey, beige…): its colour must not be
+ * darkened to what a dim photo measures. "Light blue jeans" are light; "lightweight" says nothing.
+ */
+export function namedLight(name: string | null | undefined): boolean {
+  if (!name) return false;
+  const n = name.toLowerCase();
+  if (/\b(black|navy|charcoal|dark|deep|midnight|espresso|chocolate|burgundy|maroon)\b/.test(n)) return false;
+  return /\b(white|off-white|cream|ivory|ecru|light|pale|beige|oatmeal|sand|stone|bone|natural|pastel|silver)\b/.test(n);
+}
+
+/** A promise's value and how long it took (for the attempt's timings). */
+async function timed<T>(fn: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const t0 = Date.now();
+  const value = await fn();
+  return { value, ms: Date.now() - t0 };
+}
+
+/** What a studio photo (or a cutout, laid on the studio grey) shows, named by the local vision-language model; null if unavailable. */
+async function identifyShown(ctx: AppContext, image: Buffer): Promise<GarmentName | null> {
+  const vlm = localVlm(ctx);
+  if (!vlm) return null;
+  const onGrey = await sharp(image).flatten({ background: '#e8e8e8' }).jpeg({ quality: 90 }).toBuffer().catch(() => null);
+  return onGrey ? vlm.identify(onGrey) : null;
+}
+
+/**
+ * The second look: the vision-language model compares the user's photo (the garment marked in red) with
+ * the studio cutout and lists what differs (length, cut, invented laces or logos, a lost hood); null if
+ * it cannot tell.
+ */
+async function verifyShown(ctx: AppContext, m: Material, name: GarmentName, partial: boolean, cutout: Buffer): Promise<StudioVerdict | null> {
+  const vlm = localVlm(ctx);
+  const original = attributesOf(m.vlm?.attributes);
+  // Without the detection's attributes the server reads them from the marked photo, which needs a box.
+  if (!vlm || (!original && m.multiInPhoto && !m.bbox)) return null;
+  // The cutout itself (PNG with alpha): the server measures the item's shape on it (the length of shorts).
+  const marked = await markGarment(m.photo, m.bbox, m.multiInPhoto).catch(() => null);
+  // Cut by the top or bottom of the photo, its length was not seen (a trench coat framed at the hips).
+  const lengthUnseen = !!m.bbox && (m.bbox[1] <= 0.01 || m.bbox[3] >= 0.99);
+  return marked ? vlm.verify(marked, cutout, { name: name.name, category: name.category, partial, lengthUnseen, original }) : null;
+}
+
+/** The local MLX server, whose vision-language model finds, names and describes garments; null if not configured. */
+export function localVlm(ctx: Pick<AppContext, 'catalogPhoto'>): MlxPackshot | null {
+  const vlm = ctx.catalogPhoto.vlm ?? ctx.catalogPhoto.generators.find((g): g is MlxPackshot => g instanceof MlxPackshot);
+  return vlm?.configured ? vlm : null;
+}
+
+/** The garment's shop-style name from the local MLX server's vision-language model, or null. */
+async function nameGarment(ctx: AppContext, m: Material): Promise<GarmentName | null> {
+  const namer = localVlm(ctx);
+  // Several garments but no box (a garment re-cut by hand has no detection): nothing to point the
+  // namer at, so the classifier's description is kept.
+  if (!namer || (m.multiInPhoto && !m.bbox)) return null;
+  try {
+    return await namer.describe(await markGarment(m.photo, m.bbox, m.multiInPhoto));
+  } catch {
+    return null;
+  }
+}
+
 async function generate(ctx: AppContext, userId: string, m: Material, recognised: Recognised, matches: StoredMatch[], official: StoredMatch | null) {
   const id = m.job.id;
+  // The express preview, then each photo drawn here while it is checked (showUnchecked).
+  let preview = ((m.job.generation as GenerationState) ?? {}).preview ?? null;
   const finish = async (status: 'ready' | 'needs_user', message: string, generation: GenerationState) => {
-    await update(ctx, userId, id, { status, stage: null, message, generation, finished_at: new Date() });
+    if (!(await update(ctx, userId, id, { status, stage: null, message, generation: { ...generation, preview }, finished_at: new Date() }))) return;
     businessEvents.inc({ event: 'catalog_photo', outcome: status });
+    await settleGarmentPhoto(ctx, userId, id, preview?.imageId ?? null).catch(() => undefined);
   };
   const hasOfficial = !!official || matches.some((x) => x.usage !== 'reference_only');
   if (!m.consents.generation) {
@@ -877,66 +1387,205 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     return;
   }
   const meta = await sharp(m.cutout).metadata();
-  const insufficient = (m.job.search as { input?: JobInput }).input?.force ? null : insufficientPhoto(m.bbox, m.desc.category, { width: meta.width ?? 0, height: meta.height ?? 0 });
+  const studio = ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio';
+  const forced = !!(m.job.search as { input?: JobInput }).input?.force;
+  const cut = insufficientPhoto(m.bbox, m.desc.category, { width: meta.width ?? 0, height: meta.height ?? 0 });
+  // The studio flow rebuilds a garment that is cut by the frame, small, worn or covered from its
+  // description, as Alta does (a hoodie seen only by its hood comes out whole); the packshot flow asks
+  // for another photo.
+  const insufficient = studio || forced ? null : cut;
   if (insufficient) {
     await finish('needs_user', insufficient, { skipped: 'insufficient_photo' });
     return;
   }
   const available: PackshotGenerator[] = [];
   for (const g of ctx.catalogPhoto.generators) if (await g.available().catch(() => false)) available.push(g);
-  if (!available.length) {
+  // Max quality (asked for, and this server has it and it answers): Qwen-Image-Edit makes the first
+  // attempt(s); a photo that still fails a serious check is made again by the usual generators.
+  const maxGen = jobQuality(m.job) === 'max' && ctx.catalogPhoto.maxQuality && (await ctx.catalogPhoto.maxQuality.available().catch(() => false)) ? ctx.catalogPhoto.maxQuality : null;
+  if (!available.length && !maxGen) {
     const missing = ctx.catalogPhoto.generators.filter((g) => !g.configured).flatMap((g) => g.requires);
     await finish(hasOfficial ? 'ready' : 'needs_user', `No hay ningún generador de imágenes disponible en el servidor${missing.length ? ` (faltan ${missing.join(', ')})` : ''}.`, { skipped: 'no_generator' });
     return;
   }
   const desc: GarmentDescription = { ...m.desc, brand: m.desc.brand ?? official?.brand ?? recognised.brand, text: recognised.text && recognised.text.length <= 40 ? recognised.text : null };
+  // The garment as the vision-language model saw it: at import, in the whole photo (name, description
+  // of the complete item, partly visible?), or now, from the marked region (~1 s). The editor draws
+  // what the prompt names and describes, and the classifier's label is often wrong.
+  // The express preview only needed the garment's name: the final photo needs the whole description
+  // (closures, trims, prints, colour of every part) and the attributes the checks compare. So does a
+  // photo regenerated from the garment (no detection): with its name alone ("blue and white high top
+  // sneakers") klein drew navy canvas boots for white leather sneakers with light blue suede.
+  let describeMs: number | undefined;
+  if (studio && (!m.vlm || m.vlm.description === m.vlm.name)) {
+    const tDescribe = Date.now();
+    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: 'Estudiando cada detalle de tu prenda…' } });
+    const full = await describeFully(ctx, m).catch(() => null);
+    describeMs = Date.now() - tDescribe;
+    if (full) {
+      m.vlm = full;
+      await withUser(ctx.db, userId, (trx) =>
+        m.job.detection_id
+          ? trx.updateTable('import_detections').set({ predicted: sql`jsonb_set(predicted, '{vlm}', ${JSON.stringify(full)}::jsonb)` }).where('id', '=', m.job.detection_id).execute()
+          : Promise.resolve([]),
+      ).catch(() => undefined);
+    }
+  }
+  const name: GarmentName | null = !studio
+    ? null
+    : m.vlm
+      ? { name: m.vlm.name, colour: '', category: m.vlm.category || m.desc.category, whole: m.vlm.visible !== 'partial' }
+      : await nameGarment(ctx, m);
+  const description = studio ? (m.vlm?.description ?? null) : null;
+  // Part of the garment is hidden: cut by the frame (not merely small) or, as the model saw it, worn or covered.
+  const partial = studio && ((!!cut && cut.includes('cortada')) || (!!name && !name.whole));
+  const located = m.multiInPhoto && !!m.bbox; // several garments, and we know where this one is
+  const unclear = !forced && name ? unclearDetection(name) : null;
+  if (unclear) {
+    await finish('needs_user', unclear, { skipped: 'insufficient_photo', name });
+    return;
+  }
   const prevAttempts = ((m.job.generation as GenerationState)?.attempts ?? []).length;
   const attempts: StoredAttempt[] = [];
   let corrections: string[] = [];
+  let fixes: string[] = [];
   let best: { attempt: StoredAttempt; check: CatalogCheckResult; image: Buffer; model: string; score: number } | null = null;
-  let providerIdx = 0;
+  // Providers that cannot serve this job (a non-retryable error, a spent daily quota or budget).
+  const unusable = new Set<PackshotGenerator['id']>();
   let unchecked: { image: Buffer; model: string; n: number; ms: number; provider: PackshotGenerator['id'] } | null = null;
   const total = ctx.cfg.PACKSHOT_MAX_ATTEMPTS;
-  for (let n = 1; n <= total && providerIdx < available.length; n++) {
+  for (let n = 1; n <= total; n++) {
     if (!(await stillWanted(ctx, userId, id))) return;
-    // Last attempt goes to the fallback provider when there is one.
-    const gen = available[n === total && available.length > providerIdx + 1 ? providerIdx + 1 : providerIdx]!;
-    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: n === 1 ? 'Creando la foto de estudio de tu prenda…' : `Mejorando la foto (intento ${n} de ${total})…` } });
-    const blocked = await withUser(ctx.db, userId, (trx) => allowance(ctx, trx, 'generation', gen.estimatedCostCents));
+    const maxTurn = !!maxGen && n <= ctx.cfg.PACKSHOT_MAX_QUALITY_ATTEMPTS && !unusable.has(maxGen.id);
+    const pool = available.filter((g) => !unusable.has(g.id));
+    if (!pool.length && !maxTurn) break;
+    const [primary, fallback] = pool as [PackshotGenerator, PackshotGenerator | undefined];
+    // The fallback provider (a larger model: Qwen-Image-Edit in ComfyUI behind klein in MLX) takes the
+    // last attempt, and takes over at once when the small local model drew another kind of item: klein
+    // does not know rare garments (it drew a tailcoat as a jacket with trousers, however described).
+    // FASHN or fal.ai are no weaker than what follows them, so they keep their attempts.
+    const escalate = !!fallback && (n === total || (primary.id === 'mlx' && corrections.includes('identity')));
+    const gen = maxTurn ? maxGen! : escalate ? fallback! : primary;
+    // The editor keeps drawing another item or other details (a tailcoat as a suit): the last attempt
+    // cleans the garment's own cutout instead, which keeps its real shape. Not for a garment seen in part
+    // (its cutout lacks what is hidden) nor when a hosted provider (FASHN, fal) is doing the work.
+    // Only for an item nobody wears (laid out, hanging, displayed) and seen whole: the cutout of a worn
+    // item is shaped by the body (socks and tights came out as lumpy tubes).
+    const laidOut = attributesOf(m.vlm?.attributes)?.worn === false;
+    // Only when it drew another kind of item: for details (a handle, a hatband) the restored cutouts were
+    // no better in the blind check, and a cutout in pieces is refused by the server.
+    let restoring = studio && gen.id === 'mlx' && n === total && n > 1 && !partial && !!name && laidOut && corrections.includes('identity');
+    const label = maxTurn
+      ? `Creando la foto en máxima calidad (unos ${ctx.cfg.PACKSHOT_MAX_QUALITY_MINUTES} min)…`
+      : n === 1
+        ? preview
+          ? 'Creando la foto final en alta calidad…'
+          : 'Creando la foto de estudio de tu prenda…'
+        : `Mejorando la foto (intento ${n} de ${total})…`;
+    await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label } });
+    const blocked = await withUser(ctx.db, userId, (trx) => allowance(ctx, trx, 'generation', gen.estimatedCostCents, gen.id === 'mlx' || gen.id === 'comfy'));
     if (blocked) {
+      // A paid provider's limit or budget does not stop the free local ones (they have their own quota).
       attempts.push({ n: prevAttempts + n, provider: gen.id, model: gen.model, ms: 0, check: null, error: blocked, codes: [] });
-      break;
+      unusable.add(gen.id);
+      continue;
     }
-    const prompt = buildPackshotPrompt(desc, corrections);
-    if (m.multiInPhoto) prompt.prompt += ' The photograph shows several items: use ONLY this garment and ignore the others.';
+    const traits = attributesOf(m.vlm?.attributes);
+    // The garment's own region at full resolution as a second reference (MLX only): logos, lettering and
+    // knit or weave read at the size they are drawn.
+    const detail = gen instanceof MlxPackshot && gen.usesDetail && m.bbox ? await cropAround(m.photo, m.bbox, 1536, 0.04).catch(() => null) : null;
+    // Qwen-Image-Edit gets the prompt klein's final photo gets, word for word, as it was measured against
+    // ALTA (docs/evidence/alta-benchmark-2026-12.md): the sentence about a close-up included, though Qwen
+    // is only given the photo. Without it, or with the close-up as a second image, it has not been measured.
+    const mlxGen = available.find((g): g is MlxPackshot => g instanceof MlxPackshot);
+    const asKlein = gen === maxGen && !!mlxGen?.usesDetail && !!m.bbox;
+    const prompt = studioPrompt(ctx, desc, located, corrections, name, description, partial, fixes, { length: traits?.length ?? null, topHandle: traits ? traits.top_handle : null, detailReference: !!detail || asKlein });
     const t0 = Date.now();
     let out;
     try {
-      out = await gen.generate({ photo: m.generatorInput, mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...CANVAS });
-      await recordUsage(ctx, userId, gen.id, out.costCents);
-      await update(ctx, userId, id, { cost_cents: sql`cost_cents + ${out.costCents}` });
+      const seed = Math.floor(Math.random() * 2 ** 31);
+      // The express preview is never the final photo (it is smoother and loses fine detail): the final one
+      // is made at full quality, with the garment's own close-up as a second reference for its details.
+      out = restoring && gen instanceof MlxPackshot ? await gen.restore({ cutout: m.cutout, name: name!.name, description, seed }).catch(() => null) : null;
+      if (!out) {
+        restoring = false; // not restorable (a cutout in pieces): a normal attempt
+        out = await gen.generate({ photo: m.generatorInput, mime: 'image/jpeg', prompt, seed, ...(gen.canvas ?? CANVAS), detail });
+        // ×2 before the checks and storing: the OCR check cannot read small lettering at 832 px (a printed
+        // checklist on a tee read as no text at all, and every attempt failed), and the app shows it full width.
+        if (gen.id === 'mlx' || gen === maxGen) out = { ...out, image: await upscaleStudio(out.image) };
+        await recordUsage(ctx, userId, gen.id, out.costCents);
+        await update(ctx, userId, id, { cost_cents: sql`cost_cents + ${out.costCents}` });
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message.slice(0, 300) : 'Error del generador.';
       attempts.push({ n: prevAttempts + n, provider: gen.id, model: gen.model, ms: Date.now() - t0, check: null, error: msg, codes: [] });
-      if (!(e instanceof GenerationError) || !e.retryable) providerIdx++; // this provider will not work: next one
+      if (!(e instanceof GenerationError) || !e.retryable) unusable.add(gen.id); // this one will not work: the others go on
       continue;
     }
+    // Small models lift dark fabrics (a black polo comes out grey): bring them back to the photo's lightness.
+    // (A studio photo is colour-matched on its cutout by the vision check instead: this fix assumes a white background.)
+    const tone = ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio' ? null : await fixDarkGarmentTone(m.cutout, out.image).catch(() => null);
+    if (tone) out = { ...out, image: tone.image };
+    const timings: NonNullable<StoredAttempt['timings']> = { generateMs: Date.now() - t0, ...(out.seconds ? { generatorMs: Math.round(out.seconds * 1000) } : {}) };
+    if (studio) preview = await showUnchecked(ctx, userId, id, out.image, out.model, preview, { ms: Date.now() - t0, generationMs: timings.generatorMs ?? null, name: name?.name ?? preview?.name ?? '' }).catch(() => preview);
     await update(ctx, userId, id, { stage: { step: 3, total: 3, label: 'Comprobando que es fiel a tu prenda…' } });
     let check: CatalogCheckResult;
+    const tCheck = Date.now();
+    // What the studio photo shows, named by the vision-language model (GPU) while the vision service (CPU)
+    // checks it: the photo is already on the studio grey the namer is shown cutouts on.
+    const identifying = studio && name && !restoring ? timed(() => identifyShown(ctx, out.image).catch(() => null)) : null;
+    // And whether it is THIS garment (length, cut, other garments added), on the studio photo cut out of its
+    // plain grey in a few milliseconds: it no longer waits for the vision check's cutout (~9 s on the CPU).
+    const verifying =
+      studio && name && !restoring && ctx.cfg.PACKSHOT_VLM_VERIFY
+        ? timed(async () => verifyShown(ctx, m, name, partial, await clearStudioBackground(out!.image)).catch(() => null))
+        : null;
     try {
-      check = await ctx.vision.catalogCheck(m.cutout, out.image, { kind: 'generated', category: m.desc.category, subcategory: m.desc.subcategory, ocr: !!recognised.text });
+      // The OCR comparison (~10 s on the CPU) only feeds the 'text' code: read only if it can send the photo back.
+      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text && ctx.cfg.PACKSHOT_RETRY_ON.has('text'), partial, light: namedLight(name?.name), extraCheck: !verifying });
     } catch {
       // The image is kept (it was paid for) but unverified: the user decides, nothing is regenerated.
       unchecked = { image: out.image, model: out.model, n: prevAttempts + n, ms: Date.now() - t0, provider: gen.id };
       break;
     }
+    timings.checkMs = Date.now() - tCheck;
+    // Is it the same kind of item? The vision-language model names what the studio photo shows and it
+    // is compared with the garment's name (black heels drawn as brown loafers, shorts drawn as jeans, a
+    // tailcoat drawn as an overcoat). The colour-and-texture check cannot see that.
+    let problems: string[] = [];
+    // The restored photo is the garment's own cutout: it is this item by construction (the namer called
+    // the real tailcoat "a jacket"), so only its presentation and colours are checked.
+    if (studio && name && !restoring) {
+      const named = identifying ? await identifying : null;
+      const shown = named?.value ?? null;
+      if (named) timings.identifyMs = named.ms;
+      if (shown && sameKindOfItem(name.name, shown.name, { garment: m.desc.category, shown: shown.category }) === false) {
+        check = { ...check, fidelity: { ...check.fidelity, passed: false, codes: [...check.fidelity.codes, 'identity'], reasons: [...check.fidelity.reasons, `Muestra otra prenda (${shown.name}).`] } };
+      } else if (verifying) {
+        // Same kind of item: does it look like THIS one (length, cut, details)? What differs goes, as
+        // the look it must have, into the next attempt's prompt.
+        const verified = await verifying;
+        const verdict = verified.value;
+        timings.verifyMs = verified.ms;
+        if (verdict && !verdict.ok) {
+          // Another kind of item, or a whole other garment drawn with it (a tailcoat as a suit with
+          // trousers), counts as identity: only that sends the last attempt to the restored cutout.
+          const identity = verdict.problems.some((p) => /^(another kind|tails missing|other garments added)/.test(p));
+          check = { ...check, fidelity: { ...check.fidelity, passed: false, codes: [...check.fidelity.codes, identity ? 'identity' : 'details'], reasons: [...check.fidelity.reasons, identity ? 'Muestra otra prenda.' : 'No coincide del todo con tu prenda (forma, largo o detalles).'] } };
+          fixes = verdict.fix ? [verdict.fix] : fixes;
+        }
+        problems = verdict?.problems ?? [];
+      }
+    }
     const codes = [...check.presentation.codes, ...check.fidelity.codes];
-    const attemptRow: StoredAttempt = { n: prevAttempts + n, provider: gen.id, model: out.model, ms: Date.now() - t0, check: checkDto(check), error: null, codes };
+    const attemptRow: StoredAttempt = { n: prevAttempts + n, provider: gen.id, model: out.model, ms: Date.now() - t0, check: checkDto(check), error: null, codes, timings, ...(problems.length ? { problems } : {}) };
     attempts.push(attemptRow);
     // Fidelity failures weigh more than presentation ones: a pretty photo of another garment is worse.
     const score = (check.fidelity.passed ? 2 : 0) + (check.presentation.passed ? 1 : 0) + check.fidelity.similarity - 0.05 * codes.length;
     if (!best || score > best.score) best = { attempt: attemptRow, check, image: out.image, model: out.model, score };
     if (check.presentation.passed && check.fidelity.passed) break;
+    // Only a serious failure is worth another attempt (PACKSHOT_RETRY_ON): softer ones are kept as they are.
+    if (!codes.some((c) => ctx.cfg.PACKSHOT_RETRY_ON.has(c))) break;
     corrections = [...new Set([...corrections, ...codes])];
   }
   const allAttempts = [...((m.job.generation as GenerationState)?.attempts ?? []), ...attempts];
@@ -951,14 +1600,17 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     await finish(hasOfficial ? 'ready' : 'needs_user', `No se ha podido generar la foto: ${attempts.at(-1)?.error ?? 'error del generador'}`, { attempts: allAttempts, passed: false });
     return;
   }
-  const passed = best.check.presentation.passed && best.check.fidelity.passed;
+  const checksPassed = best.check.presentation.passed && best.check.fidelity.passed;
+  // Kept (and applied to the garment) unless a serious failure remains; what the checks saw stays recorded.
+  const passed = checksPassed || !best.attempt.codes.some((c) => ctx.cfg.PACKSHOT_RETRY_ON.has(c));
   const cutoutPng = best.check.cutout_png_base64 ? Buffer.from(best.check.cutout_png_base64, 'base64') : best.image;
   const imageId = await storePackshot(ctx, userId, id, m, cutoutPng, best.model);
   best.attempt.imageId = imageId;
-  const generation: GenerationState = { attempts: allAttempts, passed, model: best.model, promptVersion: buildPackshotPrompt(desc).version };
+  const generation: GenerationState = { attempts: allAttempts, passed, checksPassed, model: best.model, promptVersion: studioPrompt(ctx, desc, located).version, name, ...(describeMs !== undefined ? { describeMs } : {}) };
   if (!(await update(ctx, userId, id, { generated_image_id: imageId }))) return; // dismissed meanwhile
   if (passed) {
-    await finish('ready', official ? 'Tienes la foto oficial y una foto de estudio creada con IA: elige la que prefieras.' : 'Hemos creado una foto de estudio de tu prenda. Compárala con tu foto y confirma.', generation);
+    const completed = partial ? ' Parte de la prenda no se veía en tu foto: la hemos completado; comprueba que es como la tuya.' : '';
+    await finish('ready', (official ? 'Tienes la foto oficial y una foto de estudio creada con IA: elige la que prefieras.' : 'Hemos creado una foto de estudio de tu prenda. Compárala con tu foto y confirma.') + completed, generation);
   } else {
     const reasons = [...best.check.presentation.reasons, ...best.check.fidelity.reasons];
     await finish('needs_user', `Tras ${attempts.length} intento${attempts.length === 1 ? '' : 's'}, la foto generada no es del todo fiel o no está bien colocada: ${reasons.join(' ')} Puedes reintentarlo, hacer otra foto (prenda extendida y con buena luz) o usarla igualmente.`, generation);

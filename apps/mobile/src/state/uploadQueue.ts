@@ -5,6 +5,7 @@ import { api, errorMessage } from '@/api/client';
 import { qk } from '@/api/keys';
 import { queryClient } from '@/api/queryClient';
 import { uploadImage } from '@/api/upload';
+import { track } from '@/lib/analytics';
 
 /**
  * Background upload queue for fast batch digitising.
@@ -139,6 +140,7 @@ async function maybeSubmit(sessionId: string) {
       jobIds: allJobIds,
       submittedImageIds: [...(current?.submittedImageIds ?? []), ...imageIds],
     });
+    if (!wasSubmitted) track('garment_capture_completed', { duration_ms: Date.now() - session.createdAt, count: imageIds.length });
     sessionWaiters.get(sessionId)?.forEach((resolve) => resolve(allJobIds));
     sessionWaiters.delete(sessionId);
   } catch (err) {
@@ -155,6 +157,7 @@ export const uploadQueue = {
 
   createSession(source: ImportSession['source'], mode: ImportSession['mode'] = 'single'): string {
     const id = newId('session');
+    track('garment_capture_started');
     setState({
       ...state,
       sessions: [...state.sessions, { id, source, mode, createdAt: Date.now(), status: 'collecting', jobIds: [], submittedImageIds: [], error: null }],

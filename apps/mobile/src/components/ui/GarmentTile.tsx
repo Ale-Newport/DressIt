@@ -1,5 +1,5 @@
 import type { GarmentDto } from '@dressit/shared';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, type PressableProps, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { colorHex, colorLabel, statusLabel, subcategoryLabel } from '@/lib/vocab';
@@ -36,9 +36,14 @@ export interface GarmentTileProps {
   testID?: string;
   /** Extra line under the name (e.g. "3 usos"). */
   caption?: string | null;
+  /** Narrow grids (3 columns): one short line under the photo. */
+  dense?: boolean;
+  /** VoiceOver custom actions (mirrors the context menu). */
+  accessibilityActions?: PressableProps['accessibilityActions'];
+  onAccessibilityAction?: PressableProps['onAccessibilityAction'];
 }
 
-export function GarmentTile({ garment, onPress, onLongPress, selected, selectionMode, showMeta = true, testID, caption }: GarmentTileProps) {
+export function GarmentTile({ garment, onPress, onLongPress, selected, selectionMode, showMeta = true, testID, caption, dense, accessibilityActions, onAccessibilityAction }: GarmentTileProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
   const img = garment.image;
@@ -51,13 +56,15 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
       accessibilityRole={selectionMode ? 'checkbox' : 'button'}
       accessibilityLabel={label}
       accessibilityState={selectionMode ? { checked: !!selected } : undefined}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       testID={testID ?? `garment-tile-${garment.id}`}
-      style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.85 : 1 }]}
+      style={({ pressed }) => [styles.tile, dense && styles.tileDense, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}
     >
       <View
         style={[
           styles.media,
-          { backgroundColor: colors.surfaceAlt, borderColor: selected ? colors.accent : 'transparent' },
+          { backgroundColor: colors.photo, borderColor: selected ? colors.ink : 'transparent' },
           garment.status !== 'available' && styles.dimmed,
         ]}
       >
@@ -85,16 +92,25 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
           <View style={styles.status} pointerEvents="none">
             <Badge label={statusLabel(garment.status)} tone="warning" />
           </View>
+        ) : garment.studio ? (
+          <View style={[styles.status, styles.studio, { backgroundColor: colors.surface }]} pointerEvents="none" testID={`${testID ?? `garment-tile-${garment.id}`}-studio`}>
+            {garment.studio === 'processing' ? <ActivityIndicator size="small" color={colors.inkMuted} style={styles.spinner} /> : <View style={[styles.dot, { backgroundColor: colors.accent }]} />}
+            <Text variant="caption" color={colors.ink} style={styles.studioText} numberOfLines={1}>
+              {garment.studio === 'preview' ? t('studio.preview') : t('studio.processing')}
+            </Text>
+          </View>
         ) : null}
       </View>
       {showMeta ? (
         <View style={styles.meta}>
-          <Text variant="smallStrong" numberOfLines={1}>
+          <Text variant={dense ? 'caption' : 'smallStrong'} numberOfLines={1}>
             {garment.name || subcategoryLabel(garment.subcategory)}
           </Text>
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {caption ?? (garment.brand ? `${garment.brand} · ${subcategoryLabel(garment.subcategory)}` : subcategoryLabel(garment.subcategory))}
-          </Text>
+          {dense ? null : (
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {caption ?? (garment.brand ? `${garment.brand} · ${subcategoryLabel(garment.subcategory)}` : subcategoryLabel(garment.subcategory))}
+            </Text>
+          )}
         </View>
       ) : null}
     </Pressable>
@@ -103,7 +119,12 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
 
 const styles = StyleSheet.create({
   tile: { flex: 1, gap: space.sm },
-  media: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.md, overflow: 'hidden', borderWidth: 2 },
+  tileDense: { gap: space.xs },
+  media: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 2 },
+  studio: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, maxWidth: '92%' },
+  studioText: { fontSize: 11, lineHeight: 14 },
+  spinner: { transform: [{ scale: 0.6 }], width: 12, height: 12 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
   dimmed: { opacity: 0.7 },
   topRow: { position: 'absolute', top: space.sm, left: space.sm, right: space.sm, flexDirection: 'row', justifyContent: 'space-between' },
   check: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

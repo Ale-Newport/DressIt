@@ -7,11 +7,11 @@ import {
   type ReceiptImportResult,
   type ReceiptTextImportRequest,
 } from '@dressit/shared';
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { AppContext } from '../../context.ts';
 import { parseVector, toVectorLiteral, type Tx } from '../../db/index.ts';
 import type { ImportDetections, ImportJobs } from '../../db/types.ts';
-import { badRequest, notFound } from '../../lib/errors.ts';
+import { AppError, badRequest, notFound } from '../../lib/errors.ts';
 import { businessEvents } from '../../lib/metrics.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
 import { createGarment } from '../wardrobe/service.ts';
@@ -31,6 +31,28 @@ interface Predicted {
   styles?: Field<string[]>;
   seasons?: Field<string[]>;
   fit?: Field<string>;
+  vlm?: { name: string; nameEs: string; description: string; visible: 'whole' | 'partial'; category?: string };
+}
+
+/**
+ * The garment's name: the user's, or the vision-language model's shop-style name ("Sudadera con
+ * capucha roja", capitalised). Not the model's when the user corrected the type: it would name the
+ * type they just corrected (a "Bufanda de cuadros" saved as a skirt).
+ */
+export function acceptedName(p: Predicted, overrides: GarmentWriteDto): string | undefined {
+  const proposed = p.vlm?.nameEs?.trim();
+  const retyped = !!overrides.subcategory && overrides.subcategory !== p.subcategory?.value;
+  const own = overrides.name?.trim();
+  if (own && !(retyped && proposed && own.toLowerCase() === proposed.toLowerCase())) return own;
+  if (!proposed || retyped) return undefined;
+  return (proposed.charAt(0).toUpperCase() + proposed.slice(1)).slice(0, 80);
+}
+
+/** A URL without the sentence's trailing dots, commas or semicolons; linear (the regex this replaced was quadratic on a run of dots). */
+export function trimTrailingPunctuation(u: string): string {
+  let end = u.length;
+  while (end > 0 && '.,;'.includes(u[end - 1]!)) end--;
+  return u.slice(0, end);
 }
 
 export async function createPhotoImport(ctx: AppContext, trx: Tx, userId: string, body: PhotoImportRequest): Promise<string> {
@@ -40,6 +62,17 @@ export async function createPhotoImport(ctx: AppContext, trx: Tx, userId: string
   if (found.length !== ids.length || found.some((f) => f.kind !== 'original')) throw badRequest('Alguna foto no existe o no es una foto de prenda.');
   const consent = await trx.selectFrom('consents').select('granted').where('kind', '=', 'photo_processing').orderBy('created_at', 'desc').executeTakeFirst();
   if (consent && !consent.granted) throw badRequest('Has retirado el consentimiento para analizar tus fotos. Actívalo en Perfil → Privacidad para usar el reconocimiento automático.');
+  // Every photo costs AI calls: a daily cap per user (a whole wardrobe fits), counted under a per-user lock
+  // so parallel requests cannot all pass it.
+  await sql`select pg_advisory_xact_lock(hashtext(${`dressit-imports:${userId}`}))`.execute(trx);
+  const today = await trx
+    .selectFrom('import_jobs')
+    .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('total'), sql<number>`0`).as('n'))
+    .where('kind', '=', 'image_analysis')
+    .where('created_at', '>=', sql<Date>`date_trunc('day', now(), 'UTC')`)
+    .executeTakeFirst();
+  const limit = ctx.cfg.IMPORT_PHOTOS_PER_DAY;
+  if (Number(today?.n ?? 0) + ids.length > limit) throw new AppError(429, 'daily_limit', `Hoy ya has importado el máximo de ${limit} fotos. Podrás seguir mañana.`, { limit });
   const source = await trx.insertInto('import_sources').values({ user_id: userId, kind: body.source, detail: JSON.stringify({ count: ids.length, mode: body.mode }) }).returning('id').executeTakeFirstOrThrow();
   const job = await trx
     .insertInto('import_jobs')
@@ -125,6 +158,7 @@ export async function acceptDetection(ctx: AppContext, trx: Tx, userId: string, 
     userId,
     {
       ...overrides,
+      name: acceptedName(p, overrides),
       subcategory,
       colors: overrides.colors ?? p.colors?.map((c) => ({ hex: c.hex, share: c.share })),
       pattern: overrides.pattern ?? p.pattern?.value ?? null,
@@ -206,7 +240,7 @@ export async function parseReceiptText(ctx: AppContext, trx: Tx, body: ReceiptTe
   }
   if (!text) return { retailer: null, orderRef: null, purchaseDate: null, lines: [], productUrls: [], warnings: [...warnings, 'No hay texto que analizar.'] };
   text = text.slice(0, 50_000);
-  const urls = [...new Set((text.match(URL_RE) ?? []).map((u) => u.replace(/[.,;]+$/, '')))];
+  const urls = [...new Set((text.match(URL_RE) ?? []).map(trimTrailingPunctuation))];
   const productUrls = urls.filter((u) => {
     try {
       return retailerForHost(new URL(u).hostname) !== null;

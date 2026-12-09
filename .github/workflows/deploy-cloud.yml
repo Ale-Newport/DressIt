@@ -1,0 +1,73 @@
+# Deploys DressIt to Cloudflare (docs/cloud.md). Staging on every push to main that touches the backend;
+# production only by hand, through the `production` environment (give it required reviewers in GitHub).
+# The container images are built here for linux/amd64 by `wrangler deploy`.
+#
+# Secrets per GitHub environment (staging, production), never in the repository:
+#   CLOUDFLARE_API_TOKEN   token with "Workers Scripts: Edit", "Containers: Edit", "Workers AI: Read" only
+#   CLOUDFLARE_ACCOUNT_ID
+#   DATABASE_ADMIN_URL     Supabase session pooler (port 5432) as postgres: runs the migrations
+# Application secrets live in Cloudflare (wrangler secret put), not here.
+name: Deploy cloud
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - services/api/**
+      - services/vision/**
+      - services/imagegen/**
+      - packages/shared/**
+      - infra/cloudflare/**
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Pushes deploy only once the cloud is set up (repository variable CLOUD_DEPLOY_ENABLED=true).
+    if: github.event_name == 'workflow_dispatch' || vars.CLOUD_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'staging' }}
+    env:
+      TARGET: ${{ inputs.environment || 'staging' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Worker checks
+        run: pnpm --filter @dressit/cloudflare typecheck && pnpm --filter @dressit/cloudflare test
+      - name: Database migrations (additive; each runs once, in a transaction)
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
+        run: node services/api/src/db/migrate.ts
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Deploy the Worker and its containers
+        working-directory: infra/cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "$TARGET" = production ]; then npx wrangler deploy; else npx wrangler deploy --env staging; fi
+      - name: Smoke test
+        run: |
+          host=dressit-api$([ "$TARGET" = production ] || echo -staging).anewportd.workers.dev
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "https://$host/_edge/health"
+          # The first request wakes the API container (cold start up to a minute).
+          curl -fsS --retry 8 --retry-delay 15 --retry-all-errors --max-time 90 "https://$host/health"

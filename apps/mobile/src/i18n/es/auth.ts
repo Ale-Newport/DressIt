@@ -1,16 +1,12 @@
 export default {
   welcome: {
-    overline: 'Armario digital · Estilista · Personal shopper',
+    overline: 'Armario · Estilista · Personal shopper',
     title: 'Vístete con lo que ya tienes.',
     body: 'Digitaliza tu ropa, recibe conjuntos pensados para tu día y tu tiempo, y compra solo lo que de verdad suma.',
-    points: {
-      wardrobe: 'Tu armario, ordenado y siempre contigo',
-      stylist: 'Conjuntos para cada ocasión, explicados',
-      shopping: 'Compras con criterio: qué combina con tu ropa',
-    },
     register: 'Crear cuenta',
     login: 'Ya tengo cuenta',
     privacy: 'Tus fotos y datos son tuyos: puedes exportarlos o borrarlos cuando quieras.',
+    appleTerms: 'Al continuar con Apple aceptas las condiciones de uso y la política de privacidad.',
   },
   login: {
     title: 'Hola de nuevo',
@@ -20,6 +16,33 @@ export default {
     submit: 'Iniciar sesión',
     noAccount: '¿No tienes cuenta? Crear una',
     invalid: 'Introduce tu correo y tu contraseña.',
+    forgot: 'He olvidado mi contraseña',
+    forgotNeedsEmail: 'Escribe tu correo arriba y vuelve a pulsar para recibir el enlace.',
+    forgotSent: 'Si hay una cuenta con ese correo, te hemos enviado un enlace para elegir una contraseña nueva. Ábrelo en este iPhone.',
+  },
+  reset: {
+    title: 'Nueva contraseña',
+    subtitle: 'Elige la contraseña con la que entrarás a partir de ahora.',
+    checking: 'Comprobando el enlace…',
+    password: 'Contraseña nueva',
+    submit: 'Guardar y entrar',
+    invalidLink: 'Este enlace ya no sirve. Pide otro desde «He olvidado mi contraseña».',
+    back: 'Volver al inicio',
+  },
+  confirmEmail: {
+    title: 'Confirma tu correo',
+    body: 'Te hemos enviado un enlace a {{email}}. Ábrelo para activar tu cuenta y después inicia sesión.',
+    login: 'Ir a iniciar sesión',
+  },
+  errors: {
+    invalidCredentials: 'El correo o la contraseña no son correctos.',
+    emailNotConfirmed: 'Confirma tu correo con el enlace que te enviamos y vuelve a intentarlo.',
+    emailTaken: 'Ya existe una cuenta con ese correo.',
+    weakPassword: 'Esa contraseña es demasiado fácil de adivinar. Prueba con otra más larga.',
+    samePassword: 'La contraseña nueva debe ser distinta de la anterior.',
+    rateLimited: 'Demasiados intentos seguidos. Espera unos minutos.',
+    linkExpired: 'Este enlace ha caducado o ya se ha usado. Pide otro.',
+    generic: 'No hemos podido completar el acceso. Inténtalo de nuevo.',
   },
   register: {
     title: 'Crea tu cuenta',
@@ -41,7 +64,7 @@ export default {
     },
     termsSheet: {
       title: 'Condiciones y privacidad',
-      intro: 'Resumen en lenguaje claro de cómo funciona DressIt. El texto legal completo lo publica el responsable del servicio.',
+      intro: 'Resumen en lenguaje claro de cómo funciona DressIt. El texto completo está en la política de privacidad y las condiciones de uso.',
       items: [
         'Usamos tus datos solo para darte el servicio: armario, conjuntos, planificación y recomendaciones de compra.',
         'Las fotos se procesan para recortar y reconocer prendas solo si das tu consentimiento de procesamiento de fotos.',

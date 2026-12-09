@@ -100,6 +100,13 @@ export interface GeoSearchResult {
 
 export type Priority = 'comfort' | 'elegance' | 'practicality';
 
+/**
+ * How the final studio photo of a garment is made. `standard`: FLUX.2 klein in about a minute.
+ * `max`: Qwen-Image-Edit-2511, the best quality measured (docs/evidence/alta-benchmark-2026-12.md), in
+ * minutes per garment; only on servers that host it (`CatalogPhotoServiceStatusDto.maxQuality`).
+ */
+export type StudioPhotoQuality = 'standard' | 'max';
+
 export interface PreferencesDto {
   preferredStyles: StyleId[];
   favoriteColors: string[];
@@ -116,6 +123,8 @@ export interface PreferencesDto {
   dayWindow: { start: string; end: string };
   /** -2 (always warm) … +2 (always cold). Shifts the thermal model. */
   temperatureSensitivity: number;
+  /** How the catalogue photos of new garments, and those made again, are made (default `standard`). */
+  studioPhotoQuality: StudioPhotoQuality;
 }
 
 export type ConsentKind =
@@ -203,6 +212,11 @@ export interface GarmentDto {
   spaceId: string | null;
   tags: string[];
   image: ImageRefDto | null;
+  /**
+   * The studio photo being made for this garment: `preview` = `image` is the express studio photo, not
+   * checked yet; `processing` = it is being made (image is the user's own photo); null otherwise.
+   */
+  studio?: 'preview' | 'processing' | null;
   source: GarmentSource;
   sourceUrl: string | null;
   isDemo: boolean;
@@ -384,6 +398,12 @@ export interface DetectionDto {
     warmth?: PredictedField<number>;
     fit?: PredictedField<Fit>;
     brand?: PredictedField<string>;
+    /**
+     * The garment as a vision-language model saw it in the whole photo (local MLX server): a shop-style
+     * name ("Red Hooded Sweatshirt" / "Sudadera con capucha roja"), a description of the complete
+     * item (hidden parts included) and whether it was only partly visible (worn, covered, cut).
+     */
+    vlm?: { name: string; nameEs: string; description: string; visible: 'whole' | 'partial'; category?: string };
   };
   duplicate: { garmentId: string; score: number; kind: 'exact_photo' | 'near_photo' | 'similar_garment' } | null;
   warnings: string[];
@@ -1068,8 +1088,11 @@ export interface AvatarBaseResponse {
 export interface AvatarRenderRequest {
   /** Avatar image to dress (default: the frontal base on a grey studio background, created if missing). */
   baseId?: string;
-  /** `sequential` (dedicated try-on model, one garment at a time) or `joint` (one generative pass). */
-  method?: 'sequential' | 'joint';
+  /**
+   * `fast` (one pass of FLUX.2 klein with the person's photo and each garment's photo, ~20 s),
+   * `sequential` (dedicated try-on model, one garment at a time) or `joint` (one generative pass).
+   */
+  method?: 'fast' | 'sequential' | 'joint';
 }
 
 /** `PUT /v1/me/avatar`: images from `POST /v1/uploads` (kinds `self_face` / `self_body`). */
@@ -1113,7 +1136,7 @@ export interface GenerationJobDto {
   /** Spanish, when failed or rejected. */
   error: string | null;
   /** Avatar renders: how it was generated. */
-  method?: 'sequential' | 'joint' | null;
+  method?: 'fast' | 'sequential' | 'joint' | null;
   /** While running: current step out of total, with a Spanish label; `reused` = steps taken from the cache. */
   progress?: { step: number; total: number; label: string; reused: number } | null;
   createdAt: string;
@@ -1127,6 +1150,8 @@ export interface GenerationServiceStatusDto {
   avatar: boolean;
   /** Dedicated try-on service (sequential method) reachable. */
   tryon?: boolean;
+  /** Fast one-pass try-on (FLUX.2 klein in the local MLX server) reachable. */
+  fast?: boolean;
   /** Spanish explanation when unavailable. */
   reason: string | null;
   models: { studio: string | null; avatar: string | null };
@@ -1138,7 +1163,7 @@ export interface GenerationServiceStatusDto {
 
 export type CatalogPhotoStatus = 'queued' | 'searching' | 'generating' | 'ready' | 'needs_user' | 'failed' | 'confirmed' | 'dismissed';
 export type CatalogSearchProviderId = 'serpapi_lens' | 'cloud_vision' | 'lykdat' | 'catalog';
-export type CatalogGeneratorId = 'fashn' | 'fal' | 'comfy';
+export type CatalogGeneratorId = 'fashn' | 'fal' | 'comfy' | 'mlx';
 /** How a store photo may be used: licensed (copied, from an authorised feed), link_preview (shown by
  *  reference from the store, never copied, only to the owner) or reference_only (identifies the product). */
 export type OfficialPhotoUsage = 'licensed' | 'link_preview' | 'reference_only';
@@ -1211,7 +1236,16 @@ export interface CatalogPhotoDto {
   alternatives: CatalogMatchDto[];
   /** AI packshot made from the user's photo (labelled as generated). */
   generated: ImageRefDto | null;
+  /**
+   * Express studio photo made within seconds of the upload, shown as a PREVIEW while it is being checked
+   * (status queued/searching/generating). Null once the job has finished: `generated` is then the result.
+   */
+  preview?: ImageRefDto | null;
   generatedCheck: CatalogCheckDto | null;
+  /** The quality this photo was asked for; `generatedQuality` says what the kept photo actually is. */
+  quality: StudioPhotoQuality;
+  /** `max` when the kept photo is Qwen-Image-Edit's (a failed max-quality attempt falls back to klein). */
+  generatedQuality: StudioPhotoQuality | null;
   attempts: CatalogAttemptDto[];
   providers: CatalogProviderStateDto[];
   /** Brand / text read on the garment (labels, logos) and used in the search. */
@@ -1230,6 +1264,8 @@ export interface CatalogPhotoSummaryDto {
   stage: { step: number; total: number; label: string } | null;
   official: { imageUrl: string; retailer: string | null; verdict: 'exact' | 'possible' } | null;
   generated: ImageRefDto | null;
+  /** Express studio photo while it is being checked (see CatalogPhotoDto.preview). */
+  preview?: ImageRefDto | null;
   generatedPassed: boolean;
   choice: 'official' | 'generated' | 'original' | null;
   message: string | null;
@@ -1241,6 +1277,8 @@ export interface CatalogPhotoRequest {
   mode?: 'auto' | 'search' | 'generate';
   /** Generate even if the photo looks insufficient (garment cut by the frame). */
   force?: boolean;
+  /** Default: the user's `studioPhotoQuality` preference. `max` needs a server that hosts it. */
+  quality?: StudioPhotoQuality;
 }
 
 /** `POST /v1/catalog-photos/:id/choose`. */
@@ -1259,4 +1297,96 @@ export interface CatalogPhotoServiceStatusDto {
   generation: Array<{ id: CatalogGeneratorId; label: string; model: string; configured: boolean; available: boolean; missing: string[] }>;
   webImages: 'link_preview' | 'none';
   limits: { searchesPerDay: number; generationsPerDay: number; monthlyBudgetCents: number; maxAttempts: number };
+  /**
+   * The max-quality studio photo (Qwen-Image-Edit-2511 in ComfyUI on this server): `configured` when the
+   * server hosts it, `available` when it answers now. `minutes`: what one photo takes, to tell the user.
+   * Absent from servers older than December 2026.
+   */
+  maxQuality?: { configured: boolean; available: boolean; model: string | null; minutes: number };
+}
+
+// ---------------------------------------------------------------------------
+// Visual outfit calendar
+// ---------------------------------------------------------------------------
+
+/**
+ * `ready`: the image is there; `pending`: it is being made (or will be, in the background);
+ * `failed`: the last render failed or was discarded (the user can regenerate it);
+ * `none`: no image (no avatar yet, consent not given, renderer down, or a look that can't be rendered).
+ */
+export type CalendarLookStatus = 'ready' | 'pending' | 'failed' | 'none';
+
+/** The user's avatar wearing a look, always from the same frontal studio base (same face and body every day). */
+export interface CalendarLookRenderDto {
+  status: CalendarLookStatus;
+  /**
+   * Cut out on a transparent background (`isCutout`) with the same framing for every look of the same base:
+   * `thumbUrl` ~360 px tall (calendar cells), `url` ~1200 px tall (day detail). Kept while a newer render is
+   * pending. AI-generated (`generatedBy`).
+   */
+  image: ImageRefDto | null;
+  /** The latest render job of this look (GET /v1/generations/:id). */
+  generationId: string | null;
+  /** Spanish, when `failed`. */
+  error: string | null;
+}
+
+export interface CalendarLookDto {
+  outfitId: string;
+  /** The planner entry (PATCH/DELETE /v1/planner/:id), when planned. */
+  planId: string | null;
+  /** The wear-history entry (DELETE /v1/history/:id), when worn. */
+  usageId: string | null;
+  outfit: OutfitDto;
+  render: CalendarLookRenderDto;
+}
+
+export interface CalendarDayDto {
+  date: string;
+  /** Looks logged as worn that day, latest first. */
+  worn: CalendarLookDto[];
+  /** Garments logged on their own that day (not as an outfit). */
+  wornGarments: GarmentDto[];
+  /** Planned and not worn (yet) that day. */
+  planned: CalendarLookDto[];
+  events: CalendarEventDto[];
+}
+
+export interface CalendarStatsDto {
+  /** Consecutive days with a logged look up to today (up to yesterday while today is not logged yet). */
+  streak: number;
+  /** Longest run in the last year. */
+  bestStreak: number;
+  /** Whether today is already logged. */
+  loggedToday: boolean;
+  /** Days with a logged look this month, up to today. */
+  loggedThisMonth: number;
+  /** The garment worn on most days this month (at least 2), if any. */
+  mostWorn: { garment: GarmentDto; days: number } | null;
+}
+
+export interface CalendarAvatarStateDto {
+  /** Full-body photo, attestations and both consents (`avatar`, `ai_image_generation`): looks are shown on the avatar. */
+  ready: boolean;
+  /** What is missing when not ready. */
+  missing: 'photo' | 'consent' | null;
+  /** The renderer (fast try-on) is reachable now. */
+  rendering: boolean;
+}
+
+/**
+ * `GET /v1/calendar/looks?from=YYYY-MM-DD&to=YYYY-MM-DD` (≤ 62 days). Missing renders of the looks in the
+ * range are made in the background (one at a time per user, nearest day first, reused per outfit and
+ * base); poll while `pending` > 0. `render=0` reads without starting renders (prefetch).
+ */
+export interface CalendarLooksResponse {
+  from: string;
+  to: string;
+  /** Today in the user's timezone. */
+  today: string;
+  days: CalendarDayDto[];
+  stats: CalendarStatsDto;
+  avatar: CalendarAvatarStateDto;
+  /** Looks in the range whose image is still being prepared. */
+  pending: number;
 }

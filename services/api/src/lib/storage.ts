@@ -1,12 +1,14 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { Config } from '../config.ts';
 
 export interface Storage {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   delete(key: string): Promise<void>;
+  /** Deletes every object whose key starts with `prefix` (a user's folder when the account is deleted). */
+  deletePrefix(prefix: string): Promise<void>;
   readonly kind: 'local' | 's3';
 }
 
@@ -37,14 +39,20 @@ class LocalStorage implements Storage {
   async delete(key: string) {
     await rm(this.path(key), { force: true });
   }
+  async deletePrefix(prefix: string) {
+    if (!prefix.endsWith('/')) throw new Error('El prefijo debe ser una carpeta');
+    await rm(this.path(prefix.slice(0, -1)), { recursive: true, force: true });
+  }
 }
 
 class S3Storage implements Storage {
   readonly kind = 's3' as const;
   private readonly client: S3Client;
   private readonly cfg: Config;
+  private readonly r2: boolean;
   constructor(cfg: Config) {
     this.cfg = cfg;
+    this.r2 = !!cfg.S3_ENDPOINT?.includes('.r2.cloudflarestorage.com');
     this.client = new S3Client({
       region: cfg.S3_REGION,
       ...(cfg.S3_ENDPOINT ? { endpoint: cfg.S3_ENDPOINT } : {}),
@@ -56,7 +64,8 @@ class S3Storage implements Storage {
   }
   async put(key: string, body: Buffer, contentType: string) {
     await this.client.send(
-      new PutObjectCommand({ Bucket: this.cfg.S3_BUCKET, Key: key, Body: body, ContentType: contentType, ServerSideEncryption: 'AES256' }),
+      // R2 encrypts every object at rest and has no SSE header to ask for it.
+      new PutObjectCommand({ Bucket: this.cfg.S3_BUCKET, Key: key, Body: body, ContentType: contentType, ...(this.r2 ? {} : { ServerSideEncryption: 'AES256' as const }) }),
     );
   }
   async get(key: string) {
@@ -70,6 +79,16 @@ class S3Storage implements Storage {
   }
   async delete(key: string) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.cfg.S3_BUCKET, Key: key }));
+  }
+  async deletePrefix(prefix: string) {
+    if (!prefix.endsWith('/')) throw new Error('El prefijo debe ser una carpeta');
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.cfg.S3_BUCKET, Prefix: prefix, ContinuationToken: token, MaxKeys: 1000 }));
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
+      if (keys.length) await this.client.send(new DeleteObjectsCommand({ Bucket: this.cfg.S3_BUCKET, Delete: { Objects: keys, Quiet: true } }));
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
   }
 }
 

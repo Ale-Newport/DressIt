@@ -5,7 +5,7 @@ name: Registro, onboarding, prenda manual e Inicio
 ---
 - runFlow: subflows/register.yaml
 
-# Onboarding: answer the first step (styles), then skip the rest.
+# Onboarding: pick a style photo on the first step, then skip the rest.
 - extendedWaitUntil:
     visible:
       id: "onboarding-step-styles"
@@ -24,8 +24,8 @@ name: Registro, onboarding, prenda manual e Inicio
     visible:
       id: "armario-screen"
     timeout: 15000
-- tapOn:
-    id: "armario-add"
+# "Añadir" is the "+" in the native header (toolbar items have no testID; VoiceOver label).
+- tapOn: "Añadir"
 - tapOn:
     id: "add-sheet-manual"
 - extendedWaitUntil:
@@ -69,5 +69,5 @@ name: Registro, onboarding, prenda manual e Inicio
         id: "home-outfit-0"
     commands:
       - tapOn:
-          id: "home-outfit-0-accept"
+          id: "home-outfit-0-wear"
           optional: true

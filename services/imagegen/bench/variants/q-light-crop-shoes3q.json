@@ -1,0 +1,27 @@
+{
+ "name": "q-light-crop-shoes3q",
+ "seed": 1234,
+ "width": 832,
+ "height": 1040,
+ "steps": 3,
+ "referenceMp": 0.6,
+ "refCrop": 0.08,
+ "replace": [
+  [
+   "Keep exactly the same colours and their lightness, fabric, texture, print, logos, buttons, pockets, seams and proportions as in the reference; do not redesign it.",
+   "Keep exactly the same fabric, texture, print, logos, buttons, pockets, seams and proportions as in the reference; do not redesign it."
+  ],
+  [
+   "Copy its colours exactly as they look in the reference photos: the same hue and shade, and where the yarn or fabric mixes several colours, the same mix.",
+   "Show its true colours as they look under bright, neutral white studio light: the same hue and saturation as the garment in the reference photos, without the photo's colour cast, dimness or shadows, and where the yarn or fabric mixes several colours, the same mix."
+  ],
+  [
+   "Copy its colours exactly as they look in the reference photo: the same hue and shade, and where the yarn or fabric mixes several colours, the same mix.",
+   "Show its true colours as they look under bright, neutral white studio light: the same hue and saturation as the garment in the reference photo, without the photo's colour cast, dimness or shadows, and where the yarn or fabric mixes several colours, the same mix."
+  ],
+  [
+   "Professional footwear product photo at eye level, slightly from above: the pair placed side by side on their soles, the left shoe on the left and the right shoe on the right, a gap of about a hand width between them, both toes pointing towards the camera, each shoe whole and fully visible, neither touching nor hiding the other; the two identical mirror images with the same details. The true shape of the toe, heel and sole visible, materials and colours exactly as in the reference. Empty shoes with nothing inside them: no feet, legs, socks or tights.",
+   "Professional footwear product photo of the pair in a three-quarter front-side view at eye level, toes pointing to the left: one shoe in front showing its whole outer side, the other placed a little behind it and to the right so that both are fully visible; the two identical mirror images with the same details. The true shape of the toe, heel and sole visible, materials and colours exactly as in the reference. Empty shoes with nothing inside them: no feet, legs, socks or tights."
+  ]
+ ]
+}

@@ -20,7 +20,6 @@ import { ScoreBreakdown } from '@/components/outfits/ScoreBreakdown';
 import {
   Badge,
   Button,
-  ConfirmDialog,
   Divider,
   ErrorState,
   GarmentTile,
@@ -33,6 +32,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { today } from '@/lib/dates';
+import { confirmAction } from '@/lib/dialogs';
 import { formatLongDate } from '@/lib/format';
 import { occasionLabel, slotLabel } from '@/lib/vocab';
 import { space } from '@/theme';
@@ -66,7 +66,6 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
   const [swapOpen, setSwapOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [rating, setRating] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -264,7 +263,30 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
           onPress={exportImage}
           testID="outfit-detail-export"
         />
-        <Button icon="trash-2" variant="danger" label={t('actions.delete')} onPress={() => setDeleteOpen(true)} testID="outfit-detail-delete" />
+        <Button
+          icon="trash-2"
+          variant="danger"
+          label={t('actions.delete')}
+          loading={del.isPending}
+          onPress={() =>
+            confirmAction({
+              title: t('detail.deleteTitle'),
+              message: t('detail.deleteBody'),
+              destructive: true,
+              confirmLabel: t('actions.delete'),
+              onConfirm: () =>
+                del.mutate(outfit.id, {
+                  onSuccess: () => {
+                    toast.show({ message: t('detail.deletedToast'), tone: 'success' });
+                    if (router.canGoBack()) router.back();
+                    else router.replace('/looks');
+                  },
+                  onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+                }),
+            })
+          }
+          testID="outfit-detail-delete"
+        />
       </View>
 
       <AlternativesSheet outfit={outfit} visible={swapOpen} onClose={() => setSwapOpen(false)} />
@@ -282,27 +304,6 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
         excludeId={outfit.id}
         title={t('actions.compare')}
         onPick={(other) => router.push({ pathname: '/outfit/compare', params: { a: outfit.id, b: other.id } })}
-      />
-      <ConfirmDialog
-        visible={deleteOpen}
-        title={t('detail.deleteTitle')}
-        message={t('detail.deleteBody')}
-        destructive
-        confirmLabel={t('actions.delete')}
-        loading={del.isPending}
-        error={del.isError ? errorMessage(del.error) : null}
-        onCancel={() => setDeleteOpen(false)}
-        onConfirm={() =>
-          del.mutate(outfit.id, {
-            onSuccess: () => {
-              setDeleteOpen(false);
-              toast.show({ message: t('detail.deletedToast'), tone: 'success' });
-              if (router.canGoBack()) router.back();
-              else router.replace('/outfits');
-            },
-          })
-        }
-        testID="outfit-delete-dialog"
       />
     </Screen>
   );

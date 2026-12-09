@@ -1,0 +1,9 @@
+{
+ "name": "desc-hue",
+ "descTag": "hue",
+ "describeOnly": true,
+ "width": 832,
+ "height": 1040,
+ "steps": 3,
+ "referenceMp": 0.8
+}

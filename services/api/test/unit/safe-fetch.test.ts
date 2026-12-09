@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FetchBlockedError, isPublicAddress, parseRobots, robotsAllows, safeFetch, validateUrl } from '../../src/lib/safe-fetch.ts';
+import { FetchBlockedError, isPublicAddress, parseRobots, robotsAllows, robotsPatternMatches, safeFetch, validateUrl } from '../../src/lib/safe-fetch.ts';
 
 describe('SSRF protection', () => {
   it('classifies addresses', () => {
@@ -74,5 +74,39 @@ describe('safeFetch against a local fixture server', () => {
     await expect(safeFetch(`${base}/big`, opts)).rejects.toMatchObject({ reason: 'too_large' });
     await expect(safeFetch(`${base}/binary`, opts)).rejects.toMatchObject({ reason: 'bad_content_type' });
     await expect(safeFetch(`${base}/slow`, opts)).rejects.toMatchObject({ reason: 'timeout' });
+  });
+});
+
+describe('robots.txt patterns', () => {
+  it('match like Google: * is any run, $ anchors the end', () => {
+    const cases: Array<[string, string, boolean]> = [
+      ['/private', '/private/x', true],
+      ['/private', '/priv', false],
+      ['/*.json$', '/data.json', true],
+      ['/*.json$', '/data.json?x=1', false],
+      ['/*.json', '/data.json?x=1', true],
+      ['/a*b*c', '/axxbyyc', true],
+      ['/a*b*c', '/axxcyyb', false],
+      ['/a*b$', '/ab', true],
+      ['/a*ab$', '/ab', false],
+      ['/*', '/', true],
+      ['/$', '/', true],
+      ['/$', '/x', false],
+      ['*', '/anything', true],
+    ];
+    for (const [pattern, path, want] of cases) expect(robotsPatternMatches(pattern, path), `${pattern} ~ ${path}`).toBe(want);
+  });
+  it('take linear time on a rule built to backtrack', () => {
+    const rules = parseRobots('User-agent: *\nDisallow: /*a*a*a*a*a*a*a*a*b\n', 'DressItLinkPreview');
+    const t0 = performance.now();
+    expect(robotsAllows(rules, `/${'a'.repeat(2000)}`)).toBe(true);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
+});
+
+describe('blocked hosts', () => {
+  it('also with a trailing dot', () => {
+    for (const u of ['http://localhost./', 'http://ai.internal./x', 'http://vision.internal../', 'http://printer.local./']) expect(() => validateUrl(u), u).toThrow(FetchBlockedError);
+    expect(validateUrl('https://www.zara.com./es/').hostname).toBe('www.zara.com.');
   });
 });

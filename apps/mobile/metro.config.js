@@ -5,14 +5,15 @@
 //   Metro resolves exact file paths before trying extensions, so no extra
 //   resolver hook is needed; `sourceExts` already includes ts/tsx.
 const path = require('node:path');
-const { getDefaultConfig } = require('expo/metro-config');
+// Sentry's Expo config: Expo's defaults plus debug ids in bundles and source maps (symbolicated crashes).
+const { getSentryExpoConfig } = require('@sentry/react-native/metro');
 
 const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, '../..');
 
 const escape = (p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const config = getDefaultConfig(projectRoot);
+const config = getSentryExpoConfig(projectRoot);
 
 config.watchFolders = [workspaceRoot];
 config.resolver.nodeModulesPaths = [

@@ -1,3 +1,4 @@
+import { revokeAppleAuthorization } from '../../lib/apple-revoke.ts';
 import { STYLES, type ConsentDto, type ConsentKind, type PreferencesDto, type StyleId, type StyleProfileDto } from '@dressit/shared';
 import { DEFAULT_WEIGHTS, FEATURES } from '@dressit/stylist-engine';
 import type { AppContext } from '../../context.ts';
@@ -7,7 +8,8 @@ import { badRequest, unauthorized } from '../../lib/errors.ts';
 import { deleteUserFiles } from '../images/service.ts';
 import { verifyUserPassword } from '../auth/service.ts';
 
-export const CONSENT_VERSION = '2026-11';
+// 2026-12: image generation moved from the Mac and FASHN/fal.ai to Cloudflare Workers AI (consent text).
+export const CONSENT_VERSION = '2026-12';
 const CONSENT_KINDS: ConsentKind[] = ['terms', 'privacy', 'photo_processing', 'location', 'calendar', 'email_import', 'ai_assistant_external', 'analytics', 'marketing', 'ai_image_generation', 'avatar', 'visual_search_external'];
 
 export async function getPreferences(trx: Tx, userId: string): Promise<PreferencesDto> {
@@ -30,6 +32,7 @@ export async function getPreferences(trx: Tx, userId: string): Promise<Preferenc
     priorities: { comfort: pr.comfort ?? 0.34, elegance: pr.elegance ?? 0.33, practicality: pr.practicality ?? 0.33 },
     dayWindow: { start: p.day_start.slice(0, 5), end: p.day_end.slice(0, 5) },
     temperatureSensitivity: p.temperature_sensitivity,
+    studioPhotoQuality: p.studio_photo_quality === 'max' ? 'max' : 'standard',
   };
 }
 
@@ -61,6 +64,7 @@ export async function updatePreferences(trx: Tx, userId: string, patch: Partial<
   if (patch.dayWindow) set.day_start = patch.dayWindow.start;
   if (patch.dayWindow) set.day_end = patch.dayWindow.end;
   if (patch.temperatureSensitivity !== undefined) set.temperature_sensitivity = Math.max(-2, Math.min(2, Math.round(patch.temperatureSensitivity)));
+  if (patch.studioPhotoQuality) set.studio_photo_quality = patch.studioPhotoQuality;
   if (Object.keys(set).length) await trx.updateTable('user_preferences').set(set).where('user_id', '=', userId).execute();
   return getPreferences(trx, userId);
 }
@@ -122,9 +126,17 @@ export async function exportData(trx: Tx, userId: string): Promise<Record<string
   return out;
 }
 
-/** GDPR art. 17: permanent deletion of the account, its data and stored files. */
-export async function deleteAccount(ctx: AppContext, userId: string, password: string): Promise<void> {
-  if (!(await verifyUserPassword(ctx, userId, password))) throw unauthorized('Contraseña incorrecta.');
+/**
+ * GDPR art. 17: deletes the account and every personal row (cascade), file and, with Supabase Auth, the sign-in account.
+ * Local accounts confirm with their password; Supabase sessions with `confirm: true` (Apple asks that
+ * deleting an account take no more than confirming it in the app).
+ */
+export async function deleteAccount(ctx: AppContext, userId: string, input: { password?: string; confirm?: true; appleAuthorizationCode?: string }, fetcher: typeof fetch = fetch): Promise<void> {
+  if (ctx.supabase) {
+    if (input.confirm !== true) throw badRequest('Confirma que quieres eliminar la cuenta.');
+  } else if (!input.password || !(await verifyUserPassword(ctx, userId, input.password))) {
+    throw unauthorized('Contraseña incorrecta.');
+  }
   const keys = await withUser(ctx.db, userId, async (trx) => {
     const imgs = await trx.selectFrom('garment_images').select(['storage_key', 'thumb_storage_key']).execute();
     await audit(trx, null, 'user.deleted', undefined, { at: new Date().toISOString() });
@@ -132,4 +144,13 @@ export async function deleteAccount(ctx: AppContext, userId: string, password: s
     return imgs.flatMap((i) => [i.storage_key, i.thumb_storage_key]);
   });
   await deleteUserFiles(ctx, keys);
+  // Every other file of the user (catalogue photos, avatars, looks) lives under u/<id>/.
+  await ctx.storage.deletePrefix(`u/${userId}/`);
+  // Sign in with Apple: the app sends a fresh authorization code so the Apple authorization is revoked too.
+  // A failure is logged, not shown: the deletion itself is the user's right and has already happened.
+  if (input.appleAuthorizationCode) {
+    const r = await revokeAppleAuthorization(ctx.cfg, input.appleAuthorizationCode, fetcher);
+    if (r !== 'revoked') console.warn(`Sign in with Apple: revocation ${r} for a deleted account`);
+  }
+  await ctx.supabase?.deleteUser(userId);
 }

@@ -9,7 +9,6 @@ import { useCreateSpace, useDeleteSpace, useSpaces, useUpdateSpace } from '@/api
 import {
   Button,
   ChipGroup,
-  ConfirmDialog,
   Divider,
   EmptyState,
   Icon,
@@ -23,6 +22,7 @@ import {
   TextField,
   useToast,
 } from '@/components/ui';
+import { confirmAction } from '@/lib/dialogs';
 import { options, spaceKindLabel } from '@/lib/vocab';
 import { space, useTheme } from '@/theme';
 
@@ -40,7 +40,6 @@ export default function SpacesScreen() {
   const { t: tc } = useTranslation();
   const spaces = useSpaces();
   const [editing, setEditing] = useState<SpaceDto | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<SpaceDto | null>(null);
   const toast = useToast();
   const update = useUpdateSpace();
   const del = useDeleteSpace();
@@ -84,7 +83,19 @@ export default function SpacesScreen() {
                   first={i === 0}
                   last={i === sorted.length - 1}
                   onEdit={() => setEditing(s)}
-                  onDelete={() => setDeleting(s)}
+                  onDelete={() =>
+                    confirmAction({
+                      title: t('spaces.deleteTitle', { name: s.name }),
+                      message: t('spaces.deleteMessage'),
+                      destructive: true,
+                      confirmLabel: tc('actions.delete'),
+                      onConfirm: () =>
+                        del.mutate(s.id, {
+                          onSuccess: () => toast.show({ message: t('spaces.deleted'), tone: 'success' }),
+                          onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+                        }),
+                    })
+                  }
                   onUp={() => move(i, -1)}
                   onDown={() => move(i, 1)}
                 />
@@ -95,25 +106,6 @@ export default function SpacesScreen() {
       </QueryView>
 
       <SpaceSheet editing={editing} onClose={() => setEditing(null)} />
-      <ConfirmDialog
-        visible={!!deleting}
-        title={t('spaces.deleteTitle', { name: deleting?.name ?? '' })}
-        message={t('spaces.deleteMessage')}
-        destructive
-        confirmLabel={tc('actions.delete')}
-        loading={del.isPending}
-        error={del.isError ? errorMessage(del.error) : null}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() =>
-          deleting &&
-          del.mutate(deleting.id, {
-            onSuccess: () => {
-              setDeleting(null);
-              toast.show({ message: t('spaces.deleted'), tone: 'success' });
-            },
-          })
-        }
-      />
     </Screen>
   );
 }

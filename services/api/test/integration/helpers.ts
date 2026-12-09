@@ -22,7 +22,8 @@ import { WeatherService } from '../../src/modules/weather/service.ts';
 import { ComfyError, type ImageGenerator } from '../../src/modules/imagegen/generator.ts';
 import type { ParsedRegions, TryonService } from '../../src/modules/imagegen/tryon.ts';
 import type { CatalogPhotoProviders } from '../../src/modules/catalog-photo/service.ts';
-import { GenerationError, type PackshotGenerator } from '../../src/modules/catalog-photo/generate.ts';
+import { ComfyPackshot, GenerationError, MlxPackshot, type PackshotGenerator } from '../../src/modules/catalog-photo/generate.ts';
+import { GpuArbiter } from '../../src/modules/catalog-photo/gpu.ts';
 import type { SearchProvider, WebCandidate } from '../../src/modules/catalog-photo/search.ts';
 
 export type WeatherScenario = 'cold_rain' | 'hot' | 'mild' | 'down';
@@ -184,7 +185,7 @@ export function fakeVision(): VisionClient {
   // The cut-out garment keeps the photo's (mean) colour, like the real service.
   const cutout = (rgb: { r: number; g: number; b: number }) => sharp({ create: { width: 256, height: 320, channels: 4, background: { ...rgb, alpha: 1 } } }).png().toBuffer();
   return {
-    async analyze(image: Buffer, _mime: string, mode: 'single' | 'multi'): Promise<VisionAnalysis> {
+    async analyze(image: Buffer, _mime: string, mode: 'single' | 'multi', _max?: number, opts: { boxes?: Array<{ box: [number, number, number, number]; category?: string }> } = {}): Promise<VisionAnalysis> {
       visionState.calls++;
       if (visionState.down) throw unavailable('El servicio de análisis de imágenes no está disponible.');
       const stats = await sharp(image).stats();
@@ -204,7 +205,12 @@ export function fakeVision(): VisionClient {
         embedding: embed(image),
         embedding_model: 'fake-vision-test-double',
       });
-      const items = mode === 'multi' ? [item('camiseta', 'top'), item('vaquero', 'bottom')] : [item(visionState.subcategory, visionState.subcategory ? 'top' : null)];
+      // External boxes (garments located by the VLM): one item per box, the classifier still guessing "camiseta".
+      const items = opts.boxes
+        ? opts.boxes.map((b, i) => ({ ...item('camiseta', 'top'), bbox: b.box, box_index: i }))
+        : mode === 'multi'
+          ? [item('camiseta', 'top'), item('vaquero', 'bottom')]
+          : [item(visionState.subcategory, visionState.subcategory ? 'top' : null)];
       for (const it of items) it.cutout_png_base64 = (await cutout({ r: r!, g: g!, b: b! })).toString('base64');
       return { image: { width: 100, height: 100, sha256: 'x', phash: null }, items };
     },
@@ -230,32 +236,50 @@ export function fakeVision(): VisionClient {
      * a generated packshot fails presentation while `catalogState.failPresentation` > 0 and
      * fidelity while `catalogState.failFidelity` > 0.
      */
-    async catalogCheck(reference: Buffer, candidate: Buffer, opts: { kind: 'generated' | 'official'; category?: string | null }) {
-      catalogState.checks.push(opts.kind);
+    async catalogCheck(reference: Buffer, candidate: Buffer, opts: { kind: 'generated' | 'studio' | 'official'; category?: string | null }) {
+      catalogState.checks.push(opts.kind === 'studio' ? 'generated' : opts.kind);
+      await catalogState.onCheck?.(opts.kind);
+      const generated = opts.kind !== 'official';
       const mean = async (b: Buffer) => (await sharp(b).flatten({ background: '#ffffff' }).stats()).channels.slice(0, 3).map((c) => c.mean);
       const [a, b] = await Promise.all([mean(reference), mean(candidate)]);
       const diff = Math.max(...a.map((x, i) => Math.abs(x - b[i]!)));
-      const forcedFid = opts.kind === 'generated' && catalogState.failFidelity > 0 ? (catalogState.failFidelity--, true) : false;
+      const forcedFid = generated && catalogState.failFidelity > 0 ? (catalogState.failFidelity--, true) : false;
       const fidOk = diff < 30 && !forcedFid;
-      const presOk = !(opts.kind === 'generated' && catalogState.failPresentation > 0 && catalogState.failPresentation--);
+      const presOk = !(generated && catalogState.failPresentation > 0 && catalogState.failPresentation--);
       return {
         presentation: {
           background_l: 99, background_l_std: 0.2, background_chroma: 0.3, margin: 0.05, extent: 0.9,
           symmetry: presOk ? 0.96 : 0.71, tilt: 0.5, components: 1, neat: presOk ? 0.8 : 0.2, worn: 0.05,
-          passed: presOk, reasons: presOk ? [] : ['La prenda no está bien colocada: mangas, perneras o laterales no quedan simétricos.'], codes: presOk ? [] : ['asymmetric'],
+          passed: presOk, reasons: presOk ? [] : [catalogState.presentationCode === 'background' ? 'El fondo no es un fondo de estudio liso y claro.' : 'La prenda no está bien colocada: mangas, perneras o laterales no quedan simétricos.'], codes: presOk ? [] : [catalogState.presentationCode ?? 'asymmetric'],
         },
         fidelity: {
           similarity: fidOk ? 0.95 : 0.4, category: opts.category ?? 'top', subcategory: null, same_category: true, pattern: 'liso', reference_pattern: 'liso',
           palette_emd: fidOk ? 2 : 25, lightness_shift: 0, missing_colors: [], extra_colors: [], texture_chi2: 0.01,
           reference_text: null, candidate_text: null, text_match: null,
-          passed: fidOk, reasons: fidOk ? [] : ['Ha cambiado los colores de la prenda.'], codes: fidOk ? [] : ['color'],
+          passed: fidOk, reasons: fidOk ? [] : [catalogState.fidelityCode === 'type' ? 'Muestra otro tipo de prenda.' : 'Ha cambiado los colores de la prenda.'], codes: fidOk ? [] : [catalogState.fidelityCode ?? 'color'],
         },
         bbox: [0.05, 0.05, 0.95, 0.95],
         cutout_png_base64: (await sharp(candidate).png().toBuffer()).toString('base64'),
       };
     },
-    /** The person cut out: the whole photo, opaque (coverage 1). */
-    async matte(image: Buffer) {
+    /**
+     * The person cut out: the whole photo, opaque (coverage 1). `studio`: a studio photo cut out of its plain
+     * grey (the pixels of its corner's colour), counted in `catalogState.studioMattes`; fails while
+     * `catalogState.studioMatteDown`.
+     */
+    async matte(image: Buffer, _mime: string, opts: { studio?: boolean } = {}) {
+      if (opts.studio) {
+        catalogState.studioMattes = (catalogState.studioMattes ?? 0) + 1;
+        if (catalogState.studioMatteDown) throw unavailable('El servicio de análisis de imágenes no está disponible.');
+        const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        let kept = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] === data[0] && data[i + 1] === data[1] && data[i + 2] === data[2]) data[i + 3] = 0;
+          else kept++;
+        }
+        const cut = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+        return { png_base64: cut.toString('base64'), width: info.width, height: info.height, coverage: kept / (info.width * info.height) };
+      }
       const png = await sharp(image).ensureAlpha().png().toBuffer();
       const { width = 0, height = 0 } = await sharp(image).metadata();
       return { png_base64: png.toString('base64'), width, height, coverage: 1 };
@@ -288,9 +312,64 @@ export const catalogState: {
   checks: string[];
   failPresentation: number;
   failFidelity: number;
+  /** The code a forced failure reports (default asymmetric / color: soft ones, kept without a retry). */
+  presentationCode?: string;
+  fidelityCode?: string;
   ocr: string;
   generatorAvailable: boolean;
-} = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true };
+  /**
+   * The local vision-language model (MLX server) as seen by the API: null = not running (default, the
+   * vision detector is used); otherwise the garments it finds in any photo and what it says a studio
+   * photo shows.
+   */
+  vlm: null | { garments: Array<Record<string, unknown>>; identify: { name: string; category: string } };
+  /** The MLX server's fast try-on (`/v1/tryon`): the render it returns (null = server down), and the calls. */
+  mlxTryon: Buffer | null;
+  mlxTryonCalls: Array<{ garments: number; prompt: string }>;
+  /** The MLX server's studio photo (`/v1/edit`, the express photo made at import): null = not made. */
+  mlxEdit?: Buffer | null;
+  mlxEditPrompts?: string[];
+  /** The max-quality ComfyUI (Qwen-Image-Edit): whether it answers, what it draws in order (empty: it fails), the prompts it got. */
+  maxAvailable?: boolean;
+  maxOutputs?: Buffer[];
+  maxPrompts?: string[];
+  /** The GPU changing hands: «release mlx» (MLX /v1/release), «release comfy» (ComfyUI /free), «mlx <path>», «comfy run». */
+  gpuEvents?: string[];
+  /** Studio photos the vision service cut out (`/v1/matte` studio), and whether it fails to. */
+  studioMattes?: number;
+  studioMatteDown?: boolean;
+  /** Called as each catalogue check starts, to look at what the user sees while it runs. */
+  onCheck?: (kind: string) => Promise<void>;
+} = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [], mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [] };
+
+/** The MLX server's HTTP contract, answered from `catalogState.vlm` (503 while it is null). */
+export const fakeMlxFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = String(input);
+  const vlm = catalogState.vlm;
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  if (url.endsWith('/v1/release')) {
+    catalogState.gpuEvents?.push('release mlx');
+    return json({ released: true, active_gb: 0.1, seconds: 0.2 });
+  }
+  if (!url.endsWith('/health')) catalogState.gpuEvents?.push(`mlx ${new URL(url).pathname}`);
+  // Up only for the fast try-on tests: never used as a catalogue generator in tests (the fake fal.ai is).
+  if (url.endsWith('/health')) return catalogState.mlxTryon ? json({ ok: true }) : json({ ok: false }, 503);
+  if (url.endsWith('/v1/tryon')) {
+    if (!catalogState.mlxTryon) return json({ error: 'down' }, 503);
+    const body = JSON.parse(String(init?.body ?? '{}')) as { garments?: string[]; prompt?: string };
+    catalogState.mlxTryonCalls.push({ garments: body.garments?.length ?? 0, prompt: body.prompt ?? '' });
+    return new Response(new Uint8Array(catalogState.mlxTryon), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '20' } });
+  }
+  if (!vlm) return json({ error: 'down' }, 503);
+  if (url.endsWith('/v1/edit')) {
+    if (!catalogState.mlxEdit) return json({ error: 'not found' }, 404);
+    catalogState.mlxEditPrompts?.push((JSON.parse(String(init?.body ?? '{}')) as { prompt?: string }).prompt ?? '');
+    return new Response(new Uint8Array(catalogState.mlxEdit), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '4.5' } });
+  }
+  if (url.endsWith('/v1/garments')) return json({ items: vlm.garments, seconds: 0.1 });
+  if (url.endsWith('/v1/identify') || url.endsWith('/v1/describe')) return json({ ...vlm.identify, colour: '', whole: true });
+  return json({ error: 'not found' }, 404);
+}) as typeof fetch;
 
 export function fakeCatalogPhoto(): CatalogPhotoProviders {
   const lens: SearchProvider = {
@@ -331,7 +410,38 @@ export function fakeCatalogPhoto(): CatalogPhotoProviders {
       return { image, model: 'fake-packshot', costCents: 3.5 };
     },
   };
-  return { search: [lens, lykdat], generators: [gen] };
+  // The max-quality photo as production wires it (createCatalogPhotoProviders): Qwen-Image-Edit in a
+  // ComfyUI (here a fake one) and the MLX server taking turns on the GPU through a real GpuArbiter.
+  let mlx: MlxPackshot | null = null;
+  let maxQuality: ComfyPackshot | null = null;
+  const gpu = new GpuArbiter({ release: { mlx: async () => mlx?.release(), comfy: async () => maxQuality?.release() } });
+  const qwen: ImageGenerator = {
+    async info() {
+      const on = catalogState.maxAvailable !== false;
+      return { available: on, studio: on, avatar: false, reason: on ? null : 'El generador de imágenes no responde ahora mismo.', models: { studio: 'fake-qwen', avatar: null } };
+    },
+    async avatar() {
+      throw new ComfyError('no debe llamarse', false);
+    },
+    async runWorkflow() {
+      throw new ComfyError('no debe llamarse', false);
+    },
+    async run(_name, _images, values) {
+      catalogState.gpuEvents?.push('comfy run');
+      catalogState.maxPrompts?.push(String(values.PROMPT));
+      const image = catalogState.maxOutputs?.shift();
+      if (!image) throw new ComfyError('fallo simulado del modelo de máxima calidad', false);
+      return image;
+    },
+    hasWorkflow: () => true,
+    workflowModel: () => 'fake-qwen',
+    async free() {
+      catalogState.gpuEvents?.push('release comfy');
+    },
+  };
+  maxQuality = new ComfyPackshot(qwen, 'packshot', true, { gpu, requires: ['PACKSHOT_MAX_QUALITY_URL'] });
+  mlx = new MlxPackshot({ url: 'http://mlx.test', timeoutMs: 5000, fetcher: fakeMlxFetch, gpu });
+  return { search: [lens, lykdat], generators: [gen, mlx], maxQuality };
 }
 
 /** Local fixture "store" serving synthetic product pages (not copied from any retailer). */
@@ -367,7 +477,8 @@ export async function startFixtureStore(): Promise<{ base: string; close: () => 
   return { base, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-export async function setupApp() {
+/** `env` overrides settings for one test file (e.g. billing enforced). */
+export async function setupApp(env: Record<string, string> = {}) {
   const adminUrl = process.env.DATABASE_ADMIN_URL;
   if (!adminUrl || !/dressit_test/.test(adminUrl)) throw new Error('Los tests de integración requieren DATABASE_TEST_ADMIN_URL apuntando a dressit_test');
   await migrate(adminUrl, () => undefined);
@@ -377,7 +488,8 @@ export async function setupApp() {
   await admin.query(`truncate users, retailers, catalog_products, weather_snapshots, catalog_sync_runs cascade`);
   await admin.end();
   const storageDir = mkdtempSync(join(tmpdir(), 'dressit-test-'));
-  const cfg = loadConfig({ ...process.env, STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LINK_IMPORT_ALLOW_PRIVATE: 'true', NODE_ENV: 'test', TRYON_MIN_SIMILARITY: '-1' });
+  // The local .env may tune the visual search (fewer queries, a lower daily cap): the tests assume the defaults.
+  const cfg = loadConfig({ ...process.env, CATALOG_SEARCH_QUERIES: 'crop,full', CATALOG_DAILY_SEARCHES_PER_USER: '40', STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LINK_IMPORT_ALLOW_PRIVATE: 'true', NODE_ENV: 'test', TRYON_MIN_SIMILARITY: '-1', ...env });
   const { db: weatherDb } = createDb(cfg.DATABASE_URL, 2);
   const queue = new InlineJobQueue(1);
   const built = await buildApp({ cfg, queue, inlineWorker: true, overrides: { weather: new WeatherService(weatherDb, undefined, fakeWeatherFetch as typeof fetch), vision: fakeVision(), imagegen: fakeImageGenerator(), tryon: fakeTryon(), catalogPhoto: fakeCatalogPhoto() } });

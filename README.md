@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/evidence/ios/01-inicio-tiempo.jpg" alt="DressIt home screen on an iPhone: greeting, today's forecast for Madrid (6–10 °C, rain from 13:00 to 17:00) and the first outfit of the day" width="280">
+<img src="docs/readme/pantallas.png" alt="Three DressIt screens on an iPhone: Home with the day's forecast for Madrid and an outfit for university; reviewing a new garment with its AI studio photo and the attributes it detected; Discover with the wardrobe gap that would add the most outfits" width="760">
 
 # DressIt
 
@@ -17,8 +17,8 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)
 ![Python](https://img.shields.io/badge/vision-PyTorch-EE4C2C?logo=pytorch&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-365-brightgreen)
 
+[Website](https://ale-newport.github.io/DressIt/) ·
 [What it is](#what-it-is) ·
 [The honest part](#the-honest-part) ·
 [Getting started](#getting-started) ·
@@ -47,24 +47,30 @@ The app, its copy and its recommendations are in **Spanish**; the first market i
 
 | | |
 |---|---|
-| 📸 **Digitise** | Camera, gallery or batches; several garments per photo; background removed; duplicates caught; confidence on every attribute |
-| 🧥 **Wardrobe** | Search and filters, laundry / lent / stored states, spaces, tags, bulk edit, cost per wear, statistics |
-| ☔️ **Dress for the day** | Complete outfits for the weather from when you leave home until you get back and for your plans, with the reasons, a removable layer when it warms up, rain protection when it rains |
-| 🔁 **Learns from you** | Accept, reject, rate, swap one piece, "I wore it": a ranking model updated by your feedback, visible in your profile |
-| 🗓️ **Plan** | Week and month planner with conflict detection, "suggest my week", trip capsules with a packing list |
-| 🛍️ **Shop with judgement** | Wardrobe gaps ("with a black bag you could make 6 new outfits"), try a product against your wardrobe before buying, never pushes near-duplicates |
-| 💬 **Ask** | "¿Qué me pongo mañana para ir a trabajar?", "viaje de cuatro días a Madrid" — answered by calling the same functions as the app, with no paid AI required |
-| 🏷️ **Catalogue photos** | A wrinkled T-shirt on the bed becomes a professional product photo: first the store's official photo of that very garment (reverse image search with Google Lens, Cloud Vision, Lykdat and the authorised catalogues, verified so a lookalike is never taken for it), otherwise an AI packshot with the garment laid out — sleeves and legs extended, front view, white background — checked for fidelity and arrangement, retried with corrections, and chosen by you next to your own photo |
-| ✨ **Avatar** | Optional generative AI (open, commercially licensed models on our own server): you wearing the day's outfit, always labelled as AI-generated and shown next to the real thing |
-| 🧠 **Apple Intelligence** | On compatible iPhones, Apple's on-device model helps the assistant understand you, summarises your wardrobe and describes a garment from its photo — all on the phone, and never deciding anything on its own |
-| 🔒 **Private** | Location rounded to ~1 km, photos stripped of EXIF/GPS and processed on our own servers, GDPR export and deletion |
+| **Digitise** | Camera, gallery or batches; several garments per photo; background removed; duplicates caught; confidence on every attribute |
+| **Wardrobe** | Search and filters, laundry / lent / stored states, spaces, tags, bulk edit, cost per wear, statistics |
+| **Dress for the day** | Complete outfits for the weather from when you leave home until you get back and for your plans, with the reasons, a removable layer when it warms up, rain protection when it rains |
+| **Learns from you** | Accept, reject, rate, swap one piece, "I wore it": a ranking model updated by your feedback, visible in your profile |
+| **Plan** | Week and month planner with conflict detection, "suggest my week", trip capsules with a packing list |
+| **Shop with judgement** | Wardrobe gaps ("with a black bag you could make 6 new outfits"), try a product against your wardrobe before buying, never pushes near-duplicates |
+| **Ask** | "¿Qué me pongo mañana para ir a trabajar?", "viaje de cuatro días a Madrid" — answered by calling the same functions as the app, with no paid AI required |
+| **Catalogue photos** | A wrinkled T-shirt on the bed becomes a professional product photo: first the store's official photo of that very garment (reverse image search with Google Lens, Cloud Vision, Lykdat and the authorised catalogues, verified so a lookalike is never taken for it), otherwise an AI packshot with the garment laid out — sleeves and legs extended, front view, white background — checked for fidelity and arrangement, retried with corrections, and chosen by you next to your own photo |
+| **Avatar** | Optional generative AI (open, commercially licensed models on our own server): you wearing the day's outfit, always labelled as AI-generated and shown next to the real thing |
+| **Apple Intelligence** | On compatible iPhones, Apple's on-device model helps the assistant understand you, summarises your wardrobe and describes a garment from its photo — all on the phone, and never deciding anything on its own |
+| **Private** | Location rounded to ~1 km, photos stripped of EXIF/GPS and processed only by DressIt's own services, GDPR export and deletion |
+
+### From a photo at home to a catalogue photo
+
+A garment photographed on the floor, the bed or a washing line becomes a clean studio photo: laid out,
+front view, plain background, checked against your photo for colour, texture and details before it is
+offered. Your own photo is always kept, and the generated one is labelled as AI-made.
 
 <p align="center">
-  <img src="docs/evidence/ios/02-revision-deteccion.jpg" alt="Review screen: a floral dress cut out of a street photo, with category, type, pattern, style and season and a confidence badge on each" width="160">
-  <img src="docs/evidence/ios/03-armario.jpg" alt="Wardrobe grid with ten garments shown as background-free cut-outs" width="160">
-  <img src="docs/evidence/ios/04-conjunto-flatlay.jpg" alt="Outfit flat lay for a cold, rainy day: puffer, T-shirt, chunky cardigan, jeans, scarf, beanie and flats" width="160">
-  <img src="docs/evidence/ios/06-descubrir-huecos.jpg" alt="Discover: no licensed catalogue connected yet, and a wardrobe gap that would add six outfits" width="160">
-  <img src="docs/evidence/ios/07-asistente-viaje.jpg" alt="Assistant answering a request for a four-day trip to Madrid with a seven-piece capsule" width="160">
+  <img src="docs/readme/foto-estudio.png" alt="Two before-and-after pairs: a camel cable-knit cardigan photographed on a green floor next to a string of lights becomes a studio photo on light grey; jeans hanging from a washing line become a studio photo of the jeans laid flat" width="760">
+</p>
+
+<p align="center">
+  <img src="docs/readme/prendas-estudio.png" alt="Five studio photos made by DressIt: light-wash jeans, a camel cable-knit cardigan, a navy and cream patterned jumper, a navy and red tartan pleated skirt and a camel cardigan" width="760">
 </p>
 
 ---
@@ -78,10 +84,10 @@ catalogue, and to light up when one is connected:
 
 | Route | Status today |
 |---|---|
-| Paste a product link, read on the server | ✅ Springfield, Cortefiel, Pedro del Hierro, Nike — measured on 2026-11-24 |
-| Paste a link for the other 15 stores (Zara and Inditex, El Corte Inglés, Mango, H&M, Zalando, Decathlon, adidas…) | ⛔ they block automated reads (403/429); DressIt does **not** work around that |
-| Open the page in the in-app browser or share it from Safari | ✅ the app reads the product data from the page *you* are viewing |
-| Licensed catalogues for search, Discover and visual search | ⏳ connectors ready for Awin, Rakuten, Tradedoubler and CJ; waiting for each store to approve DressIt (step-by-step: [`docs/conectar-tiendas.md`](docs/conectar-tiendas.md)) |
+| Paste a product link, read on the server | Works: Springfield, Cortefiel, Pedro del Hierro, Nike — measured on 2026-11-24 |
+| Paste a link for the other 15 stores (Zara and Inditex, El Corte Inglés, Mango, H&M, Zalando, Decathlon, adidas…) | Blocked: they block automated reads (403/429); DressIt does **not** work around that |
+| Open the page in the in-app browser or share it from Safari | Works: the app reads the product data from the page *you* are viewing |
+| Licensed catalogues for search, Discover and visual search | Waiting: connectors ready for Awin, Rakuten, Tradedoubler and CJ; waiting for each store to approve DressIt (step-by-step: [`docs/conectar-tiendas.md`](docs/conectar-tiendas.md)) |
 
 Every store field carries where it came from and when it was verified; prices
 older than 24 h are shown as unverified; inferred values (type, colour) are
@@ -142,7 +148,7 @@ Apple team — see [`docs/mobile.md`](docs/mobile.md). With Docker:
 
 ```mermaid
 flowchart LR
-  App["📱 apps/mobile<br/>Expo · React Native · TS"] -- "HTTPS /v1" --> API
+  App["apps/mobile<br/>Expo · React Native · TS"] -- "HTTPS /v1" --> API
   subgraph Backend
     API["services/api<br/>Fastify · Node 24"] --- Engine[["packages/stylist-engine<br/>pure TypeScript"]]
     API --> Queue[(Redis · BullMQ)] --> Vision["services/vision<br/>FastAPI · PyTorch"]
@@ -161,7 +167,9 @@ flowchart LR
 | `packages/stylist-engine` | Deterministic recommendation engine: CIELAB/CIEDE2000 colour harmony on the painter's wheel, an ISO 9920 clothing-insulation model across the day, a logistic ranking model updated online by feedback, MMR diversity, explanations derived from score contributions, marginal utility of purchases |
 | `services/vision` | Marqo-FashionSigLIP (embeddings, zero-shot attributes with calibrated abstention), Grounding DINO + SAM 2.1 (several garments per photo), rembg (background removal), EasyOCR (receipts and labels) |
 | `services/tryon` | Virtual try-on: FASHN VTON v1.5 dresses the user's saved avatar one garment at a time (inner to outer layers, cached per step), Sapiens2 body parsing for the clothing mask and the fidelity check |
-| `services/imagegen` | ComfyUI server with Qwen-Image-Edit-2511 workflows: catalogue packshots of garments (re-arranged flat lay / ghost mannequin), shoes/accessories pass and extra avatar views |
+| `services/imagegen` | Studio photos of garments: an MLX server on Apple silicon (FLUX.2 klein 4B to draw, a Qwen vision-language model to describe and check), with ComfyUI and Qwen-Image-Edit-2511 as an optional maximum-quality mode; extra avatar views |
+| `infra/cloudflare` | The cloud setup, so the app works with the Mac off: a Worker in front of containers for the API and the vision service, Workers AI for the image and language models, R2 for photos and Supabase (EU) for PostgreSQL. Staging is deployed; production is not yet ([`docs/cloud.md`](docs/cloud.md)) |
+| `apps/web` | The public website with the legal and support pages, published on [GitHub Pages](https://ale-newport.github.io/DressIt/) |
 | `packages/shared` | Domain vocabulary (garments, colours, materials, occasions with clo and formality values) and the typed API contract shared by app and server |
 
 Why each choice was made: [`docs/adr/`](docs/adr/README.md). Engine internals:
@@ -177,8 +185,9 @@ and evaluation: [`docs/vision.md`](docs/vision.md).
   that sets the user; a test proves another user's rows are invisible over HTTP
   and over raw SQL.
 - Photos are re-encoded on upload (EXIF and GPS removed), stored per user and
-  served only through short-lived signed URLs. They are analysed on our own
-  servers and never sent to a third party or used to train external models.
+  served only through short-lived signed URLs. They are analysed by DressIt's own
+  services (on our server, or in the cloud setup on Cloudflare,
+  which processes them on DressIt's behalf) and never used to train external models.
 - Location is rounded to ~1 km on the device; only title, time and place of
   calendar events are read, and only with consent.
 - Product-link import cannot be pointed at internal networks: every resolved
@@ -198,13 +207,15 @@ pnpm typecheck && pnpm test
 cd services/vision && VISION_BACKEND=stub uv run pytest -q
 ```
 
-| Suite | Tests | Covers |
-|---|---|---|
-| `apps/mobile` | 81 | API client (token refresh, errors), components, accessibility, screens against recorded API responses, regressions found in the simulator, catalogue photo card (compare, choose, accept warnings, regenerate, ask for another photo) |
-| `services/api` | 152 | Catalogue photo pipeline (reverse-search and generator adapters against their documented contracts, exact vs possible matches, retries with corrections, cache, limits, choice applied to the wardrobe), Catalogue connectors against synthetic feeds and mocked APIs, the on-device assistant reading grounded in the text, and integration tests against a real PostgreSQL with RLS: only available garments in outfits, weather changes recommendations, feedback changes the ranking, no near-duplicate purchases, stale prices flagged, users never mixed, providers going down |
-| `packages/stylist-engine` | 24 | Determinism, complete outfits, whole-day weather, formality, learning, purchase utility, 1,500-garment wardrobe |
-| `packages/shared` | 20 | CIEDE2000 against published reference values, colour families, vocabulary integrity |
-| `services/vision` | 88 | Colour extraction, perceptual hashing, HTTP contract, abstention thresholds, catalogue photo check (background removal alone is not a packshot, symmetry, tilt, pose-invariant colour/texture/text fidelity) |
+| Suite | Covers |
+|---|---|
+| `apps/mobile` | API client (token refresh, errors), components, accessibility, screens against recorded API responses, regressions found in the simulator, catalogue photo card (compare, choose, accept warnings, regenerate, ask for another photo) |
+| `services/api` | Catalogue photo pipeline (reverse-search and generator adapters against their documented contracts, exact vs possible matches, retries with corrections, cache, limits, choice applied to the wardrobe), Catalogue connectors against synthetic feeds and mocked APIs, the on-device assistant reading grounded in the text, and integration tests against a real PostgreSQL with RLS: only available garments in outfits, weather changes recommendations, feedback changes the ranking, no near-duplicate purchases, stale prices flagged, users never mixed, providers going down |
+| `packages/stylist-engine` | Determinism, complete outfits, whole-day weather, formality, learning, purchase utility, 1,500-garment wardrobe |
+| `packages/shared` | CIEDE2000 against published reference values, colour families, vocabulary integrity |
+| `services/vision` | Colour extraction, perceptual hashing, HTTP contract, abstention thresholds, catalogue photo check (background removal alone is not a packshot, symmetry, tilt, pose-invariant colour/texture/text fidelity) |
+| `infra/cloudflare` | Routing at the edge, which secrets each container gets, the Workers AI monthly cap, request limits |
+| `apps/web` | Page rendering, links under the site's base path, the pre-launch noindex, the App Store badge rules |
 
 Evidence from real services, with dates and raw numbers, in
 [`docs/evidence/`](docs/evidence/): store link import against 19 Spanish store
@@ -231,7 +242,9 @@ The technical documentation is in Spanish.
 | Stores and catalogues | [`docs/comercios.md`](docs/comercios.md) |
 | Privacy and security | [`docs/privacidad-seguridad.md`](docs/privacidad-seguridad.md) |
 | Mobile app | [`docs/mobile.md`](docs/mobile.md) |
-| Deployment and app stores | [`docs/despliegue.md`](docs/despliegue.md) |
+| Deployment and app stores | [`docs/despliegue.md`](docs/despliegue.md) · cloud: [`docs/cloud.md`](docs/cloud.md), [`docs/costes-nube.md`](docs/costes-nube.md), [`docs/limitaciones-nube.md`](docs/limitaciones-nube.md) |
+| Website | [`docs/web.md`](docs/web.md) · [ale-newport.github.io/DressIt](https://ale-newport.github.io/DressIt/) |
+| Test on an iPhone with TestFlight (backend hosted on this Mac) | [`docs/testflight.md`](docs/testflight.md) |
 | Research (stack, competitors, stores) | [`docs/research/`](docs/research/) |
 | Roadmap · limitations | [`docs/roadmap.md`](docs/roadmap.md) · [`docs/limitaciones.md`](docs/limitaciones.md) |
 
@@ -254,3 +267,9 @@ weights are downloaded at runtime under their own licences, listed in
 [`docs/vision.md`](docs/vision.md), [`docs/generacion-imagenes.md`](docs/generacion-imagenes.md) and
 [`docs/probador-virtual.md`](docs/probador-virtual.md); evaluation photos are fetched from their
 sources with the credits in `services/vision/eval/manifest.csv`.
+
+The garment images and app screens in this README were made by DressIt from openly licensed photos on
+Flickr and Wikimedia Commons (CC BY 2.0, CC BY-SA 2.0 and CC BY-SA 4.0). Author, source and licence for
+each one: [website credits](https://ale-newport.github.io/DressIt/credits/)
+([source](apps/web/credits/index.html)). Images derived from CC BY-SA photos are shared under the same
+licence.

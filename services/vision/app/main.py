@@ -25,12 +25,13 @@ from PIL import Image
 
 from .config import VERSION, get_settings
 from .imaging import ImageDecodeError, decode_image, encode_png_base64
+from .memory import container_memory
 from .models import get_backend
 from .ocr import group_lines
 from .pipeline.analyze import analyze_image
 from .pipeline.catalog_check import check_catalog_photo
 from .pipeline.compare import compare_cutouts
-from .pipeline.masks import decontaminate_cutout
+from .pipeline.masks import clean_mask, decontaminate_cutout, make_cutout
 from .pipeline.refine_points import segment_with_points
 from .pipeline.classify import get_heads
 from .pipeline.search import embed_text_queries, embed_whole_image
@@ -124,6 +125,7 @@ def health() -> HealthResponse:
         backend=backend.name,
         models=backend.models_status(),
         version=VERSION,
+        memory=container_memory(),
     )
 
 
@@ -133,7 +135,10 @@ def analyze(
     mode: str = Form("single"),
     max_items: int = Form(8),
     normalize: bool = Form(True),
+    boxes: str | None = Form(None),
 ) -> AnalyzeResponse | JSONResponse:
+    """``boxes``: optional JSON list ``[{"box": [x0, y0, x1, y1], "category": str}]`` (0–1) of garments
+    already located by a vision-language model; they replace the detector (see analyze_image)."""
     settings = get_settings()
     # Already-processed images (AI studio photos) keep their pixels: no WB/exposure correction.
     if not normalize:
@@ -146,6 +151,27 @@ def analyze(
             "invalid_max_items",
             f"max_items debe estar entre 1 y {settings.max_items_limit}.",
         )
+    located = None
+    if boxes:
+        try:
+            located = json.loads(boxes)
+            if not isinstance(located, list) or len(located) > settings.max_items_limit:
+                raise ValueError
+            for b in located:
+                bx = b["box"]
+                if len(bx) != 4 or not all(
+                    isinstance(v, (int, float))
+                    and not isinstance(v, bool)
+                    and 0.0 <= v <= 1.0
+                    for v in bx
+                ):
+                    raise ValueError
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ApiError(
+                422,
+                "invalid_boxes",
+                "boxes debe ser una lista de {box: [x0, y0, x1, y1] entre 0 y 1}.",
+            ) from exc
     data = _read_upload(file)
     with _slots:
         result = analyze_image(
@@ -154,6 +180,7 @@ def analyze(
             max_items=max_items,
             backend=get_backend(),
             settings=settings,
+            boxes=located,
         )
     return JSONResponse(result)
 
@@ -186,16 +213,27 @@ def segment_points(
 
 
 @app.post("/v1/matte", responses=ERRORS)
-def matte(file: UploadFile = File(...)) -> JSONResponse:
-    """Salient-subject matte (a person for avatar backgrounds): RGBA PNG with clean edges."""
+def matte(file: UploadFile = File(...), studio: bool = Form(False)) -> JSONResponse:
+    """Salient-subject matte (a person for avatar backgrounds): RGBA PNG with clean edges.
+
+    ``studio``: a generated studio photo (one item on plain light grey) cut out as the catalogue check
+    cuts the final one, uncropped: the studio matting model, which keeps the white and cream garments
+    the salient-subject model fades into the grey, without specks or the contact shadow, and opaque inside
+    (a white stripe the model is unsure of is not left half see-through)."""
     data = _read_upload(file)
     decoded = decode_image(data)
     settings = get_settings()
     with _slots:
-        prob = get_backend().remove_background(decoded.rgb)
+        backend = get_backend()
+        prob = np.clip(backend.matte_studio(decoded.rgb) if studio else backend.remove_background(decoded.rgb), 0, 1)
     rgb = np.asarray(decoded.rgb)
-    alpha = (np.clip(prob, 0, 1) * 255).round().astype(np.uint8)
-    rgba = Image.fromarray(np.dstack([rgb, alpha]), mode="RGBA")
+    if studio:
+        h, w = prob.shape
+        rgba = make_cutout(rgb, prob, clean_mask(prob, 0.5), (0, 0, w, h), padding=0.0, max_side=max(w, h), solid=True)
+        alpha = np.asarray(rgba)[:, :, 3]
+    else:
+        alpha = (prob * 255).round().astype(np.uint8)
+        rgba = Image.fromarray(np.dstack([rgb, alpha]), mode="RGBA")
     if settings.decontaminate_edges:
         rgba = decontaminate_cutout(rgba)
     return JSONResponse(
@@ -233,12 +271,18 @@ def catalog_check(
     category: str | None = Form(None),
     subcategory: str | None = Form(None),
     ocr: bool = Form(False),
+    colour_fix: bool = Form(True),
+    partial: bool = Form(False),
+    light: bool = Form(False),
+    extra_check: bool = Form(True),
 ) -> JSONResponse:
     """Catalogue photo check: is ``candidate`` (an AI packshot or an official store photo) a
     professional product photo, and is it the same garment as ``reference`` (the real cutout,
     RGBA PNG)? Independent of how the garment is arranged."""
-    if kind not in {"generated", "official"}:
-        raise ApiError(422, "invalid_kind", "kind debe ser 'generated' u 'official'.")
+    if kind not in {"generated", "studio", "official"}:
+        raise ApiError(
+            422, "invalid_kind", "kind debe ser 'generated', 'studio' u 'official'."
+        )
     try:
         ref = Image.open(io.BytesIO(_read_upload(reference)))
         ref.load()
@@ -257,6 +301,10 @@ def catalog_check(
             backend=get_backend(),
             settings=get_settings(),
             ocr=ocr,
+            colour_fix=colour_fix,
+            partial=partial,
+            light=light,
+            extra_check=extra_check,
         )
     return JSONResponse(result.to_dict())
 

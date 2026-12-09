@@ -1,6 +1,8 @@
 import type { CatalogPhotoChoiceRequest, CatalogPhotoDto, CatalogPhotoRequest, CatalogPhotoServiceStatusDto } from '@dressit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { trackGeneration } from '@/lib/analytics';
+
 import { api } from '../client';
 import { invalidateWardrobe } from './garments';
 import { qk } from '../keys';
@@ -8,6 +10,7 @@ import { qk } from '../keys';
 const ACTIVE = new Set(['queued', 'searching', 'generating']);
 /** Search takes seconds; a generated packshot 10 s – 3 min: poll while it is being prepared. */
 const poll = (job: CatalogPhotoDto | null | undefined) => (job && ACTIVE.has(job.status) ? 4000 : false);
+const SUCCEEDED = new Set(['ready', 'confirmed']);
 
 /** Which search engines and generators this server has configured (no secrets). */
 export function useCatalogPhotoStatus() {
@@ -16,18 +19,29 @@ export function useCatalogPhotoStatus() {
 
 /** The garment's latest catalogue photo job (null when none was ever made). */
 export function useGarmentCatalogPhoto(garmentId: string, enabled = true) {
+  const qc = useQueryClient();
+  const queryKey = ['catalog-photo', 'garment', garmentId];
   return useQuery({
-    queryKey: ['catalog-photo', 'garment', garmentId],
-    queryFn: () => api.get<CatalogPhotoDto | null>(`/v1/garments/${garmentId}/catalog-photo`),
+    queryKey,
+    queryFn: async () => {
+      const job = await api.get<CatalogPhotoDto | null>(`/v1/garments/${garmentId}/catalog-photo`);
+      trackGeneration('catalog_photo', qc.getQueryData<CatalogPhotoDto | null>(queryKey), job, ACTIVE, SUCCEEDED);
+      return job;
+    },
     enabled,
     refetchInterval: (q) => poll(q.state.data),
   });
 }
 
 export function useCatalogPhoto(id: string | null | undefined) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ['catalog-photo', id],
-    queryFn: () => api.get<CatalogPhotoDto>(`/v1/catalog-photos/${id}`),
+    queryFn: async () => {
+      const job = await api.get<CatalogPhotoDto>(`/v1/catalog-photos/${id}`);
+      trackGeneration('catalog_photo', qc.getQueryData<CatalogPhotoDto>(['catalog-photo', id]), job, ACTIVE, SUCCEEDED);
+      return job;
+    },
     enabled: !!id,
     refetchInterval: (q) => poll(q.state.data),
   });

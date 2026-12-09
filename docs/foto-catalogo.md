@@ -44,11 +44,18 @@ Evidencia: [evidence/foto-catalogo-2026-11-24.md](evidence/foto-catalogo-2026-11
  6 ¿información suficiente? (prenda no cortada por el encuadre) ── no ──▶ pide otra foto
                 │ sí                                                    (o «Generar de todos modos»)
                 ▼
-   packshot generativo: FASHN → fal.ai → ComfyUI (el primero configurado; los demás de reserva)
+   nombre, descripción de la prenda completa y rasgos que su foto debe conservar (Qwen3.5-35B-A3B
+   local, desde la importación; partes ocultas incluidas: una prenda vista en parte se reconstruye)
                 ▼
- 7 control automático (visión /v1/catalog/check): presentación + fidelidad
- 8 ¿falla? reintento con correcciones (hasta PACKSHOT_MAX_ATTEMPTS = 3; el último con el proveedor
-   de reserva) → si sigue fallando, se pide intervención del usuario con los motivos
+   foto de estudio desde la foto original: FASHN → fal.ai → MLX (el primero configurado; los demás
+   de reserva). En local, FLUX.2 klein 4B en MLX, 14-22 s
+                ▼
+ 7 control automático (visión /v1/catalog/check, kind=studio): recorte con BiRefNet, color igualado
+   a la prenda real, presentación + fidelidad; Qwen3.5 comprueba que sea la misma clase de prenda y
+   que conserve largo, mangas, capucha, cordones, estampado, encaje y cinta
+ 8 ¿falla? reintento con correcciones y con cómo debe ser la prenda (hasta PACKSHOT_MAX_ATTEMPTS = 3;
+   si klein sigue dibujando otra cosa, el último limpia el recorte real de la prenda) → si sigue
+   fallando, se pide intervención del usuario con los motivos
                 ▼
  9 la app muestra Original / Oficial / Generada (según corresponda)
 10 el usuario elige → se actualiza la foto principal de la prenda
@@ -131,20 +138,288 @@ una tienda sin acuerdo con ella es una zona gris. `OFFICIAL_PHOTO_WEB_IMAGES=non
 
 ## 3. Prioridad 2: foto de estudio con IA
 
+### Frente a ALTA (diciembre de 2026)
+
+Comparación con las 29 prendas del PDF de ALTA del dueño, jueces ciegos al mismo tamaño y la misma
+postproducción para todas las variantes (detalle, experimentos A-F y cómo reproducirlo en
+[evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md)):
+
+- **Calidad igual que ALTA, no mejor de forma demostrable**: 5,26 frente a 5,18 de nota global, casos 17 a 12,
+  intervalo del 95 % de la diferencia de −0,64 a +0,77. DressIt gana en realismo, presentación, estampado,
+  textura y color; ALTA, en forma, detalles, texto y en inventar menos.
+- **Cambios en producción**: solo se repite la foto por fallos graves (`PACKSHOT_RETRY_ON`: otra prenda,
+  prendas añadidas, puesta, sin fondo de estudio, cortada); el OCR solo se compara cuando puede pedir otro
+  intento; los tonos se nombran sin «taupe» ni «greige»; la segunda mirada del VLM
+  (`PACKSHOT_VLM_VERIFY`) y el recorte de Apple Vision (`VISION_STUDIO_MATTE_APPLE`) quedan apagados. Fotos
+  listas sin preguntar al usuario: de 20 a 27 de 29.
+- **5 s por foto final: no se alcanza** en este Mac. Cada paso de difusión a 832×1040 cuesta 5-10 s; lo que
+  baja de 5 s (512×640 en 2 pasos, o el LoRA de destilación Sana-Sprint en 1 paso) es claramente peor que ALTA.
+- **La mejor calidad medida es Qwen-Image-Edit-2511** (ComfyUI, GGUF Q4_K_M + Lightning, 4 pasos): +0,86 por caso
+  frente a la foto de klein de producción (de +0,15 a +1,60) y +0,83 frente a ALTA (de −0,10 a +1,72). Pero tarda
+  170 s de mediana por imagen y no cabe en memoria junto al servidor MLX: es un **modo opcional** (abajo).
+
+### Máxima calidad, opcional (diciembre de 2026)
+
+Quien la elige en **Perfil → Fotos de catálogo → Máxima calidad** recibe la foto final de cada prenda nueva
+hecha con Qwen-Image-Edit-2511 en lugar de klein. Una prenda suelta también puede rehacerse así desde su
+tarjeta de foto de catálogo («Máxima calidad»). Por defecto, todo sigue en estándar (klein).
+
+- **Qué cambia para el usuario**: la foto final tarda unos 5 minutos (4,3-6,5) en lugar de alrededor de uno,
+  medido de principio a fin por la API ([evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md), §6).
+  La vista previa exprés llega en segundos solo si no hay ninguna foto de Qwen en marcha; si la hay, espera a
+  que acabe. En la prenda pone «Máxima calidad». Una foto rehecha a petición no sustituye a la actual hasta
+  que el usuario la elige; la de una prenda nueva se aplica sola si pasa la comprobación, como en estándar.
+- **El mismo prompt que klein**, palabra por palabra, como se midió frente a ALTA. Incluye la frase sobre un
+  primer plano, aunque Qwen solo recibe la foto. Sin esa frase, o pasándole también el primer plano, no se
+  ha medido.
+- **Si falla**: un intento de Qwen (`PACKSHOT_MAX_QUALITY_ATTEMPTS`). Si dibuja otra prenda (fallo grave), el
+  siguiente intento lo hace klein. Si ComfyUI no responde, la foto se hace en estándar. Nunca se queda sin foto,
+  y la app avisa: «No se pudo hacer en máxima calidad: esta es la foto estándar». Si ComfyUI tarda más del
+  doble de lo previsto (`PACKSHOT_MAX_QUALITY_MINUTES` × 2), falla (también si rechaza la foto, como cuando
+  falta un modelo tras una actualización) o no puede liberar su memoria, deja de ofrecerse 15 minutos:
+  mientras tanto, no le quita la GPU al MLX para nada.
+- **Una GPU para dos servidores** ([`gpu.ts`](../services/api/src/modules/catalog-photo/gpu.ts)): ComfyUI con
+  Qwen (~22 GB) y el servidor MLX (~36 GB) no caben a la vez en 64 GB. La API da la GPU a uno cada vez: antes
+  de cada foto de Qwen, el MLX descarga sus modelos (`POST /v1/release`, menos de 2 s) y, al acabar,
+  ComfyUI los suyos (`/free`). El MLX vuelve a cargarlos en su siguiente llamada (~5 s).
+  - ComfyUI responde a `/free` al momento, pero libera la memoria unos segundos después. En la primera
+    prueba de principio a fin, el MLX ya estaba cargando mientras tanto y el *swap* pasó de 25,9 a 39,3 GB.
+    Ahora la API espera a que la libere de verdad: le manda dos tareas vacías detrás, y la segunda solo
+    acaba cuando la memoria ya está libre.
+  - Al arrancar, la API no sabe qué servidor tiene modelos cargados (puede haberse reiniciado mientras
+    ComfyUI trabajaba): la primera llamada libera antes el otro, y las tareas de ComfyUI que la API dejó a
+    medias se cancelan. En el Mac alojado, el MLX tampoco precarga sus modelos al arrancar (`MLX_PRELOAD=0`).
+  - Mientras Qwen dibuja, **todo lo que necesita el MLX espera**: también la vista previa, la detección y las
+    fotos estándar de otros usuarios. Para que nadie espere para siempre, cuando un lado está esperando, las
+    llamadas nuevas del otro esperan su turno.
+  - Con una excepción: una foto estándar son varias llamadas al MLX seguidas (nombrar la prenda, la vista
+    previa, la foto y sus comprobaciones). Cuando llega una foto de Qwen, el MLX sigue atendiendo llamadas
+    nuevas hasta 2 minutos, y le cede la GPU en cuanto lleva 20 s sin trabajo: entre un intento y su
+    repetición, la comprobación de visión trabaja en la CPU 10-20 s. Sin esa espera, en la segunda prueba de
+    principio a fin una foto de Qwen se coló entre dos pasos de una foto estándar, que esperó dos fotos de
+    Qwen en lugar de una (505 s).
+  - Las llamadas entran de una en una en cada lado: el MLX las atiende así, y el tiempo límite de cada
+    llamada, y el de cada foto de Qwen, solo corre mientras trabaja, no mientras espera en la cola.
+- **Cola**: las fotos estándar se hacen de dos en dos (`CATALOG_PHOTO_CONCURRENCY`; la cola en proceso del Mac
+  alojado las hacía de una en una). Las de máxima calidad van de una en una en una cola aparte
+  (`catalog-photo-max`): un armario importado en máxima calidad no ocupa los huecos de las fotos estándar de
+  los demás. «Buscar de nuevo» no hace ninguna foto, así que va siempre en la cola estándar. Al reiniciarse la
+  API, un trabajo que solo esperaba su turno vuelve a su cola aunque lleve horas esperando: con fotos de
+  varios minutos, un armario entero puede tardar más de 2 h.
+- **Las fotos de los usuarios no se quedan en ComfyUI**: las que recibe y las que hace van a su carpeta `temp`
+  (ComfyUI la vacía al arrancar), y la API las deja en blanco en cuanto tiene el resultado. Borrar la cuenta
+  borra el almacenamiento de la API, y en ComfyUI no queda ninguna copia.
+
+### Foto exprés en segundos (29/11/2026)
+
+Objetivo del encargo: la foto de estudio en menos de 5 s. Lo que cambia (medidas en
+[evidence/foto-estudio-5s-2026-11-29.md](evidence/foto-estudio-5s-2026-11-29.md) y, para la calidad de la
+foto final, [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-calidad-2026-11-29.md)):
+
+1. **En el iPhone, al instante**: la app recorta la prenda con Vision (iOS 17+, en el teléfono) y la
+   muestra en el armario mientras sube la foto. Es una vista previa local, no la foto de estudio.
+2. **Al llegar la foto (importación de una prenda por foto)**, en paralelo:
+   - el modelo de visión y lenguaje nombra la prenda con una pregunta corta sobre una copia pequeña
+     (`/v1/identify` con `photo: true`, ~1 s);
+   - FLUX.2 klein dibuja la foto de estudio con el prompt de estudio para ese nombre a **576×720, 2 pasos,
+     referencia de 0,4 MP y sin rellenar el prompt a 512 tokens** (~6 s con la GPU libre);
+   - el servicio de visión recorta la prenda y la clasifica.
+   La foto se guarda ampliada ×2 como **vista previa** (`preview` en la API) y la app la etiqueta así.
+   Se recorta con el mismo modelo que la foto final (BiRefNet lite en el servicio de visión: `/v1/matte`
+   con `studio`, ~4 s en la CPU, p95 4,6 s en 124 vistas previas). Hasta el 8/12/2026 se recortaba por
+   color desde los bordes en milisegundos, y las prendas blancas o crema, tan claras como el gris del
+   estudio, salían con agujeros (las chanclas blancas del propietario, en 8 de 8 vistas previas); IS-Net,
+   el recorte rápido del servicio (0,4 s), las desvanece. Si el servicio no puede recortarla, se muestra
+   sobre su gris. A ciegas, en esas 124 vistas previas (las 29 prendas del propietario a 4 tamaños y 8 de
+   las chanclas), 8 jueces prefirieron este recorte en 123 frente a una versión mejorada del recorte por
+   color, y lo vieron limpio en 121. Los 2 defectos visibles eran manchas medio transparentes dentro de la
+   prenda (la cinturilla blanca de unos calzoncillos, la franja blanca de unas zapatillas negras): la regla
+   «dentro de la máscara, al menos medio opaco» de `make_cutout`, que la foto final compartía (7 de 124).
+   Desde el 8/12/2026 las dos recortan por dentro opaco (`solid`, ver «Recorte y color» más abajo).
+3. **La vista previa nunca es la foto final.** En la 0.2.0 sí lo era cuando pasaba las comprobaciones, y
+   la calidad cayó: con 2 pasos y una referencia de 0,2 MP klein emborrona las letras pequeñas, aplana el
+   punto y cambia los tonos. El trabajo de la foto de catálogo describe la prenda entera con el VLM y
+   hace la foto final en alta calidad (**832×1040, 3 pasos, la foto del usuario a 0,8 MP y un primer
+   plano de la prenda a 0,4 MP como segunda referencia**, ~24 s), con un prompt que pide copiar los
+   colores, las mezclas de colores, los estampados y los logotipos tal como se ven en la foto. La foto que
+   pasa las comprobaciones **sustituye sola a la vista previa y a la foto de la prenda** (la del usuario se
+   conserva); si no, se genera otra con las correcciones. Comparativa y tiempos:
+   [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-calidad-2026-11-29.md).
+4. **Colores, texturas y zapatos** (29/11, noche): el VLM describe el tono exacto (claridad, apagado o
+   vivo, jaspeado o lavado), la textura y el corte del pantalón; regenerar describe la prenda entera como
+   al importar; una prenda clara no se oscurece al corregir el color; los zapatos van en par, separados y
+   con las punteras hacia la cámara (en tres cuartos klein los solapaba).
+
+Un prompt que no nombra la prenda no sirve: klein compone un conjunto entero alrededor (vaqueros con
+camisa vaquera, sombrero y zapatillas). Con el nombre corto basta para colocar cada tipo de prenda.
+
+**Cuello de botella**: la GPU del M2 Max es una sola para klein, el VLM y los modelos del servicio de
+visión (MPS), y macOS la usa a ratos (`mediaanalysisd`, Spotlight). Con la GPU libre, la foto exprés
+tarda ~8 s en el servidor (1,2 s nombre + ~6 s klein + guardar); con esa competencia, 10-17 s. Con el
+recorte de BiRefNet (8/12/2026), ~15 s en el servidor (2-3 s nombre + 7-8 s klein + 5 s recorte) y 16 s
+de principio a fin; el 9/12/2026, ya con el interior opaco, 13,1 s en el servidor (1,2 s nombre + 7,1 s
+klein + 4,5 s recorte) y 13,6 s de principio a fin, y 24,5 s justo tras reiniciar el servidor MLX (9,3 s
+el primer nombre, cargando el VLM). Con el Mac sin memoria libre (swap lleno: otros procesos ocupan
+~30 GB), macOS comprimía los modelos del servidor MLX cuando pasaba un rato sin usarse, aunque tuvieran el
+límite de memoria fija: el primer nombre tardaba entonces de 10 s a más de 60 s, se agotaba su tiempo y
+esa importación no tenía vista previa (`no express preview` en `api.log`; la foto final llegaba igual, a
+~125 s). Arreglado en el apartado siguiente; el coste es que ahora se comprime lo demás, también el
+servicio de visión: tras un rato parado, el primer recorte de la vista previa tardó 13,5 s (3,7 s en
+caliente; 8/12/2026, con el swap casi lleno).
+
+**Los modelos del servidor MLX se comprimían aunque tuvieran memoria fija (8/12/2026).** `MLX_WIRED_GB=40`
+(`mx.set_wired_limit`) mete los búferes de MLX en *residency sets* de Metal y pide una sola vez que sean
+residentes. macOS retira esa fijación unos 2 s después de que la GPU se queda parada y no la devuelve
+([ml-explore/mlx#4609](https://github.com/ml-explore/mlx/issues/4609); para MLX, un fallo de macOS). Desde ese
+momento los ~25 GB de klein y el VLM son memoria corriente y, con el Mac sin memoria libre, el compresor y el
+swap se los llevan en menos de un minuto. Medido en el servidor real: la memoria fija del sistema bajó de
+32,4 GB a 6,1 GB en los 6 s siguientes a una llamada; a los 3 min parado, `vmmap` daba los 25,0 GB de búferes
+del proceso comprimidos o en swap, y tras 15 min parado el primer nombre tardó 30,0 s (19,7 s en otra prueba;
+1,2-1,8 s en caliente). No es el orden de carga: MLX fija también los búferes cargados antes de poner el límite y los que vuelven a
+cargarse tras `/v1/release` (el límite sigue puesto en el proceso), y los pierde igual.
+
+Arreglo: MLX 0.32.5 trae `MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS`
+([mlx#4633](https://github.com/ml-explore/mlx/pull/4633)), un hilo que renueva la petición de residencia. El
+servidor lo pone a 1000 ms cuando hay límite (antes de importar MLX, que lo lee la primera vez que usa la GPU)
+y pone el límite antes de cargar el primero de los dos modelos. Dos procesos de 4 GB a la vez, con la misma
+presión: sin renovar, los 4 GB en swap a los 43 s y el primer cálculo tras 15 min parado, 16,4 s; renovando,
+0 GB y 0,02 s (12 ms en caliente, los dos). Tras liberar y volver a cargar, lo mismo a los 2 min (1,61 s
+frente a 0,02 s). En el servidor real, con los dos modelos cargados y 15 min sin llamadas: antes, 25,0 GB
+comprimidos o en swap y 30,0 s el primer nombre; renovando, 640 KB, la memoria fija del sistema siempre
+entre 27 y 31 GB y 1,22 s el primer nombre (1,19 s el segundo). El hilo no gasta CPU medible.
+
+Contrapartida: los ~25 GB (hasta ~36 GB mientras genera) quedan fijados de verdad mientras el servidor tiene
+los modelos, así que son los demás procesos del Mac los que van al swap (con el servidor trabajando, la
+memoria fija del sistema llega a 43-46 GB). `/v1/release` los suelta para ComfyUI; `MLX_WIRED_GB=0` vuelve
+al comportamiento anterior. `sysctl iogpu.disable_wired_collector=1` pide root, afecta a todo el Mac y,
+según un informe en mlx#4609, no evita el problema en macOS 26.7. Para verlo, `top` no sirve (su columna
+CMPRS marcaba los 26 GB del proceso como comprimidos mientras estaban fijados): sí `vmmap --summary <pid>`
+(fila `IOAccelerator (graphics)`, columna SWAPPED) y `sysctl vm.page_wired_count`. `vmmap` detiene el
+proceso unos segundos y la fijación cae mientras: la memoria fija se mira antes, no justo después.
+
+### Foto de estudio primero, recorte después (25/11/2026)
+
+Lo que hace Alta (según lo publicado; ver [research/competidores.md](research/competidores.md#cómo-convierte-alta-las-prendas-en-fotos-de-estudio-investigación-del-2026-11-25)),
+replicado sin coste. Es el flujo por defecto (`CATALOG_STUDIO_PROMPT=studio`). Medidas, controles
+ciegos y fallos que quedan: [evidence/foto-estudio-2026-11-25.md](evidence/foto-estudio-2026-11-25.md) y
+[evidence/foto-estudio-vlm-2026-11-25.md](evidence/foto-estudio-vlm-2026-11-25.md). En la
+verificación final, 30 de 50 prendas (18 fotos difíciles) fueron aptas a ciegas, y 30 de 45 sin
+contar las detecciones erróneas.
+
+1. **Detectar y describir cada prenda en la foto entera** (como Alta), al importar. Qwen3.5-35B-A3B
+   (`POST /v1/garments` del [servidor MLX](../services/imagegen/mlx/server.py); mezcla de expertos con
+   3 B parámetros activos, 4-15 s por foto) lista las prendas y complementos del sujeto principal, cada
+   uno como **un** artículo con su caja:
+   - un frac cuyo cuerpo verde y faldones negros el detector partía en dos es una sola prenda;
+   - un par de zapatos o calcetines es un artículo (si los lista por separado,
+     [`clean_garments`](../services/imagegen/mlx/garments.py) los une);
+   - de una sudadera puesta y vista casi solo por la capucha, la prenda entera;
+   - se ignoran personas del fondo, muebles, perchas, reflejos y objetos que no se llevan puestos.
+
+   De cada una da un nombre en inglés y otro en español («Sudadera con capucha roja», que la revisión
+   propone como nombre), la descripción de la prenda **completa** y sola (colores de cada parte, largo,
+   corte, mangas, cierres, forro, estampados; lo que la foto no enseña, como sería lo más probable;
+   nunca la persona ni cómo se lleva, porque el editor la dibujaba), si solo se ve en parte y **lo que su
+   foto de catálogo debe conservar**: largo, mangas, capucha, cordones, estampado o texto grande, letras,
+   encaje, cinta del sombrero, faldones, asa, el color de cada parte («body beige; sleeves blue») y si alguien la
+   lleva puesta. El modelo de 4 B que se usaba antes escribía a veces en español los campos en
+   inglés (klein dibujó un jersey para «Calcetines blancos»), no decía el largo y listaba perchas y
+   reflejos; si aun así llega un nombre en español, el servidor lo traduce. El servicio de visión
+   segmenta esas cajas con SAM 2.1 (`boxes` en `/v1/analyze`) en lugar
+   de usar Grounding DINO. El tipo sale del nombre cuando el vocabulario lo tiene
+   ([`subcategoryFromName`](../services/api/src/modules/catalog-photo/prompt.ts)): el clasificador
+   llamaba «bufanda» a una falda o a una mochila. Si el servidor MLX no está, se usa el detector de
+   siempre y la prenda se nombra luego, con un recuadro rojo (`POST /v1/describe`).
+2. **Nada se rechaza por verse en parte.** Una prenda cortada por el encuadre, pequeña, puesta o tapada
+   se reconstruye entera a partir de su descripción, como hace Alta, y el mensaje lo dice («Parte de la
+   prenda no se veía en tu foto: la hemos completado»). Solo se pide otra foto si no es ropa.
+3. **Foto de estudio desde la foto original**: la foto entera si solo tiene esa prenda; con varias, su
+   zona con un 20 % de contexto, porque así queda en el centro, que es lo que nombra el prompt
+   ([`buildStudioPrompt`](../services/api/src/modules/catalog-photo/prompt.ts)). El prompt lleva el
+   nombre y la descripción completa en lugar de los colores medidos. Fondo **gris muy claro**, porque
+   sobre blanco el recorte se come las prendas blancas. La presentación por tipo (flat lay, «fantasma»,
+   producto) sale del nombre ([`kindFromName`](../services/api/src/modules/catalog-photo/prompt.ts)).
+   Los bolsos sin asa (de cadena o de hombro) llevan la correa en curva delante del bolso: con la correa
+   «sobre el bolso», klein les ponía un asa corta (4 de 4; en curva, 0 de 8). Un *clutch*, una cartera o un
+   neceser se piden pequeños y planos, sin asas ni correa (salvo que la descripción nombre una), y se quitan
+   de su descripción las frases sobre un asa: llevado en la mano, la detección lo describía «con un asa
+   corta» y klein dibujaba un bolso con asas. Los zapatos van vacíos y el par idéntico, y los guantes, hasta
+   la muñeca salvo que el nombre diga largos (klein los alargaba).
+4. **Recorte y color** en el control (`kind=studio` de `/v1/catalog/check`):
+   - BiRefNet lite (MIT, en CPU, ~3,5 s) recorta la foto de estudio. IS-Net fallaba en 4 de 23.
+   - **Por dentro, opaco** (8/12/2026, [`solid_interior`](../services/vision/app/pipeline/masks.py)), en la
+     foto final y en la vista previa: solo un borde de 3 px (a 720 px; 4 a 1024) conserva la transparencia
+     suave del modelo. BiRefNet duda en partes blancas o crema sobre el gris (la franja lateral de unas
+     Vans, la cinturilla de unos calzoncillos, una etiqueta, el panel blanco tras un ojal de unas Nike),
+     les da ~0,05 y `clean_mask` rellena el hueco; con la regla anterior («al menos medio opaco») quedaban
+     medio transparentes, manchas grises en el tema oscuro. A ciegas (3 jueces, oscuro y claro con zoom),
+     en las 124 vistas previas el cambio toca 11 y gana en 9 (votos 24-7, gravedad media 0,45 frente a
+     1,24). Pierde en 2, y es el coste: un hueco real que `clean_mask` rellena (< 1 % de la prenda) sale
+     del gris del estudio, opaco en vez de medio transparente (la rendija entre la manga y el cuerpo de una
+     camisa, el gancho de una percha). En 7 fotos de prueba con huecos reales (sandalias de tiras,
+     bufandas con flecos, encaje, gorra) pierde 1-3 con 1 empate. Las sandalias de tiras y los flecos son
+     ese caso, y el encaje y el ganchillo (más de 16 huecos rellenados) conservan la regla anterior: los
+     jueces prefirieron sus agujeros medio transparentes a llenos de gris. Ninguna regla barata separa
+     los dos casos. Por color no: la franja blanca de las Vans está a ΔE 3 del fondo. Por geometría (un
+     hueco rodeado por una tira fina) tampoco: los ojales de las Nike y la etiqueta caen con los huecos
+     reales, y dejarlos como antes ganaba solo 4-1. IS-Net, como segunda opinión, ve opaco un hueco
+     real. Las fotos de casa no cambian: ahí un hueco puede ser fondo de verdad. Datos y jueces en
+     `bench-data/cutout-solid-2026-12-08/` (fuera de git).
+   - El recorte se iguala en CIELAB a la prenda de la foto ([`match_garment_colour`](../services/vision/app/pipeline/catalog_check.py)).
+     Se oscurece si el modelo la aclaró. Se aclara si es de color y el modelo la oscureció (los vaqueros
+     azul medio salían negros). En prendas de color se recuperan el tono y la saturación, solo en las
+     partes de color: el forro gris de una sudadera roja no se tiñe. Las prendas neutras no se aclaran
+     nunca ni cambian de tono, porque con flash el negro parece gris en la foto.
+   - Se juzgan presentación y fidelidad **sobre ese recorte**, que es lo que verá el usuario. Se admite
+     el fondo gris, pero no uno con textura. Textura, simetría y «orden» son más permisivos que con el
+     flujo anterior: en el control ciego solo rechazaban imágenes buenas.
+5. **¿Es la misma prenda?** Qwen nombra lo que muestra la foto de estudio (`POST /v1/identify`) y se
+   compara con la prenda ([`sameKindOfItem`](../services/api/src/modules/catalog-photo/prompt.ts)). Cuenta
+   la categoría y, dentro de ella, el pantalón frente al short o la falda, los tacones frente al calzado
+   plano, las zapatillas o las botas, la chaqueta frente al abrigo largo y el vestido frente al mono.
+   Esto atrapa lo que el control de colores y texturas no ve: unos salones negros dibujados como
+   mocasines, unos shorts como vaqueros largos, un frac como abrigo.
+6. **¿Conserva lo que la distingue?** (`POST /v1/verify`, [`attrs.py`](../services/imagegen/mlx/attrs.py)).
+   Qwen lee en la foto de estudio el largo, las mangas, la capucha, los cordones, el estampado o texto
+   grande, las letras, el encaje, la cinta del sombrero, los faldones, el asa, el pie de las medias, si se
+   ven pies, piernas o manos, si los dos zapatos del par difieren y el color de cada parte, y unas reglas los comparan con lo que dijo la detección: unos shorts muy cortos dibujados por
+   la rodilla (el largo de los shorts se mide en el recorte: alto/ancho), un chaleco con mangas, una
+   sudadera sin capucha, unos salones con cordones, un sombrero con una cinta inventada, un bolso de
+   cadena con asa, unas medias sin pie, letras sin sentido donde la prenda no tiene ninguna, unos
+   tacones con las piernas dentro, unos mocasines con la hebilla en uno solo o unas mangas azules
+   dibujadas grises no pasan. Un par
+   (calcetines, zapatos) cuenta como una prenda, y el largo no se compara si la foto corta la prenda. Lo que falla se convierte en
+   cómo debe ser la prenda («blue denim shorts, upper thigh length») y va en el siguiente intento justo
+   después de su descripción. Comparar las dos fotos a la vez se descartó: el modelo señalaba diferencias
+   que no existían y rechazaba también las fotos buenas (las 47 rechazadas de 50, frente a 20 malas).
+7. **Un solo modelo, por debajo de 30 s.** FLUX.2 klein 4B en MLX, sin cuantizar (14-22 s). Si en dos
+   intentos sigue dibujando **otro tipo de prenda** (el frac como traje con pantalones, en todas las
+   variantes de prompt probadas), el último intento **restaura el recorte real** (`POST /v1/restore`,
+   ~12 s): lo pone sobre el gris de estudio y klein lo limpia imagen a imagen conservando el 65 % de la
+   imagen de partida. Solo con prendas que nadie lleva puestas (extendidas, colgadas, expuestas) y vistas
+   enteras: el recorte de unas medias o unos calcetines puestos salía como tubos deformes. Si el recorte
+   está en trozos (un bolso partido por su cadena), el servidor lo rechaza y se hace un intento normal.
+   Para otros fallos (un asa, una cinta) restaurar no mejoró en el control ciego. Qwen-Image-Edit en
+   ComfyUI (~3 min) ya no se usa: excede los 30 s por imagen, aunque en las 29 prendas de ALTA es el que más
+   calidad da ([evidencia](evidence/alta-benchmark-2026-12.md)).
+
 ### Modelos comparados (24/11/2026)
 
 | Modelo | Recolocar la prenda / packshot | Coste por imagen | Licencia / condiciones | Integración |
 |---|---|---|---|---|
 | **FASHN Agent Images** ([docs](https://docs.fashn.ai/api-reference/agent-images)) | La vía de la API hacia su producto [Packshot](https://fashn.ai/packshot): maniquí invisible, flat lay, corrige arrugas y caída. Experimental desde el 26/10/2026. No existe un modelo `packshot` en `/v1/run` | 1 crédito (0,075 $) en `balanced` 1k; 0,15 $ en 2k | Las imágenes generadas son del cliente; FASHN no entrena con ellas; su CDN las borra a los 3 días | **Principal** si hay `FASHN_API_KEY` |
 | **Qwen-Image-Edit-2511 en fal.ai** ([modelo](https://fal.ai/models/fal-ai/qwen-image-edit-2511)) | Los mismos pesos que en local | 0,03 $ por megapíxel (≈ 0,035 $ a 896×1120) | Pesos Apache-2.0; fal no entrena con los datos ni da derechos sobre la salida | **Reserva** si hay `FAL_KEY` |
-| **Qwen-Image-Edit-2511 en ComfyUI propio** (GGUF Q4_K_M + Lightning, 4 pasos) | Sí: probado con polo, chaqueta de punto, vaquero y más (ver la evidencia) | Electricidad; 3–8 min por imagen en un Mac M2 Max (segundos en una GPU de servidor) | Apache-2.0 | Activo en desarrollo (`IMAGEGEN_COMFY_URL`) |
+| **FLUX.2 klein 4B en MLX** ([servidor propio](../services/imagegen/mlx/server.py), mflux fp16 sin cuantizar, 4 pasos) + Qwen3.5-35B-A3B para detectar, describir y comprobar | El mismo modelo, sin ComfyUI. Resultados en [evidence/foto-estudio-30s-2026-11-27.md](evidence/foto-estudio-30s-2026-11-27.md) | Gratis; 14-22 s por imagen (q8: ~16 s, q4: ~16 s, peor calidad) | Apache-2.0 (los dos) | **Por defecto** en local (`IMAGEGEN_MLX_URL`) |
+| FLUX.2 klein 9B / FLUX.3 klein (MLX) | Más grandes; FLUX.3 klein necesita 16 pasos | ~2× klein 4B (estimado); FLUX.3: >60 s | **Licencias no comerciales** (FLUX Non-Commercial / Kommunity), descarga tras aceptar | Descartados: >30 s y licencia |
+| FLUX.2 klein 4B en ComfyUI propio (workflow `packshot-fast`, GGUF Q8_0, 4 pasos, fp16) | 9/14 aptas al primer intento y 14/14 fieles en 7 prendas; aclara las prendas oscuras, que se corrigen después ([evidencia](evidence/packshot-rapido-2026-11-24.md)) | Gratis; **~28 s** por imagen en un Mac M2 Max | Apache-2.0 | Reserva (`IMAGEGEN_PACKSHOT_WORKFLOW=packshot-fast`) |
+| **Qwen-Image-Edit-2511 en ComfyUI propio** (workflow `packshot`, GGUF Q4_K_M + Lightning, 4 pasos, 832×1040) | 7/7 aptas; más fiel en el color de las prendas oscuras. En las 29 prendas de ALTA (12/2026), +0,86 por caso frente a klein y +0,83 frente a ALTA, con jueces ciegos | Gratis; 170 s de mediana y 239 s de p95 por imagen en un Mac M2 Max (12/2026) | Apache-2.0 | **Modo de máxima calidad, opcional** (`PACKSHOT_MAX_QUALITY_URL`) |
 | Qwen-Image-Edit-2509 | Versión anterior: más deriva que la 2511 | 0,03 $/MP en fal | Apache-2.0 | No se usa (sustituido por 2511) |
 | Qwen-Image-2.1 / 2.1-Turbo | Hasta 10 referencias y salida RGBA | — | **Qwen Research License: no comercial** | Descartado |
 | Gemini «Nano Banana» 2.1, OpenAI gpt-image-2.x | Editores generales, sin garantías específicas para prendas | 0,03–0,21 $ | Permiten uso comercial; marca SynthID (Gemini) | No integrados; `gpt-image-1` se cerró el 23/10/2026 |
 
-El orden es configurable: `PACKSHOT_PROVIDERS=fashn,fal,comfy`. Se usa el primero configurado y
-disponible. Si un proveedor falla sin posibilidad de reintento, se pasa al siguiente. El último
-intento usa el proveedor de reserva, si lo hay.
+El orden es configurable: `PACKSHOT_PROVIDERS=fashn,fal,mlx` (por defecto, sin ComfyUI). Se usa el
+primero configurado y disponible. Si un proveedor falla sin posibilidad de reintento, se pasa al
+siguiente. El último intento usa el proveedor de reserva, si lo hay.
 
 ### Qué recibe el modelo
 
@@ -184,11 +459,31 @@ Además:
 - un reintento añade la corrección del fallo detectado. Por ejemplo, «the previous attempt was not
   arranged properly…» o «…changed the colours. Keep exactly…».
 
+### Corrección de tono de las prendas oscuras
+
+Los modelos pequeños (klein) iluminan la foto de estudio por igual y aclaran los tejidos oscuros: el
+polo negro de la evaluación salía gris claro. Antes del control,
+[`tone.ts`](../services/api/src/modules/catalog-photo/tone.ts) compara la claridad del cuerpo de la
+prenda (percentil 30 de L\* en CIELAB, que ignora brillos, logotipos y ribetes blancos) en el recorte
+del usuario y en la foto generada. Si la prenda es oscura (L\* ≤ 42 en la foto) y la generada es al
+menos 6 puntos más clara, aplica a toda la imagen la curva L' = 100·(L/100)^γ, con γ ≤ 2,5 elegido
+para igualarlas.
+
+- La curva deja fijo el blanco del fondo y el negro, no crea halos en el borde y no cambia el tono
+  (a\* y b\* no se tocan).
+- Solo oscurece, y nunca toca las prendas claras o de tono medio: en ellas la luz de la foto del
+  usuario engaña más que el modelo (la camiseta gris en sombra mide 50 y es gris claro).
+- **Límite:** iguala la foto del usuario, no el color real. Una prenda negra fotografiada con flash
+  queda gris antracita (el polo: de 70 a 41), no negra como con Qwen.
+
 ### Cuándo se pide otra foto
 
-Si la prenda (parte de arriba, de abajo, vestido o abrigo) sale **cortada por dos o más bordes** del
-encuadre, o mide menos de 220 px, reconstruirla obligaría a inventar. La app explica por qué y ofrece
-«Hacer otra foto» o «Generar de todos modos» (`force: true`).
+Con el flujo por defecto (`studio`), solo si lo marcado no es ropa: una prenda cortada, pequeña, puesta o
+tapada se reconstruye entera a partir de su descripción, y el mensaje lo dice.
+
+Con el flujo anterior (`packshot`), si la prenda (parte de arriba, de abajo, vestido o abrigo) sale
+**cortada por dos o más bordes** del encuadre, o mide menos de 220 px. En ese caso la app explica por qué y
+ofrece «Hacer otra foto» o «Generar de todos modos» (`force: true`).
 
 ## 4. Control automático: presentación y fidelidad
 
@@ -266,7 +561,8 @@ Calibración con generaciones reales y controles negativos (detalle en la eviden
 ## 6. Asincronía, caché, costes y errores
 
 - **Cola `catalog-photo`** (BullMQ; en desarrollo, en el propio proceso):
-  - concurrencia `CATALOG_PHOTO_CONCURRENCY` (2) y 2 reintentos con espera;
+  - concurrencia `CATALOG_PHOTO_CONCURRENCY` (2) y 2 reintentos con espera; las fotos de máxima calidad, en
+    la cola `catalog-photo-max`, de una en una;
   - estados `queued → searching → generating → ready | needs_user | failed`, después
     `confirmed | dismissed`, con la etapa en curso («Buscando la foto oficial…», «Creando la foto de
     estudio…», «Comprobando que es fiel…») que la app consulta cada 4 s;
@@ -314,15 +610,26 @@ Calibración con generaciones reales y controles negativos (detalle en la eviden
 | `LYKDAT_API_KEY` · `LYKDAT_COST_CENTS` | — · 1,67 | Lykdat |
 | `OFFICIAL_PHOTO_EXACT_SIMILARITY` · `OFFICIAL_PHOTO_POSSIBLE_SIMILARITY` | 0,86 · 0,78 | veredicto |
 | `OFFICIAL_PHOTO_WEB_IMAGES` | `link_preview` | `none`: no usar fotos de tiendas encontradas en Internet |
-| `PACKSHOT_PROVIDERS` | `fashn,fal,comfy` | orden de los generadores |
+| `PACKSHOT_PROVIDERS` | `fashn,fal,mlx` | orden de los generadores (`comfy` añade Qwen-Image-Edit, >30 s) |
+| `IMAGEGEN_MLX_URL` | — | servidor local sin ComfyUI ([`run-mlx.sh`](../services/imagegen/run-mlx.sh)): FLUX.2 klein 4B (foto de estudio, restaurar, probador) + Qwen3.5-35B-A3B (detectar, describir, comprobar) |
+| `CATALOG_STUDIO_PROMPT` | `studio` | `studio`: foto de estudio primero y recorte después; `packshot`: el flujo anterior (fondo blanco) |
+| `IMPORT_VLM_DETECTION` | `true` | al importar, el modelo de visión y lenguaje del servidor MLX detecta y describe las prendas; sin él, el detector del servicio de visión |
 | `FASHN_API_KEY` · `FASHN_GENERATION_MODE` · `FASHN_RESOLUTION` · `FASHN_CENTS_PER_CREDIT` | — · `balanced` · `1k` · 7,5 | FASHN |
 | `FAL_KEY` · `FAL_PACKSHOT_MODEL` · `FAL_COST_CENTS` | — · `fal-ai/qwen-image-edit-2511` · 3,5 | fal.ai |
-| `IMAGEGEN_COMFY_URL` · `IMAGEGEN_PACKSHOT_WORKFLOW` | — · `packshot` | ComfyUI propio |
+| `IMAGEGEN_COMFY_URL` · `IMAGEGEN_PACKSHOT_WORKFLOW` | — · `packshot` | ComfyUI propio: Qwen-Image-Edit (solo si `PACKSHOT_PROVIDERS` incluye `comfy`) |
+| `PACKSHOT_MAX_QUALITY_URL` · `PACKSHOT_MAX_QUALITY_WORKFLOW` | — · `packshot` | ComfyUI de la foto en máxima calidad (Qwen-Image-Edit-2511); vacío: el modo no existe en el servidor. Con él, la API reparte la GPU entre ComfyUI y el MLX |
+| `PACKSHOT_MAX_QUALITY_ATTEMPTS` · `PACKSHOT_MAX_QUALITY_MINUTES` | 1 · 5 | intentos con Qwen antes de pasar a klein · los minutos que se anuncian al usuario (medidos de principio a fin); el doble es el tiempo límite de ComfyUI |
 | `PACKSHOT_MAX_ATTEMPTS` · `PACKSHOT_TIMEOUT_MS` | 3 · 900000 | reintentos y tiempo máximo |
-| `CATALOG_DAILY_SEARCHES_PER_USER` · `CATALOG_DAILY_GENERATIONS_PER_USER` · `CATALOG_MONTHLY_BUDGET_CENTS` | 40 · 20 · 5000 | control de costes |
+| `PACKSHOT_RETRY_ON` | `identity,type,extra_garment,multiple,worn,background,cropped` | códigos de la comprobación que piden otro intento; los demás (color, textura, texto, simetría, detalles) se anotan y la foto se queda ([evidence/alta-benchmark-2026-12.md](evidence/alta-benchmark-2026-12.md)) |
+| `PACKSHOT_VLM_VERIFY` | `false` | segunda mirada del VLM a cada foto (largo, corte, prendas añadidas; ~7 s de GPU por intento). Apagada, el detector del servicio de visión busca las prendas añadidas |
+| `VISION_STUDIO_MATTE_APPLE` (servicio de visión) | `false` | recortar la foto de estudio con Apple Vision (0,7 s) antes que con BiRefNet (4-7 s); peor borde |
+| `CATALOG_DAILY_SEARCHES_PER_USER` · `CATALOG_DAILY_GENERATIONS_PER_USER` · `CATALOG_MONTHLY_BUDGET_CENTS` | 40 · 20 · 5000 | control de costes de los proveedores de pago |
+| `CATALOG_DAILY_LOCAL_GENERATIONS_PER_USER` | 300 | intentos al día por usuario con los generadores propios (MLX, ComfyUI): un armario entero de una vez |
 | `CATALOG_SEARCH_CACHE_DAYS` · `CATALOG_PHOTO_CONCURRENCY` | 30 · 2 | caché y cola |
 
 ### Credenciales que faltan en este entorno (24/11/2026)
+
+Paso a paso para conseguir cada una (webs, menús, costes y decisiones): [configurar-foto-catalogo.md](configurar-foto-catalogo.md).
 
 Ninguna de estas claves está en `.env`. La integración está hecha y probada con los contratos de cada
 API, pero **no se ha hecho ninguna búsqueda real en Internet ni ninguna generación con FASHN ni con
@@ -357,8 +664,17 @@ en el ComfyUI local, que es la usada en la evidencia.
 - **Lo que no se ve se reconstruye**: un pantalón doblado o un jersey sobre una silla esconden partes.
   La instrucción pide que sean lisas y coherentes. Solo se pide otra foto cuando la prenda sale
   cortada por el encuadre.
-- **Velocidad en local**: unos 3,5 min por imagen en el Mac de desarrollo, y hasta 15 min si comparte
-  la GPU con otros trabajos. Con FASHN, ~40 s según su documentación; con fal.ai, sin medir.
+- **Velocidad en local** (diciembre de 2026, el Mac con otras cargas): la vista previa exprés llega en
+  10-11 s de mediana; la foto final, en 70 s de mediana y 184 s de p95 de principio a fin (la generación sola,
+  25-35 s por intento). El objetivo de 5 s no se cumple: en este Mac cada paso de difusión a 832×1040 ya
+  cuesta 5-10 s ([evidencia](evidence/alta-benchmark-2026-12.md), §9). Según lo publicado, ALTA genera en la
+  nube. Lo que más calidad da en local, Qwen-Image-Edit, tarda unos 5 minutos por foto de principio a fin:
+  es opcional, y mientras trabaja el resto de fotos (también las de otros usuarios) espera su turno en la GPU.
+- **Fidelidad aún imperfecta**: igual que ALTA a ciegas, pero con texto y logotipos deformados (3,7 sobre 10;
+  ALTA 3,9), forma y detalles algo por debajo de ALTA, y detalles inventados cuando el VLM describe mal la
+  prenda (ante en lugar de piel sintética, un cuello que no es). En modo de una prenda, con prendas
+  superpuestas, puede fotografiar otra (4 de 15 fotos de control;
+  [evidencia](evidence/alta-benchmark-2026-12.md)).
 - **Fotos de tiendas por referencia**: pueden dejar de verse si la tienda cambia la URL o bloquea el
   *hotlinking*. La app vuelve entonces a la foto del usuario.
 - **Revisión legal pendiente**: uso de fotos de tiendas sin acuerdo (aunque sea por referencia),

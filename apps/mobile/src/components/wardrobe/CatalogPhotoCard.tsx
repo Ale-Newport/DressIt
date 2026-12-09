@@ -1,13 +1,15 @@
-import type { CatalogMatchDto, CatalogPhotoDto, GarmentDetailDto } from '@dressit/shared';
+import type { CatalogMatchDto, CatalogPhotoDto, CatalogPhotoRequest, GarmentDetailDto } from '@dressit/shared';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
-import { useChooseCatalogPhoto, useConsents, useGarmentCatalogPhoto, useSetConsent, useStartCatalogPhoto } from '@/api/hooks';
+import { useCatalogPhotoStatus, useChooseCatalogPhoto, useConsents, useGarmentCatalogPhoto, usePreferences, useSetConsent, useStartCatalogPhoto } from '@/api/hooks';
 import { Badge, Button, Card, CutoutImage, Icon, Text, useToast } from '@/components/ui';
+import { usePremiumGate } from '@/state/premium';
 import { radius, space, useTheme } from '@/theme';
+import { openWebLink } from '@/lib/urls';
 
 const ACTIVE = new Set(['queued', 'searching', 'generating']);
 type Choice = 'original' | 'official' | 'generated';
@@ -34,18 +36,29 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
   const { colors } = useTheme();
   const toast = useToast();
   const router = useRouter();
+  const gate = usePremiumGate();
   const consents = useConsents();
   const setConsent = useSetConsent();
   const job = useGarmentCatalogPhoto(garment.id, !garment.isDemo);
   const start = useStartCatalogPhoto(garment.id);
   const choose = useChooseCatalogPhoto({ garmentId: garment.id });
   const [showSources, setShowSources] = useState(false);
+  // The max-quality photo (Qwen-Image-Edit, minutes instead of about one): offered only where the server
+  // can make it now, and not when the user's preference already makes every photo that way.
+  const status = useCatalogPhotoStatus();
+  const prefs = usePreferences(!garment.isDemo && !!status.data?.maxQuality?.available);
   if (garment.isDemo) return null;
   const granted = (k: string) => consents.data?.find((c) => c.kind === k)?.granted ?? false;
   const j = job.data ?? null;
   const running = !!j && ACTIVE.has(j.status);
   const onError = (e: unknown) => toast.show({ message: errorMessage(e), tone: 'error' });
-  const run = (body: { mode?: 'auto' | 'search' | 'generate'; force?: boolean } = {}) => start.mutate(body, { onError });
+  const run = (body: CatalogPhotoRequest = {}) => {
+    if (body.quality === 'max' && !gate.allow('maxQualityPhoto', 'catalog_photo')) return;
+    start.mutate(body, { onError: (e) => gate.handleError(e, 'catalog_photo') || onError(e) });
+  };
+  const maxQuality = status.data?.maxQuality;
+  const offerMax = !!maxQuality?.available && prefs.data?.studioPhotoQuality !== 'max';
+  const maxLabel = `Máxima calidad (≈${maxQuality?.minutes ?? 5} min)`;
   const pick = (choice: Choice, extra: { matchId?: string; acceptWarnings?: boolean } = {}) =>
     j &&
     choose.mutate(
@@ -54,7 +67,9 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
     );
   const current: Choice | null = j?.choice ?? null;
   const generatedOk = !!j?.generatedCheck?.passed;
-  const insufficient = j?.status === 'needs_user' && !j.attempts.length && !j.generated && /foto/.test(j.message ?? '') && /(cortada|pequeña)/.test(j.message ?? '');
+  // The API asked for another photo instead of generating (garment cut by the frame or tiny, or, in a
+  // photo with several garments, not seen whole / not clothing): offer "Generar de todos modos" (force).
+  const insufficient = j?.status === 'needs_user' && !j.attempts.length && !j.generated && /foto/.test(j.message ?? '') && /(cortada|pequeña|no se ve entera|no parece una prenda)/.test(j.message ?? '');
 
   return (
     <Card testID="catalog-photo-card">
@@ -91,9 +106,20 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
             />
           ) : null}
           <Button label="Crear foto de catálogo" size="sm" icon="aperture" onPress={() => run()} loading={start.isPending} testID="catalog-start" />
+          {offerMax ? <Button label={maxLabel} size="sm" variant="ghost" icon="star" onPress={() => run({ quality: 'max' })} disabled={start.isPending} testID="catalog-max-quality" /> : null}
         </View>
       ) : running ? (
         <View style={{ gap: space.sm }} testID="catalog-running">
+          {j?.preview ? (
+            <View style={styles.compare}>
+              <Tile label="Tu foto" selected={false} testID="catalog-original">
+                {j.original ? <CutoutImage image={j.original} variant="full" inset={0.06} /> : null}
+              </Tile>
+              <Tile label="Vista previa" badge="Alta calidad en camino" badgeTone="warning" selected={false} testID="catalog-preview">
+                <CutoutImage image={j.preview} variant="full" inset={0.06} />
+              </Tile>
+            </View>
+          ) : null}
           <View style={styles.row}>
             <ActivityIndicator color={colors.inkMuted} />
             <Text variant="body" style={{ flex: 1 }}>
@@ -130,7 +156,7 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
             ) : null}
             {j.generated ? (
               <Tile
-                label="Creada con IA"
+                label={j.generatedQuality === 'max' ? 'Máxima calidad' : 'Creada con IA'}
                 selected={current === 'generated'}
                 badge={generatedOk ? 'Comprobada' : 'Con avisos'}
                 badgeTone={generatedOk ? 'success' : 'warning'}
@@ -145,6 +171,12 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
           {j.message ? (
             <Text variant="small" tone={j.status === 'needs_user' || j.status === 'failed' ? 'warning' : 'muted'} testID="catalog-message">
               {j.message}
+            </Text>
+          ) : null}
+
+          {j.generated && j.quality === 'max' && j.generatedQuality === 'standard' ? (
+            <Text variant="small" tone="muted" testID="catalog-max-fallback">
+              No se pudo hacer en máxima calidad: esta es la foto estándar.
             </Text>
           ) : null}
 
@@ -182,6 +214,9 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
               loading={start.isPending}
               testID="catalog-regenerate"
             />
+            {offerMax ? (
+              <Button label={maxLabel} size="sm" variant="ghost" icon="star" onPress={() => run({ mode: 'generate', quality: 'max' })} disabled={start.isPending} testID="catalog-max-quality" />
+            ) : null}
             <Button label="Buscar de nuevo" size="sm" variant="ghost" icon="search" onPress={() => run({ mode: 'search' })} disabled={start.isPending} testID="catalog-search-again" />
           </View>
 
@@ -276,7 +311,7 @@ function MatchDetails({ m }: { m: CatalogMatchDto }) {
             ? 'Foto con licencia del catálogo de la tienda.'
             : 'La tienda no permite usar su foto.'}
       </Text>
-      {m.pageUrl ? <Button label="Ver en la tienda" size="sm" variant="ghost" icon="external-link" onPress={() => Linking.openURL(m.pageUrl!)} /> : null}
+      {m.pageUrl ? <Button label="Ver en la tienda" size="sm" variant="ghost" icon="external-link" onPress={() => void openWebLink(m.pageUrl).catch(() => {})} /> : null}
     </View>
   );
 }
@@ -300,7 +335,7 @@ function Alternative({ m, onPick }: { m: CatalogMatchDto; onPick: () => void }) 
         ))}
         <View style={styles.actions}>
           {m.usage !== 'reference_only' ? <Button label="Es mi prenda" size="sm" variant="ghost" icon="check" onPress={onPick} testID={`catalog-alt-${m.id}-pick`} /> : null}
-          {m.pageUrl ? <Button label="Ver" size="sm" variant="ghost" onPress={() => Linking.openURL(m.pageUrl!)} /> : null}
+          {m.pageUrl ? <Button label="Ver" size="sm" variant="ghost" onPress={() => void openWebLink(m.pageUrl).catch(() => {})} /> : null}
         </View>
       </View>
     </View>

@@ -1,14 +1,26 @@
+import { DatePicker, Host } from '@expo/ui/swift-ui';
+import { accessibilityIdentifier, accessibilityLabel as a11yLabel, datePickerStyle, environment, labelsHidden, tint } from '@expo/ui/swift-ui/modifiers';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { addMonths, hhmmToMinutes, isSameMonth, minutesToHHMM, monthGrid, today } from '@/lib/dates';
+import i18n from '@/i18n';
+import { addMonths, hhmmToMinutes, isSameMonth, minutesToHHMM, monthGrid, parseISODate, toISODate, today } from '@/lib/dates';
 import { capitalize, formatLongDate, formatMonthYear } from '@/lib/format';
 import { hairline, radius, space, useTheme } from '@/theme';
 
 import { Button, Icon, IconButton, Sheet, Text } from './ui';
 
-const WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-const WEEKDAYS_A11Y = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const NATIVE = Platform.OS === 'ios';
+/** The system pickers follow the app's language, not the phone's. */
+const pickerLocale = () => (i18n.language === 'en' ? 'en_GB' : 'es_ES');
+/** Noon local, so a time-zone shift never moves the day. */
+const noon = (iso: string) => {
+  const d = parseISODate(iso);
+  d.setHours(12, 0, 0, 0);
+  return d;
+};
+const clamp = (d: string, min?: string, max?: string) => (min && d < min ? min : max && d > max ? max : d);
 
 export interface MonthCalendarProps {
   value: string | null;
@@ -28,20 +40,23 @@ export function MonthCalendar({ value, onChange, min, max, marked, month: contro
   const [innerMonth, setInnerMonth] = useState(value ?? today());
   const month = controlledMonth ?? innerMonth;
   const setMonth = (m: string) => (onMonthChange ? onMonthChange(m) : setInnerMonth(m));
+  const { t: tr } = useTranslation();
   const days = monthGrid(month);
   const t = today();
+  const weekdays = tr('dateField.weekdays', { returnObjects: true }) as string[];
+  const weekdaysLong = tr('dateField.weekdaysLong', { returnObjects: true }) as string[];
   return (
     <View style={{ gap: space.sm }} testID={testID}>
       <View style={styles.head}>
-        <IconButton icon="chevron-left" label="Mes anterior" onPress={() => setMonth(addMonths(month, -1))} />
+        <IconButton icon="chevron-left" label={tr('dateField.prevMonth')} onPress={() => setMonth(addMonths(month, -1))} />
         <Text variant="subheading" accessibilityRole="header">
           {capitalize(formatMonthYear(month))}
         </Text>
-        <IconButton icon="chevron-right" label="Mes siguiente" onPress={() => setMonth(addMonths(month, 1))} />
+        <IconButton icon="chevron-right" label={tr('dateField.nextMonth')} onPress={() => setMonth(addMonths(month, 1))} />
       </View>
       <View style={styles.row}>
-        {WEEKDAYS.map((d, i) => (
-          <Text key={d + i} variant="caption" tone="muted" style={styles.cellText} accessibilityLabel={WEEKDAYS_A11Y[i]}>
+        {weekdays.map((d, i) => (
+          <Text key={d + i} variant="caption" tone="muted" style={styles.cellText} accessibilityLabel={weekdaysLong[i]} maxFontSizeMultiplier={1.6}>
             {d}
           </Text>
         ))}
@@ -57,7 +72,7 @@ export function MonthCalendar({ value, onChange, min, max, marked, month: contro
               onPress={() => onChange(d)}
               disabled={!!disabled}
               accessibilityRole="button"
-              accessibilityLabel={`${formatLongDate(d)}${marked?.(d) ? ', con planes' : ''}`}
+              accessibilityLabel={marked?.(d) ? tr('dateField.withPlans', { date: formatLongDate(d) }) : formatLongDate(d)}
               accessibilityState={{ selected, disabled: !!disabled }}
               testID={`${testID}-${d}`}
               style={[
@@ -66,7 +81,7 @@ export function MonthCalendar({ value, onChange, min, max, marked, month: contro
                 d === t && !selected && { borderColor: colors.ink, borderWidth: 1 },
               ]}
             >
-              <Text variant="small" color={selected ? colors.inkInverse : disabled ? colors.inkSubtle : inMonth ? colors.ink : colors.inkSubtle}>
+              <Text variant="small" maxFontSizeMultiplier={1.6} color={selected ? colors.inkInverse : disabled ? colors.inkSubtle : inMonth ? colors.ink : colors.inkSubtle}>
                 {Number(d.slice(8, 10))}
               </Text>
               {marked?.(d) ? <View style={[styles.dot, { backgroundColor: selected ? colors.inkInverse : colors.accent }]} /> : null}
@@ -88,36 +103,93 @@ export interface DateFieldProps {
   testID?: string;
 }
 
-/** Field that opens a month calendar in a sheet. */
-export function DateField({ label, value, onChange, min, max, placeholder = 'Elegir fecha', testID = 'date-field' }: DateFieldProps) {
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
+/**
+ * A date in a form. iOS: the system compact date picker (the "Starts" row in Calendar) once there is
+ * a date; with no date yet, a field that opens the system calendar in a sheet. Elsewhere the month grid.
+ */
+export function DateField(props: DateFieldProps) {
+  return NATIVE && props.value ? <NativeDateRow {...props} value={props.value} /> : <DateSheetField {...props} />;
+}
+
+function NativeDateRow({ label, value, onChange, min, max, testID = 'date-field' }: DateFieldProps & { value: string }) {
+  const { colors, scheme } = useTheme();
   return (
-    <View style={{ gap: space.xs + 2 }}>
-      <Text variant="smallStrong">{label}</Text>
-      <Pressable
-        onPress={() => setOpen(true)}
-        accessibilityRole="button"
-        accessibilityLabel={`${label}: ${value ? formatLongDate(value) : placeholder}`}
-        testID={testID}
-        style={[styles.field, { borderColor: colors.line, backgroundColor: colors.surface }]}
-      >
-        <Icon name="calendar" size={18} color={colors.inkMuted} />
-        <Text variant="body" tone={value ? 'default' : 'subtle'} style={{ flex: 1 }}>
-          {value ? capitalize(formatLongDate(value)) : placeholder}
-        </Text>
-      </Pressable>
-      <Sheet visible={open} onClose={() => setOpen(false)} title={label} testID={`${testID}-sheet`}>
-        <MonthCalendar
-          value={value}
-          min={min}
-          max={max}
-          testID={`${testID}-calendar`}
-          onChange={(d) => {
-            onChange(d);
-            setOpen(false);
+    <View style={styles.formRow}>
+      <Text variant="smallStrong" style={styles.formLabel}>
+        {label}
+      </Text>
+      <Host matchContents colorScheme={scheme}>
+        <DatePicker
+          selection={noon(value)}
+          range={min || max ? { start: min ? noon(min) : undefined, end: max ? noon(max) : undefined } : undefined}
+          displayedComponents={['date']}
+          onDateChange={(d) => {
+            const iso = toISODate(d);
+            if (iso !== value) onChange(iso);
           }}
+          modifiers={[datePickerStyle('compact'), labelsHidden(), environment('locale', pickerLocale()), tint(colors.ink), a11yLabel(label), accessibilityIdentifier(testID)]}
         />
+      </Host>
+    </View>
+  );
+}
+
+function DateSheetField({ label, value, onChange, min, max, placeholder, testID = 'date-field' }: DateFieldProps) {
+  const { colors, scheme } = useTheme();
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(() => clamp(value ?? today(), min, max));
+  const empty = placeholder ?? t('dateField.placeholder');
+  const choose = (d: string) => {
+    onChange(d);
+    setOpen(false);
+  };
+  const openSheet = () => {
+    setDraft(clamp(value ?? today(), min, max));
+    setOpen(true);
+  };
+  const a11y = `${label}: ${value ? formatLongDate(value) : empty}`;
+  return (
+    <View style={NATIVE ? styles.formRow : { gap: space.xs + 2 }}>
+      <Text variant="smallStrong" style={NATIVE ? styles.formLabel : undefined}>
+        {label}
+      </Text>
+      {NATIVE ? (
+        // Same capsule as the system compact picker, so the row reads the same before and after.
+        <Pressable onPress={openSheet} accessibilityRole="button" accessibilityLabel={a11y} testID={testID} style={[styles.capsule, { backgroundColor: colors.surfaceAlt }]}>
+          <Text variant="body" tone={value ? 'default' : 'muted'}>
+            {value ? capitalize(formatLongDate(value)) : empty}
+          </Text>
+        </Pressable>
+      ) : (
+        <Pressable onPress={openSheet} accessibilityRole="button" accessibilityLabel={a11y} testID={testID} style={[styles.field, { borderColor: colors.line, backgroundColor: colors.surface }]}>
+          <Icon name="calendar" size={18} color={colors.inkMuted} />
+          <Text variant="body" tone={value ? 'default' : 'subtle'} style={{ flex: 1 }}>
+            {value ? capitalize(formatLongDate(value)) : empty}
+          </Text>
+        </Pressable>
+      )}
+      <Sheet
+        visible={open}
+        onClose={() => setOpen(false)}
+        title={label}
+        testID={`${testID}-sheet`}
+        footer={NATIVE ? <Button label={t('dateField.pick', { date: formatLongDate(draft) })} onPress={() => choose(draft)} testID={`${testID}-pick`} /> : undefined}
+      >
+        {NATIVE ? (
+          // The system calendar: tapping a day picks it; the button picks the day already highlighted.
+          <Host matchContents={{ vertical: true }} colorScheme={scheme} style={styles.graphical}>
+            <DatePicker
+              selection={noon(draft)}
+              range={min || max ? { start: min ? noon(min) : undefined, end: max ? noon(max) : undefined } : undefined}
+              displayedComponents={['date']}
+              onDateChange={(d) => choose(clamp(toISODate(d), min, max))}
+              modifiers={[datePickerStyle('graphical'), labelsHidden(), environment('locale', pickerLocale()), tint(colors.ink), a11yLabel(label), accessibilityIdentifier(`${testID}-calendar`)]}
+            />
+          </Host>
+        ) : (
+          <MonthCalendar value={value} min={min} max={max} testID={`${testID}-calendar`} onChange={choose} />
+        )}
       </Sheet>
     </View>
   );
@@ -132,9 +204,39 @@ export interface TimeFieldProps {
   testID?: string;
 }
 
-/** Compact time stepper (no native picker dependency). */
-export function TimeField({ label, value, onChange, stepMinutes = 15, testID = 'time-field' }: TimeFieldProps) {
+/** A time in a form: the system compact time picker on iOS, a stepper elsewhere. */
+export function TimeField(props: TimeFieldProps) {
+  return NATIVE ? <NativeTimeRow {...props} /> : <TimeStepper {...props} />;
+}
+
+function NativeTimeRow({ label, value, onChange, testID = 'time-field' }: TimeFieldProps) {
+  const { colors, scheme } = useTheme();
+  const minutes = hhmmToMinutes(value);
+  const selection = new Date();
+  selection.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  return (
+    <View style={styles.formRow}>
+      <Text variant="smallStrong" style={styles.formLabel}>
+        {label}
+      </Text>
+      <Host matchContents colorScheme={scheme}>
+        <DatePicker
+          selection={selection}
+          displayedComponents={['hourAndMinute']}
+          onDateChange={(d) => {
+            const hhmm = minutesToHHMM(d.getHours() * 60 + d.getMinutes());
+            if (hhmm !== value) onChange(hhmm);
+          }}
+          modifiers={[datePickerStyle('compact'), labelsHidden(), environment('locale', pickerLocale()), tint(colors.ink), a11yLabel(label), accessibilityIdentifier(testID)]}
+        />
+      </Host>
+    </View>
+  );
+}
+
+function TimeStepper({ label, value, onChange, stepMinutes = 15, testID = 'time-field' }: TimeFieldProps) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const minutes = hhmmToMinutes(value);
   const set = (m: number) => onChange(minutesToHHMM(((m % 1440) + 1440) % 1440));
   return (
@@ -150,9 +252,9 @@ export function TimeField({ label, value, onChange, stepMinutes = 15, testID = '
         onAccessibilityAction={(e) => set(minutes + (e.nativeEvent.actionName === 'increment' ? stepMinutes : -stepMinutes))}
         testID={testID}
       >
-        <IconButton icon="minus" label={`Restar ${stepMinutes} minutos`} onPress={() => set(minutes - stepMinutes)} testID={`${testID}-minus`} />
+        <IconButton icon="minus" label={t('dateField.minus', { count: stepMinutes })} onPress={() => set(minutes - stepMinutes)} testID={`${testID}-minus`} />
         <Text variant="bodyStrong">{value}</Text>
-        <IconButton icon="plus" label={`Sumar ${stepMinutes} minutos`} onPress={() => set(minutes + stepMinutes)} testID={`${testID}-plus`} />
+        <IconButton icon="plus" label={t('dateField.plus', { count: stepMinutes })} onPress={() => set(minutes + stepMinutes)} testID={`${testID}-plus`} />
       </View>
     </View>
   );
@@ -177,4 +279,8 @@ const styles = StyleSheet.create({
   cell: { width: `${100 / 7}%`, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, borderColor: 'transparent' },
   dot: { width: 4, height: 4, borderRadius: 2, marginTop: 2 },
   field: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 50, borderRadius: radius.md, borderWidth: hairline * 2, paddingHorizontal: space.md },
+  formRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, minHeight: 44 },
+  formLabel: { flexShrink: 1 },
+  capsule: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.sm },
+  graphical: { alignSelf: 'stretch', minHeight: 320 },
 });

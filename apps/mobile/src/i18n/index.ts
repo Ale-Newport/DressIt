@@ -5,6 +5,7 @@ import { initReactI18next } from 'react-i18next';
 import enCommon from './en/common';
 import assistant from './es/assistant';
 import auth from './es/auth';
+import calendar from './es/calendar';
 import capture from './es/capture';
 import common from './es/common';
 import home from './es/home';
@@ -21,7 +22,7 @@ import wardrobe from './es/wardrobe';
  * (common strings only); every missing key falls back to Spanish.
  */
 export const resources = {
-  es: { common, auth, onboarding, home, wardrobe, capture, imports, outfits, planner, shop, assistant, profile },
+  es: { common, auth, onboarding, home, wardrobe, capture, imports, outfits, planner, calendar, shop, assistant, profile },
   en: { common: enCommon },
 } as const;
 

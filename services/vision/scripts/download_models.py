@@ -1,8 +1,9 @@
 """Download (and load once) every model the real backend uses, into VISION_MODELS_CACHE.
 
 Used by the Dockerfile (``--build-arg PRELOAD_MODELS=true``) and handy before going
-offline. Total ≈ 2.2 GB: FashionSigLIP 0.8 GB, Grounding DINO tiny 0.7 GB, SAM 2.1
-small 0.18 GB, rembg isnet-general-use 0.18 GB, EasyOCR es/en ~0.1 GB.
+offline. Total ≈ 2.4 GB: FashionSigLIP 0.8 GB, Grounding DINO tiny 0.7 GB, SAM 2.1
+small 0.18 GB, rembg isnet-general-use 0.18 GB, the studio cut-out (BiRefNet lite) ~0.2 GB,
+EasyOCR es/en ~0.1 GB.
 
     uv run python scripts/download_models.py [--no-ocr]
 """

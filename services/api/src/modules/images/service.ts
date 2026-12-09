@@ -5,7 +5,8 @@ import type { AppContext } from '../../context.ts';
 import type { Tx } from '../../db/index.ts';
 import { badRequest } from '../../lib/errors.ts';
 
-const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'heif', 'avif', 'tiff']);
+// What phones and shops produce; TIFF was accepted too and no client needs it.
+const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'heif', 'avif']);
 const MAX_SIDE = 2560;
 
 const KIND_MAP: Record<UploadKind, 'original' | 'receipt' | 'label' | 'screenshot' | 'inspiration' | 'visual_search' | 'self_face' | 'self_body'> = {

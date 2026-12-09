@@ -30,16 +30,25 @@ const GENERATION_ATTEMPTS = 2;
 export interface CatalogPhotoJob {
   catalogPhotoId: string;
   userId: string;
+  /** The quality asked for (absent: standard). Each quality has its own lane: see CATALOG_LANES. */
+  quality?: 'standard' | 'max';
 }
 export type CatalogPhotoProcessor = (job: CatalogPhotoJob, attempt: AttemptInfo) => Promise<void>;
-const CATALOG_QUEUE = 'catalog-photo';
+type CatalogLane = 'standard' | 'max';
+/**
+ * Catalogue photos run in two lanes: standard ones (about a minute, CATALOG_PHOTO_CONCURRENCY at a time)
+ * and max-quality ones (minutes each, one at a time, as the GPU draws one Qwen photo at a time). A
+ * wardrobe imported in max quality then never holds the slots of other users' standard photos.
+ */
+const CATALOG_LANES: Record<CatalogLane, string> = { standard: 'catalog-photo', max: 'catalog-photo-max' };
+const laneOf = (job: CatalogPhotoJob): CatalogLane => (job.quality === 'max' ? 'max' : 'standard');
 const CATALOG_ATTEMPTS = 2;
 
 const MAX_ATTEMPTS = 5;
 
 export interface JobQueue {
   enqueueImageAnalysis(job: ImageAnalysisJob): Promise<void>;
-  startWorker(processor: JobProcessor): Promise<void>;
+  startWorker(processor: JobProcessor, concurrency?: number): Promise<void>;
   enqueueGeneration(job: GenerationJob): Promise<void>;
   startGenerationWorker(processor: GenerationProcessor): Promise<void>;
   enqueueCatalogPhoto(job: CatalogPhotoJob): Promise<void>;
@@ -56,8 +65,8 @@ export class BullJobQueue implements JobQueue {
   private worker: Worker | null = null;
   private generationQueue: Queue | null = null;
   private generationWorker: Worker | null = null;
-  private catalogQueue: Queue | null = null;
-  private catalogWorker: Worker | null = null;
+  private readonly catalogQueues: Partial<Record<CatalogLane, Queue>> = {};
+  private readonly catalogWorkers: Worker[] = [];
   private readonly connection: ConnectionOptions;
   constructor(redisUrl: string) {
     const u = new URL(redisUrl);
@@ -73,11 +82,11 @@ export class BullJobQueue implements JobQueue {
       removeOnFail: 5000,
     });
   }
-  async startWorker(processor: JobProcessor) {
+  async startWorker(processor: JobProcessor, concurrency = 2) {
     this.worker = new Worker(
       QUEUE,
       async (j) => processor(j.data as ImageAnalysisJob, { attempt: j.attemptsMade + 1, isLastAttempt: j.attemptsMade + 1 >= (j.opts.attempts ?? MAX_ATTEMPTS) }),
-      { connection: this.connection, concurrency: 2 },
+      { connection: this.connection, concurrency },
     );
   }
   private genQueue(): Queue {
@@ -102,8 +111,9 @@ export class BullJobQueue implements JobQueue {
     );
   }
   async enqueueCatalogPhoto(job: CatalogPhotoJob) {
-    this.catalogQueue ??= new Queue(CATALOG_QUEUE, { connection: this.connection });
-    await this.catalogQueue.add('catalog-photo', job, {
+    const lane = laneOf(job);
+    const queue = (this.catalogQueues[lane] ??= new Queue(CATALOG_LANES[lane], { connection: this.connection }));
+    await queue.add('catalog-photo', job, {
       jobId: `${job.catalogPhotoId}-${Date.now()}`,
       attempts: CATALOG_ATTEMPTS,
       backoff: { type: 'fixed', delay: 20_000 },
@@ -112,19 +122,23 @@ export class BullJobQueue implements JobQueue {
     });
   }
   async startCatalogPhotoWorker(processor: CatalogPhotoProcessor, concurrency = 2) {
-    this.catalogWorker = new Worker(
-      CATALOG_QUEUE,
-      async (j) => processor(j.data as CatalogPhotoJob, { attempt: j.attemptsMade + 1, isLastAttempt: j.attemptsMade + 1 >= (j.opts.attempts ?? CATALOG_ATTEMPTS) }),
-      { connection: this.connection, concurrency, lockDuration: 20 * 60_000 },
-    );
+    for (const lane of ['standard', 'max'] as const) {
+      this.catalogWorkers.push(
+        new Worker(
+          CATALOG_LANES[lane],
+          async (j) => processor(j.data as CatalogPhotoJob, { attempt: j.attemptsMade + 1, isLastAttempt: j.attemptsMade + 1 >= (j.opts.attempts ?? CATALOG_ATTEMPTS) }),
+          { connection: this.connection, concurrency: lane === 'max' ? 1 : concurrency, lockDuration: 20 * 60_000 },
+        ),
+      );
+    }
   }
   async close() {
     await this.worker?.close();
     await this.generationWorker?.close();
-    await this.catalogWorker?.close();
+    for (const w of this.catalogWorkers) await w.close();
     await this.queue.close();
     await this.generationQueue?.close();
-    await this.catalogQueue?.close();
+    for (const q of Object.values(this.catalogQueues)) await q.close();
   }
 }
 
@@ -136,7 +150,13 @@ export class InlineJobQueue implements JobQueue {
   private catalogProcessor: CatalogPhotoProcessor | null = null;
   /** Generation runs one job at a time, like the real worker. */
   private generationChain: Promise<void> = Promise.resolve();
-  private catalogChain: Promise<void> = Promise.resolve();
+  /** Catalogue photos run in their lane (CATALOG_LANES), in order: standard ones CATALOG_PHOTO_CONCURRENCY at a time. */
+  private readonly catalogLanes: Record<CatalogLane, { limit: number; running: number; waiting: Array<() => void> }> = {
+    standard: { limit: 1, running: 0, waiting: [] },
+    max: { limit: 1, running: 0, waiting: [] },
+  };
+  /** Photo analyses, a few at a time like the Redis worker (each one holds database connections and calls the vision and AI services). */
+  private readonly analysisLane: { limit: number; running: number; waiting: Array<() => void> } = { limit: 2, running: 0, waiting: [] };
   private readonly pending = new Set<Promise<void>>();
   private readonly retries: number;
   constructor(retries = 2) {
@@ -154,11 +174,12 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = run().finally(() => this.pending.delete(p));
+    const p = this.slot(this.analysisLane, run).finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
-  async startWorker(processor: JobProcessor) {
+  async startWorker(processor: JobProcessor, concurrency = 2) {
     this.processor = processor;
+    this.analysisLane.limit = Math.max(1, concurrency);
   }
   async enqueueGeneration(job: GenerationJob) {
     const run = async () => {
@@ -190,11 +211,24 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = (this.catalogChain = this.catalogChain.then(run, run)).finally(() => this.pending.delete(p));
+    const p = this.slot(this.catalogLanes[laneOf(job)], run).finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
-  async startCatalogPhotoWorker(processor: CatalogPhotoProcessor) {
+  private async slot(lane: { limit: number; running: number; waiting: Array<() => void> }, run: () => Promise<void>): Promise<void> {
+    if (lane.running < lane.limit) lane.running++;
+    else await new Promise<void>((r) => lane.waiting.push(r));
+    try {
+      await run();
+    } finally {
+      // Hand the slot to the next job waiting, if any.
+      const next = lane.waiting.shift();
+      if (next) next();
+      else lane.running--;
+    }
+  }
+  async startCatalogPhotoWorker(processor: CatalogPhotoProcessor, concurrency = 1) {
     this.catalogProcessor = processor;
+    this.catalogLanes.standard.limit = Math.max(1, concurrency);
   }
   /** Test helper: wait for all in-flight jobs. */
   async drain() {

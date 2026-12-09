@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <!-- @head -->
+    <title>DressIt · Tu armario digital y estilista con IA para iPhone</title>
+    <meta name="description" content="Fotografía tu ropa una vez: DressIt la recorta, la reconoce y cada mañana te propone conjuntos con lo que ya tienes, pensados para el tiempo de todo tu día. App para iPhone en español.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="DressIt · Tu armario. Tu estilo. Tu inteligencia artificial.">
+    <meta property="og:description" content="Armario digital, estilista diario con el tiempo de todo tu día y fotos de estudio de tu ropa. Para iPhone, en español.">
+    <link rel="preload" as="image" href="/hero-poster.webp" imagesrcset="/hero-poster-960.webp 960w, /hero-poster.webp 1600w" imagesizes="(min-width: 900px) 64vw, 100vw" fetchpriority="high">
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body class="home">
+    <!-- @header -->
+    <main id="contenido">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero__stage">
+          <img class="hero__poster" src="/hero-poster.webp" srcset="/hero-poster-960.webp 960w, /hero-poster.webp 1600w" sizes="(min-width: 900px) 64vw, 100vw" width="1600" height="1200" fetchpriority="high" alt="Un perchero con prendas colgadas: una cazadora vaquera amarilla, una camiseta blanca, un vaquero, un cárdigan de punto camel y un jersey azul marino.">
+          <canvas class="hero__canvas" aria-hidden="true"></canvas>
+          <div class="wrap hero__layer">
+            <div class="hero__intro" data-enter>
+              <h1 id="hero-title"><span>Tu armario.</span> <span>Tu estilo.</span> <span>Tu inteligencia artificial.</span></h1>
+              <p class="hero__lede">Fotografía tu ropa una vez. DressIt la recorta, la reconoce y cada mañana te propone conjuntos con lo que ya tienes, pensados para el tiempo de todo tu día.</p>
+              <div class="hero__actions">
+                <!-- @store -->
+                <a class="btn-link" href="#armario">Ver cómo funciona <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+              </div>
+              <p class="hero__fact">Para iPhone con iOS 16.4 o posterior. En español.</p>
+            </div>
+            <p class="hero__hint" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.8-2.4L3.4 15a1.5 1.5 0 0 1 2.3-1.9L8 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Arrastra una prenda. Baja para digitalizarlas.
+            </p>
+            <div class="hero__digital">
+              <div class="hero__digital-text">
+                <h2>Del perchero a tu bolsillo</h2>
+                <p>Cada prenda queda recortada, con su nombre, su tipo y sus colores. Así se ve tu armario en DressIt: estas son prendas reales digitalizadas por la app.</p>
+              </div>
+              <ul class="hero__grid" aria-label="Prendas digitalizadas por DressIt">
+                <li data-garment="cazadora"><span class="tile"><img src="/img/tile-cazadora.webp" alt="" width="240" height="300" loading="lazy"></span><span class="tile__name">Cazadora vaquera en amarillo</span></li>
+                <li data-garment="camiseta"><span class="tile"><img src="/img/tile-camiseta.webp" alt="" width="146" height="182" loading="lazy"></span><span class="tile__name">Camiseta en blanco</span></li>
+                <li data-garment="vaquero"><span class="tile"><img src="/img/tile-vaquero.webp" alt="" width="223" height="279" loading="lazy"></span><span class="tile__name">Vaquero</span></li>
+                <li data-garment="cardigan"><span class="tile"><img src="/img/tile-cardigan.webp" alt="" width="309" height="386" loading="lazy"></span><span class="tile__name">Jersey grueso en camel</span></li>
+                <li data-garment="jersey"><span class="tile"><img src="/img/tile-jersey.webp" alt="" width="220" height="275" loading="lazy"></span><span class="tile__name">Jersey en azul marino</span></li>
+                <li><span class="tile"><img src="/img/tile-bufanda.webp" alt="" width="147" height="184" loading="lazy"></span><span class="tile__name">Bufanda en negro</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="feature feature--armario" id="armario" aria-labelledby="armario-title">
+        <div class="wrap feature__grid">
+          <div class="feature__text">
+            <h2 id="armario-title">Tu armario digital</h2>
+            <p class="feature__lede">Haz fotos de tu ropa, o elige muchas a la vez de la galería. DressIt separa cada prenda del fondo, la clasifica y solo te pregunta lo que no tiene claro.</p>
+            <dl class="points">
+              <div>
+                <dt>Foto de estudio</dt>
+                <dd>Una prenda arrugada sobre la cama pasa a ser una foto de producto, siempre junto a tu foto original y marcada como creada con IA.</dd>
+              </div>
+              <div>
+                <dt>Clasificación automática</dt>
+                <dd>Categoría, tipo, colores, estampado, materiales y temporada, cada dato con su nivel de confianza.</dd>
+              </div>
+              <div>
+                <dt>Todo en orden</dt>
+                <dd>Busca y filtra, marca lo que está en la lavadora o prestado y mira cuánto te cuesta cada puesta.</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="feature__visual armario-visual">
+            <div class="pairs">
+              <div class="pair">
+                <div class="shot"><img src="/img/cardigan-foto.webp" width="372" height="279" loading="lazy" alt="Foto casera de un cárdigan de punto camel sobre una tela verde con una tira de luces."><span class="tag">Tu foto</span></div>
+                <svg class="pair__arrow" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <div class="shot shot--studio"><img src="/img/cardigan-estudio.webp" width="309" height="279" loading="lazy" alt="El mismo cárdigan como foto de estudio: extendido, de frente y sobre fondo claro."><span class="tag tag--ai">Creada con IA</span></div>
+              </div>
+              <div class="pair">
+                <div class="shot"><img src="/img/vaquero-foto.webp" width="420" height="279" loading="lazy" alt="Foto de unos vaqueros colgados de una cuerda de tender con pinzas."><span class="tag">Tu foto</span></div>
+                <svg class="pair__arrow" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <div class="shot shot--studio"><img src="/img/vaquero-estudio.webp" width="164" height="279" loading="lazy" alt="Los mismos vaqueros como foto de estudio, enteros y de frente."><span class="tag tag--ai">Creada con IA</span></div>
+              </div>
+            </div>
+            <figure class="phone phone--tilt-none" style="--w: 270px">
+              <img src="/img/screen-revision-foto-catalogo-lista.webp" width="598" height="1300" loading="lazy" alt="Pantalla de revisión de DressIt: un chaleco de punto recortado, la foto de catálogo lista para comparar y lo detectado con su confianza: partes de arriba 98 %, chaleco de punto 86 %, estampado geométrico 94 %.">
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="feature feature--estilista" id="estilista" aria-labelledby="estilista-title">
+        <div class="wrap feature__grid feature__grid--flip">
+          <div class="feature__visual phones-duo">
+            <figure class="phone" style="--w: 280px">
+              <img src="/img/screen-inicio-tiempo.webp" width="598" height="1300" loading="lazy" alt="Inicio de DressIt: en Madrid hoy hará entre 6 y 10 °C con lluvia a mediodía, de 13:00 a 17:00, y conjuntos propuestos para ir a la universidad.">
+            </figure>
+            <figure class="phone phone--back" style="--w: 250px">
+              <img src="/img/screen-conjunto-explicacion.webp" width="598" height="1300" loading="lazy" alt="Un conjunto propuesto con sus motivos: pensado para 4 a 7 °C de sensación térmica, base neutra con un toque de azul y formalidad adecuada para la universidad.">
+            </figure>
+          </div>
+          <div class="feature__text">
+            <h2 id="estilista-title">Tu estilista personal</h2>
+            <p class="feature__lede">Cada mañana, DressIt mira el tiempo de todo tu día y tus planes, y te propone conjuntos completos con ropa que tienes y que no está en la lavadora. Siempre te dice por qué.</p>
+            <dl class="points">
+              <div>
+                <dt>El tiempo de todo el día</dt>
+                <dd>Desde que sales hasta que vuelves. Si llueve a mediodía, lo tiene en cuenta aunque por la mañana haga sol, y si luego sube la temperatura te sugiere una capa que puedas quitarte.</dd>
+              </div>
+              <div>
+                <dt>Tus planes</dt>
+                <dd>Con tu permiso, lee el título, la hora y el lugar de tus eventos para saber si vas a trabajar, a clase o a una cena.</dd>
+              </div>
+              <div>
+                <dt>Tus gustos</dt>
+                <dd>Acepta, descarta o cambia una prenda: cada respuesta ajusta las siguientes propuestas.</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="feature feature--probador" id="probador" aria-labelledby="probador-title">
+        <div class="wrap">
+          <div class="probador__head">
+            <h2 id="probador-title">Pruébate tus outfits</h2>
+            <p class="feature__lede">Guarda una foto tuya de cuerpo entero y mira cómo te queda un conjunto antes de ponértelo. Es una imagen creada con IA: la app la marca siempre así y la enseña junto a tus prendas reales.</p>
+            <p class="premium-note"><span class="badge">Premium</span> La postura es la de tu foto. Si en ella llevas ropa muy voluminosa, puede haber fallos.</p>
+          </div>
+          <div class="tryon">
+            <div class="shot shot--tall"><img src="/img/probador-avatar.webp" width="280" height="420" loading="lazy" alt="Una persona de cuerpo entero con camiseta blanca y mallas negras, de pie sobre fondo gris."><span class="tag tag--ai">Persona creada con IA</span></div>
+            <div class="tryon__plus" aria-hidden="true">+</div>
+            <div class="tryon__garments">
+              <div class="shot shot--small"><img src="/img/probador-cardigan.webp" width="144" height="132" loading="lazy" alt="Cárdigan camel con botones."></div>
+              <div class="shot shot--small"><img src="/img/probador-falda.webp" width="112" height="131" loading="lazy" alt="Falda de cuadros azul marino y rojo."></div>
+            </div>
+            <svg class="tryon__arrow" width="36" height="36" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div class="shot shot--tall"><img src="/img/probador-resultado.webp" width="282" height="420" loading="lazy" alt="La misma persona vestida con el cárdigan camel y la falda de cuadros."><span class="tag tag--ai">Creada con IA</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="feature feature--planifica" id="planifica" aria-labelledby="planifica-title">
+        <div class="wrap feature__grid">
+          <div class="feature__text">
+            <h2 id="planifica-title">Planifica tus looks</h2>
+            <p class="feature__lede">Organiza la semana o el mes y deja que DressIt te proponga la semana entera. Te avisa si una prenda estará en la lavadora o prestada, o si la repites en días seguidos.</p>
+            <dl class="points">
+              <div>
+                <dt>Maletas de viaje</dt>
+                <dd>Dile a dónde vas y cuántos días: con la previsión del destino prepara una cápsula con un conjunto para cada día y la lista de lo que tienes que llevar.</dd>
+              </div>
+              <div>
+                <dt>Pregunta lo que quieras</dt>
+                <dd>«¿Qué me pongo mañana para ir a trabajar?» o «viaje de cuatro días a Madrid». El asistente responde con tu propia ropa.</dd>
+              </div>
+            </dl>
+            <p class="premium-note"><span class="badge">Premium</span> Planificar la semana, las maletas de viaje y el asistente.</p>
+          </div>
+          <div class="feature__visual">
+            <figure class="phone" style="--w: 290px">
+              <img src="/img/screen-viaje-capsula.webp" width="598" height="1300" loading="lazy" alt="Maleta para Madrid del 25 al 28 de noviembre, entre 1 y 12 °C: cápsula de 7 prendas con camiseta, jersey grueso, vaquero, plumífero, bailarinas y bufanda.">
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="feature feature--descubre" id="descubre" aria-labelledby="descubre-title">
+        <div class="wrap feature__grid feature__grid--flip">
+          <div class="feature__visual">
+            <figure class="phone" style="--w: 290px">
+              <img src="/img/screen-descubrir-huecos.webp" width="598" height="1300" loading="lazy" alt="Descubrir en DressIt: todavía no hay catálogo de tiendas conectado, y el hueco que más sumaría a tu armario es un bolso negro, con 6 conjuntos nuevos.">
+            </figure>
+          </div>
+          <div class="feature__text">
+            <h2 id="descubre-title">Descubre qué comprar</h2>
+            <p class="feature__lede">DressIt hace lo contrario que una tienda: te dice qué prenda te abriría más conjuntos con lo que ya tienes, te los enseña antes de comprar y te avisa cuando algo se parece mucho a una prenda que ya tienes.</p>
+            <blockquote class="app-quote">
+              <p>«Con un bolso negro podrías crear 6 conjuntos nuevos con 7 prendas que ya tienes.»</p>
+              <footer>Así lo explica la app, con un armario de prueba</footer>
+            </blockquote>
+            <p class="honest">Estamos conectando los catálogos de las tiendas. Mientras tanto, puedes guardar productos pegando su enlace o abriéndolos en el navegador de la app.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="premium" id="premium" aria-labelledby="premium-title">
+        <div class="wrap">
+          <div class="premium__head">
+            <h2 id="premium-title">DressIt gratis y DressIt Premium</h2>
+            <p class="feature__lede">Tu armario, las propuestas de cada día y tus datos son gratis. Premium suma lo que más trabajo de IA necesita y la planificación.</p>
+          </div>
+          <div class="plans">
+            <table class="plans__table">
+              <caption class="sr-only">Qué incluye cada plan</caption>
+              <thead>
+                <tr><th scope="col">Función</th><th scope="col">Gratis</th><th scope="col">Premium</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Armario digital: fotos, recortes y clasificación</th><td><!-- @yes --></td><td><!-- @yes --></td></tr>
+                <tr><th scope="row">Conjuntos del día según el tiempo y tus planes</th><td><!-- @yes --></td><td><!-- @yes --></td></tr>
+                <tr><th scope="row">Descubrir: los huecos de tu armario</th><td><!-- @yes --></td><td><!-- @yes --></td></tr>
+                <tr><th scope="row">Fotos de estudio con IA</th><td>Con límite mensual</td><td>Con un límite mensual más amplio</td></tr>
+                <tr><th scope="row">Probador virtual</th><td><!-- @no --></td><td>Con límite mensual</td></tr>
+                <tr><th scope="row">Planificar la semana</th><td><!-- @no --></td><td><!-- @yes --></td></tr>
+                <tr><th scope="row">Maletas de viaje</th><td><!-- @no --></td><td><!-- @yes --></td></tr>
+                <tr><th scope="row">Asistente de estilo por chat</th><td><!-- @no --></td><td><!-- @yes --></td></tr>
+                <tr><th scope="row">Exportar y borrar tus datos</th><td><!-- @yes --></td><td><!-- @yes --></td></tr>
+              </tbody>
+            </table>
+            <aside class="plans__terms" aria-label="Condiciones de Premium">
+              <p class="plans__price">Precio y condiciones en la App Store.</p>
+              <p>Premium es una suscripción de renovación automática que se paga con tu cuenta de Apple. Se renueva sola salvo que la canceles al menos 24 horas antes de que termine el periodo en curso.</p>
+              <p>Puedes gestionarla o cancelarla cuando quieras en <strong>Ajustes del iPhone → tu nombre → Suscripciones</strong>. Si cancelas, sigues teniendo Premium hasta el final del periodo pagado.</p>
+              <a class="btn-link" href="/subscriptions/">Todo sobre la suscripción <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="download" id="descarga" aria-labelledby="descarga-title">
+        <div class="wrap download__inner">
+          <h2 id="descarga-title">Empieza por una prenda</h2>
+          <p class="download__lede">DressIt está ahora en fase de pruebas. Cuando se publique, podrás descargarla gratis en el App Store.</p>
+          <div class="download__cta"><!-- @store --></div>
+          <ul class="download__facts">
+            <li>iPhone con iOS 16.4 o posterior</li>
+            <li>App en español</li>
+            <li>Gratis, con Premium opcional</li>
+          </ul>
+          <p class="download__help"><a href="/faq/">Preguntas frecuentes</a> · <a href="/support/">Soporte</a> · <a href="/privacy/">Privacidad</a></p>
+        </div>
+      </section>
+    </main>
+    <!-- @footer -->
+  </body>
+</html>

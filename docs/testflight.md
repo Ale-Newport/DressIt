@@ -1,0 +1,71 @@
+# Probar DressIt en el iPhone con TestFlight
+
+Las builds de TestFlight usan el backend en la nube ([cloud.md](cloud.md)): la API, la visión y la
+generación de imágenes corren en Cloudflare, y las cuentas y los datos en Supabase. El Mac no tiene que
+estar encendido.
+
+**Hasta la mudanza** (mientras la nube no esté desplegada), la API sigue en este Mac con su túnel
+(`scripts/hosting/dressit-host.sh`, en la rama `main`). Una build de esta rama sin backend en la nube no
+podrá iniciar sesión: no la subas antes de desplegar.
+
+## 1. App para App Store Connect
+
+```bash
+apps/mobile/scripts/testflight.sh
+```
+
+El script prepara y firma la app en este Mac, sin EAS:
+
+1. Genera el proyecto iOS con `expo prebuild`:
+   - bundle id `com.alejandronewport.dressit`;
+   - extensión de compartir `com.alejandronewport.dressit.share-extension`;
+   - App Group `group.com.alejandronewport.dressit`;
+   - `EXPO_PUBLIC_API_URL`, por defecto la API en la nube (`https://dressit-api.anewportd.workers.dev`);
+   - las claves públicas de Supabase, RevenueCat, PostHog y Sentry de `apps/mobile/.env.local`
+     (ver `.env.example`; un servicio sin clave queda apagado);
+   - `EXPO_PUBLIC_APP_ENV=production` y, con `SENTRY_AUTH_TOKEN`, la subida de símbolos (dSYM);
+   - número de build `yyDDDHHMM`, que crece en cada build.
+2. Compila el archivo Release con firma automática del equipo `SM3MGV3PY8`, con la cuenta de Apple
+   que tiene Xcode. Xcode registra los identificadores y el App Group, y crea los perfiles.
+3. Exporta un `.ipa` para App Store Connect en `apps/mobile/build-testflight/`.
+
+La carpeta `ios/` de desarrollo (`com.dressit.app`, la que usa el simulador) se aparta durante la
+compilación y vuelve a su sitio al terminar.
+
+Para subirla, ejecuta lo siguiente:
+
+```bash
+apps/mobile/scripts/testflight.sh --upload
+```
+
+### Lo que ya está configurado (2026-11-29)
+
+En developer.apple.com:
+
+- el App Group `group.com.alejandronewport.dressit`, asignado a `com.alejandronewport.dressit` y a
+  `com.alejandronewport.dressit.share-extension`. Xcode registra los identificadores desde la línea de
+  comandos, pero no el App Group: si cambias de bundle id, hay que registrarlo y asignarlo a mano en
+  Identifiers.
+
+En App Store Connect:
+
+- la app "DressIt" (SKU `dressit-ios`, español de España);
+- el grupo interno de TestFlight "Equipo", con distribución automática y la cuenta titular como
+  tester.
+
+Así, cada `--upload` llega solo a tu iPhone tras el procesado, que tarda de 5 a 30 minutos. El cifrado
+ya está declarado (`ITSAppUsesNonExemptEncryption = false`), así que TestFlight no pregunta por él.
+
+**Pruebas externas** (otras personas sin cuenta en tu equipo): Apple revisa la primera build. Pide una
+cuenta de demostración en Supabase ([app-store.md](app-store.md)). Para publicar en el App
+Store de la UE, App Store Connect pide además declarar la condición de comerciante (Reglamento de
+Servicios Digitales).
+
+Instala la app TestFlight en el iPhone con el mismo Apple ID, acepta la invitación que llega por correo
+e instala DressIt.
+
+## 2. Comprobar una build antes de subirla
+
+- `/_edge/health` y `/health` de la API responden (`curl https://dressit-api.anewportd.workers.dev/health`).
+- En el simulador: iniciar sesión con Apple o con correo, importar una foto, abrir Premium (sin productos
+  configurados, el paywall dice que todavía no está disponible) y eliminar una cuenta de prueba.

@@ -11,6 +11,8 @@ import type {
 } from '@dressit/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { track } from '@/lib/analytics';
+
 import { api } from '../client';
 import { qk } from '../keys';
 
@@ -66,6 +68,7 @@ export function useCreateOutfit() {
   return useMutation({
     mutationFn: (body: ManualOutfitRequest) => api.post<OutfitDto>('/v1/outfits', body),
     onSuccess: (o) => {
+      track('outfit_created');
       qc.setQueryData(qk.outfits.detail(o.id), o);
       qc.invalidateQueries({ queryKey: qk.outfits.all });
     },
@@ -108,6 +111,7 @@ export function useOutfitFeedback() {
   return useMutation({
     mutationFn: ({ id, ...body }: FeedbackRequest & { id: string }) => api.post<OutfitDto>(`/v1/outfits/${id}/feedback`, body),
     onSuccess: (o, vars) => {
+      if (vars.action === 'accept') track('outfit_accepted');
       syncOutfit(qc, o, vars.id);
       qc.invalidateQueries({ queryKey: ['outfits', 'list'] });
       qc.invalidateQueries({ queryKey: qk.styleProfile });

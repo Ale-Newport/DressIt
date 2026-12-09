@@ -1,7 +1,7 @@
 import type { GarmentDetailDto, GarmentStatus, GarmentWriteDto } from '@dressit/shared';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
@@ -44,9 +44,12 @@ import { OnDeviceDescription } from '@/components/wardrobe/OnDeviceDescription';
 import { GarmentPhotoTools } from '@/components/wardrobe/GarmentPhotoTools';
 import { CatalogPhotoCard } from '@/components/wardrobe/CatalogPhotoCard';
 import { today } from '@/lib/dates';
+import { confirmAction, promptText, SYSTEM_PROMPT } from '@/lib/dialogs';
+import { useFormDraft } from '@/lib/drafts';
 import { capitalize, formatLongDate, formatMoney, formatShortDate } from '@/lib/format';
 import { options, statusLabel, subcategoryLabel } from '@/lib/vocab';
 import { hairline, radius, space, useTheme } from '@/theme';
+import { openWebLink } from '@/lib/urls';
 
 export default function GarmentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -91,7 +94,21 @@ function GarmentDetail({ garment: g, refreshing, onRefresh }: { garment: Garment
 
   const [editField, setEditField] = useState<FieldKey | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const askDelete = () =>
+    confirmAction({
+      title: t('detail.deleteTitle'),
+      message: t('detail.deleteMessage'),
+      destructive: true,
+      confirmLabel: t('detail.delete'),
+      onConfirm: () =>
+        del.mutate(g.id, {
+          onSuccess: () => {
+            toast.show({ message: t('detail.deleted'), tone: 'success' });
+            router.back();
+          },
+          onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+        }),
+    });
 
   const ctx = {
     yes: t('fields.yes'),
@@ -308,34 +325,14 @@ function GarmentDetail({ garment: g, refreshing, onRefresh }: { garment: Garment
           {t('detail.addedOn', { date: formatShortDate(g.createdAt.slice(0, 10)) })}
         </Text>
         {g.sourceUrl ? (
-          <Button label={t('detail.sourceLink')} variant="ghost" icon="external-link" onPress={() => Linking.openURL(g.sourceUrl!)} />
+          <Button label={t('detail.sourceLink')} variant="ghost" icon="external-link" onPress={() => void openWebLink(g.sourceUrl).catch(() => {})} />
         ) : null}
       </View>
 
-      <Button label={t('detail.delete')} variant="danger" icon="trash-2" onPress={() => setConfirmDelete(true)} testID="garment-delete" />
+      <Button label={t('detail.delete')} variant="danger" icon="trash-2" loading={del.isPending} onPress={askDelete} testID="garment-delete" />
 
       <AttributeEditSheet garment={g} field={editField} onClose={() => setEditField(null)} />
       <StatusSheet garment={g} visible={statusOpen} onClose={() => setStatusOpen(false)} />
-      <ConfirmDialog
-        visible={confirmDelete}
-        title={t('detail.deleteTitle')}
-        message={t('detail.deleteMessage')}
-        destructive
-        confirmLabel={t('detail.delete')}
-        loading={del.isPending}
-        error={del.isError ? errorMessage(del.error) : null}
-        onCancel={() => setConfirmDelete(false)}
-        onConfirm={() =>
-          del.mutate(g.id, {
-            onSuccess: () => {
-              setConfirmDelete(false);
-              toast.show({ message: t('detail.deleted'), tone: 'success' });
-              router.back();
-            },
-          })
-        }
-        testID="garment-delete-dialog"
-      />
     </Screen>
   );
 }
@@ -349,6 +346,7 @@ function useSourceLabel() {
 
 function Gallery({ garment: g }: { garment: GarmentDetailDto }) {
   const { t } = useTranslation('wardrobe');
+  const { t: tc } = useTranslation();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const [index, setIndex] = useState(0);
@@ -379,6 +377,11 @@ function Gallery({ garment: g }: { garment: GarmentDetailDto }) {
             accessibilityLabel={`${g.name}. ${t('detail.imageOf', { index: i + 1, total: images.length })}${img.attribution ? `. ${img.attribution}` : ''}`}
           >
             <CutoutImage image={img} variant="full" inset={0.08} />
+            {g.studio && i === 0 ? (
+              <View style={[styles.studioPill, { backgroundColor: colors.surface }]} testID="garment-studio-state">
+                <Text variant="caption">{g.studio === 'preview' ? `${tc('studio.preview')} · ${t('detail.checking')}` : tc('studio.processing')}</Text>
+              </View>
+            ) : null}
             {img.attribution ? (
               <View style={[styles.attribution, { backgroundColor: colors.scrim }]}>
                 <Text variant="caption" color="#fff">
@@ -421,6 +424,14 @@ function AttributeEditSheet({ garment, field, onClose }: { garment: GarmentDetai
     // Reset the draft each time a field editor opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [field]);
+  // An edit in progress survives the app being closed; closing the sheet discards it.
+  const saved = useFormDraft(field ? `garment/${garment.id}/${field}` : null, { draft }, (d) => {
+    if (d.draft) setDraft((cur) => ({ ...cur, ...d.draft }));
+  });
+  const close = () => {
+    saved.clear();
+    onClose();
+  };
   const label = field ? t(FIELD_LABEL_KEYS[field]) : '';
   const fields = field ? editorFieldsFor(field) : [];
   const invalid = fields.includes('subcategory') && (!draft.category || !draft.subcategory);
@@ -429,14 +440,14 @@ function AttributeEditSheet({ garment, field, onClose }: { garment: GarmentDetai
     update.mutate(patchFor(field, draft), {
       onSuccess: () => {
         toast.show({ message: t('detail.edited'), tone: 'success' });
-        onClose();
+        close();
       },
     });
   };
   return (
     <Sheet
       visible={!!field}
-      onClose={onClose}
+      onClose={close}
       title={t('detail.editTitle', { field: label.toLowerCase() })}
       testID="attribute-edit-sheet"
       footer={
@@ -496,7 +507,12 @@ function StatusSheet({ garment, visible, onClose }: { garment: GarmentDetailDto;
             label={t('spaces.save')}
             fullWidth
             loading={change.isPending}
-            onPress={() => (status === 'lent' ? setAskLent(true) : submit())}
+            onPress={() => {
+              if (status !== 'lent') submit();
+              else if (SYSTEM_PROMPT)
+                promptText({ title: t('detail.lentTitle'), message: t('detail.lentMessage'), confirmLabel: t('spaces.save'), required: true, onConfirm: (name) => submit(name) });
+              else setAskLent(true);
+            }}
             testID="status-save"
           />
         }
@@ -512,7 +528,7 @@ function StatusSheet({ garment, visible, onClose }: { garment: GarmentDetailDto;
         <TextField label={t('detail.noteLabel')} value={note} onChangeText={setNote} />
       </Sheet>
       <ConfirmDialog
-        visible={askLent}
+        visible={askLent && !SYSTEM_PROMPT}
         title={t('detail.lentTitle')}
         message={t('detail.lentMessage')}
         input={{ label: t('detail.lentLabel'), placeholder: t('detail.lentPlaceholder'), required: true }}
@@ -528,6 +544,7 @@ function StatusSheet({ garment, visible, onClose }: { garment: GarmentDetailDto;
 
 const styles = StyleSheet.create({
   media: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: 'hidden' },
+  studioPill: { position: 'absolute', left: space.md, bottom: space.md, paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill },
   attribution: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: space.sm },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: space.sm },
   dot: { width: 6, height: 6, borderRadius: 3 },

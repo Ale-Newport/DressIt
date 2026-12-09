@@ -42,6 +42,7 @@ class ItemOut(BaseModel):
     cutout_png_base64: str
     mask_area_ratio: float
     detection_score: float | None = None
+    box_index: int | None = None  # with external boxes: which one this item came from
     category: Predicted | None
     subcategory: Predicted | None
     colors: list[ColorOut]
@@ -114,6 +115,8 @@ class HealthResponse(BaseModel):
     backend: str
     models: dict[str, bool]
     version: str
+    # The container's memory in GiB (see app/memory.py); None where it can't be read (macOS).
+    memory: dict[str, float | int | None] | None = None
 
 
 class ErrorBody(BaseModel):

@@ -1,0 +1,15 @@
+# Cloudflare Pages response headers (docs/web.md).
+# X-Robots-Tag: pre-launch only. Delete that line, and set SEARCH_INDEXING = true in src/config.ts, once the
+# owner has filled the company data and a lawyer has cleared the legal drafts.
+# style-src-attr 'unsafe-inline' is only for the style="--w: …" attributes on the phone figures; no inline
+# <style> elements are allowed.
+/*
+  X-Robots-Tag: noindex
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

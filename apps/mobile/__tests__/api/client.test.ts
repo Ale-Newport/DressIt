@@ -159,3 +159,51 @@ describe('api client', () => {
     expect((await store.get())?.expiresAt).toBe(1_000_000 + 900_000);
   });
 });
+
+describe('api client with Supabase Auth', () => {
+  function supabaseSetup(handler: (url: string, init: RequestInit) => Response, refreshed: string | null) {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return handler(String(input), init ?? {});
+    }) as unknown as typeof fetch;
+    let signedOut: () => void = () => {};
+    const auth = {
+      hasSession: jest.fn(async () => true),
+      getAccessToken: jest.fn(async () => 'sb-access'),
+      refresh: jest.fn(async () => refreshed),
+      signOut: jest.fn(async () => {}),
+      onSignedOut: (l: () => void) => {
+        signedOut = l;
+      },
+    };
+    const client = createApiClient({ baseUrl: BASE, fetchImpl, externalAuth: auth, timeoutMs: 200 });
+    const events: string[] = [];
+    client.onSessionChange((e) => events.push(e));
+    return { client, calls, auth, events, supabaseSignedOut: () => signedOut() };
+  }
+
+  it('sends the Supabase access token and, on 401, refreshes it once and retries', async () => {
+    const { client, calls, auth } = supabaseSetup((_url, init) => (authHeader(init) === 'Bearer sb-new' ? json(200, { ok: true }) : json(401, { error: { code: 'unauthorized', message: 'x' } })), 'sb-new');
+    await expect(client.get('/v1/me')).resolves.toEqual({ ok: true });
+    expect(calls.map((c) => authHeader(c.init))).toEqual(['Bearer sb-access', 'Bearer sb-new']);
+    expect(auth.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs out with the "session expired" notice when Supabase rejects the refresh', async () => {
+    const { client, auth, events } = supabaseSetup(() => json(401, { error: { code: 'unauthorized', message: 'x' } }), null);
+    const err = await failure(client.get('/v1/me'));
+    expect(err.code).toBe('session_expired');
+    expect(auth.signOut).toHaveBeenCalled();
+    expect(events).toEqual(['expired']);
+  });
+
+  it('reports a session that supabase-js ended by itself as expired, and keeps its own sign-out quiet', async () => {
+    const { client, events, supabaseSignedOut, auth } = supabaseSetup(() => json(200, {}), 'x');
+    supabaseSignedOut();
+    await client.clearSession('logout');
+    expect(events).toEqual(['expired', 'logout']);
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    await expect(client.hasSession()).resolves.toBe(true);
+  });
+});

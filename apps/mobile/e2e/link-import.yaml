@@ -11,8 +11,8 @@ env:
 - runFlow: subflows/skip-onboarding.yaml
 - tapOn:
     id: "tab-armario"
-- tapOn:
-    id: "armario-add"
+# "Añadir" is the "+" in the native header (toolbar items have no testID; VoiceOver label).
+- tapOn: "Añadir"
 - tapOn:
     id: "add-sheet-link"
 - extendedWaitUntil:

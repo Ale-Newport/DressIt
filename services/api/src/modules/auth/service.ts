@@ -38,6 +38,42 @@ async function issueTokens(ctx: AppContext, userId: string, familyId: string, us
   return { accessToken: await ctx.tokens.signAccess(userId), refreshToken: refresh.token, expiresIn: ACCESS_TTL_SECONDS };
 }
 
+/** The rows every new DressIt account starts with (terms and privacy accepted when the account is created). */
+async function createAccountRows(trx: Tx, userId: string, email: string, displayName: string): Promise<void> {
+  await trx.insertInto('users').values({ id: userId, email, display_name: displayName }).execute();
+  await trx.insertInto('user_preferences').values({ user_id: userId }).execute();
+  await trx.insertInto('style_profiles').values({ user_id: userId }).execute();
+  await trx.insertInto('wardrobes').values({ user_id: userId, name: 'Mi armario', is_default: true }).execute();
+  await trx.insertInto('wishlists').values({ user_id: userId, name: 'Lista de deseos', is_default: true }).execute();
+  await trx
+    .insertInto('consents')
+    .values([
+      { user_id: userId, kind: 'terms', granted: true, version: CURRENT_TERMS_VERSION },
+      { user_id: userId, kind: 'privacy', granted: true, version: CURRENT_TERMS_VERSION },
+    ])
+    .execute();
+}
+
+const provisioned = new Set<string>();
+
+/**
+ * Supabase accounts: the first request of a new Supabase user creates its DressIt account with the same
+ * id (accounts migrated from the Mac kept theirs). Accepting the terms happens in the app's sign-up screen,
+ * before Supabase creates the user.
+ */
+export async function ensureAccount(ctx: AppContext, u: { id: string; email: string; displayName: string }): Promise<void> {
+  if (provisioned.has(u.id)) return;
+  await withUser(ctx.db, u.id, async (trx) => {
+    const exists = await trx.selectFrom('users').select('id').where('id', '=', u.id).executeTakeFirst();
+    if (exists) return;
+    const sameEmail = u.email ? await sql<{ n: number }>`select count(*)::int as n from auth_identities where provider = 'password' and subject = ${u.email}`.execute(trx) : null;
+    if ((sameEmail?.rows[0]?.n ?? 0) > 0) throw conflict('Ya existe una cuenta de DressIt con ese correo que no se ha migrado. Escríbenos desde Soporte.');
+    await createAccountRows(trx, u.id, u.email || `${u.id}@users.dressit.invalid`, u.displayName);
+    await audit(trx, u.id, 'user.registered', undefined, { provider: 'supabase' });
+  });
+  provisioned.add(u.id);
+}
+
 export async function register(ctx: AppContext, input: { email: string; password: string; displayName: string }, userAgent?: string): Promise<AuthResponse> {
   const email = input.email.trim().toLowerCase();
   const exists = await ctx.db.selectFrom('auth_identities').select('id').where('provider', '=', 'password').where('subject', '=', email).executeTakeFirst();
@@ -45,19 +81,8 @@ export async function register(ctx: AppContext, input: { email: string; password
   const passwordHash = await hashPassword(input.password);
   const userId = randomUUID();
   const user = await withUser(ctx.db, userId, async (trx) => {
-    await trx.insertInto('users').values({ id: userId, email, display_name: input.displayName.trim() }).execute();
+    await createAccountRows(trx, userId, email, input.displayName.trim());
     await trx.insertInto('auth_identities').values({ user_id: userId, provider: 'password', subject: email, password_hash: passwordHash }).execute();
-    await trx.insertInto('user_preferences').values({ user_id: userId }).execute();
-    await trx.insertInto('style_profiles').values({ user_id: userId }).execute();
-    await trx.insertInto('wardrobes').values({ user_id: userId, name: 'Mi armario', is_default: true }).execute();
-    await trx.insertInto('wishlists').values({ user_id: userId, name: 'Lista de deseos', is_default: true }).execute();
-    await trx
-      .insertInto('consents')
-      .values([
-        { user_id: userId, kind: 'terms', granted: true, version: CURRENT_TERMS_VERSION },
-        { user_id: userId, kind: 'privacy', granted: true, version: CURRENT_TERMS_VERSION },
-      ])
-      .execute();
     await audit(trx, userId, 'user.registered');
     return loadUser(trx, userId);
   });

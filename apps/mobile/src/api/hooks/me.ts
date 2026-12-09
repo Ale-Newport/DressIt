@@ -3,14 +3,17 @@ import type {
   ConsentKind,
   GeoSearchResult,
   LocationDto,
+  PlanStatusDto,
   PreferencesDto,
   StyleProfileDto,
   UserDto,
 } from '@dressit/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as AppleAuthentication from 'expo-apple-authentication';
 
 import { api } from '../client';
 import { qk } from '../keys';
+import { supabase } from '../supabase';
 
 export function useMe(enabled = true) {
   return useQuery({ queryKey: qk.me, queryFn: () => api.get<UserDto>('/v1/me'), enabled, staleTime: 5 * 60_000 });
@@ -72,6 +75,15 @@ export function useCompleteOnboarding() {
   });
 }
 
+/** Shows the onboarding again (Perfil): the root navigator switches to it once /me says so. */
+export function useRestartOnboarding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<UserDto>('/v1/me/onboarding/restart'),
+    onSuccess: (user) => qc.setQueryData(qk.me, user),
+  });
+}
+
 export function useConsents(enabled = true) {
   return useQuery({ queryKey: qk.consents, queryFn: () => api.get<ConsentDto[]>('/v1/me/consents'), enabled });
 }
@@ -109,10 +121,61 @@ export function useExportData() {
   });
 }
 
+/**
+ * A fresh Sign in with Apple authorization code, so the server can revoke the app's access to the Apple ID
+ * when the account is deleted (Apple requires it). Null when the account does not use Apple; 'cancelled'
+ * when the user closes Apple's sheet.
+ */
+async function appleCodeForDeletion(): Promise<string | null | 'cancelled'> {
+  const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+  const meta = data.session?.user.app_metadata as { provider?: string; providers?: string[] } | undefined;
+  if (!meta || !(meta.provider === 'apple' || meta.providers?.includes('apple'))) return null;
+  try {
+    const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
+    return credential.authorizationCode ?? null;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_REQUEST_CANCELED') return 'cancelled';
+    return null; // Apple unavailable: the account is still deleted; the server logs the missing revocation
+  }
+}
+
+/**
+ * Supabase sessions confirm in the app (no password; an Apple account confirms with Apple too); local
+ * accounts confirm with their password. Resolves false when the user cancelled at Apple's sheet.
+ */
 export function useDeleteAccount() {
   return useMutation({
-    mutationFn: (password: string) => api.del<void>('/v1/me', { password }),
+    mutationFn: async (password?: string): Promise<boolean> => {
+      if (!supabase) {
+        await api.del<void>('/v1/me', { password });
+        return true;
+      }
+      const code = await appleCodeForDeletion();
+      if (code === 'cancelled') return false;
+      await api.post<void>('/v1/me/delete', code ? { confirm: true, appleAuthorizationCode: code } : { confirm: true });
+      return true;
+    },
   });
+}
+
+/** Free or Premium, this month's usage and the renewal date: always the server's answer. */
+export function usePlan(enabled = true) {
+  return useQuery({ queryKey: qk.plan, queryFn: () => api.get<PlanStatusDto>('/v1/me/plan'), enabled, staleTime: 60_000 });
+}
+
+/** After a purchase or restore the server learns it from RevenueCat's webhook: ask again for up to ~10 s. */
+export async function refreshPlanUntilPremium(qc: QueryClient): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const plan = await api.get<PlanStatusDto>('/v1/me/plan');
+      qc.setQueryData(qk.plan, plan);
+      if (plan.plan === 'premium') break;
+    } catch {
+      // Offline for a moment: try again.
+    }
+  }
+  void qc.invalidateQueries({ queryKey: qk.me, exact: true });
 }
 
 export function useGeoSearch(q: string) {

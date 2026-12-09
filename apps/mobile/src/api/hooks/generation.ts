@@ -1,11 +1,14 @@
 import type { AvatarBaseRequest, AvatarBaseResponse, AvatarProfileDto, AvatarProfileRequest, AvatarRenderRequest, GenerationJobDto, GenerationServiceStatusDto, ImageRefDto } from '@dressit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { trackGeneration } from '@/lib/analytics';
+
 import { api } from '../client';
 import { invalidateWardrobe } from './garments';
 import { qk } from '../keys';
 
 const ACTIVE = new Set(['queued', 'running']);
+const DONE = new Set(['done']);
 /** Generation takes 1–3 minutes on the server: poll while a job is queued or running. */
 const pollWhileActive = (jobs: GenerationJobDto[] | undefined) => (jobs?.some((j) => ACTIVE.has(j.status)) ? 4000 : false);
 
@@ -27,9 +30,15 @@ export function useSetPrimaryImage(garmentId: string) {
 
 /** Avatar renders for an outfit, newest first. */
 export function useAvatarJobs(outfitId: string, enabled = true) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ['generation', 'avatar', outfitId],
-    queryFn: () => api.get<GenerationJobDto[]>(`/v1/outfits/${outfitId}/avatar`),
+    queryFn: async () => {
+      const jobs = await api.get<GenerationJobDto[]>(`/v1/outfits/${outfitId}/avatar`);
+      const before = qc.getQueryData<GenerationJobDto[]>(['generation', 'avatar', outfitId]);
+      for (const job of jobs) trackGeneration('tryon', before?.find((j) => j.id === job.id), job, ACTIVE, DONE);
+      return jobs;
+    },
     enabled,
     refetchInterval: (q) => pollWhileActive(q.state.data),
   });

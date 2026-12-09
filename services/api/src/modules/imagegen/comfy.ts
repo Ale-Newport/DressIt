@@ -3,12 +3,17 @@
  * external process: images are uploaded to its input folder, an API-format workflow is queued, the
  * history is polled until the prompt finishes and the output image is downloaded.
  *
- *   POST /upload/image  (multipart: image, type=input, overwrite)  → { name, subfolder, type }
+ *   POST /upload/image  (multipart: image, type=temp, overwrite)   → { name, subfolder, type }
  *   POST /prompt        { prompt, client_id }                       → { prompt_id, node_errors }
  *   GET  /history/:id   → { [id]: { status: { completed, status_str, messages }, outputs: { node: { images: [...] } } } }
  *   GET  /view?filename&subfolder&type=output → bytes
  *   GET  /system_stats  → health
- *   GET  /queue · POST /queue {delete} · POST /interrupt → giving up on a prompt (only ours)
+ *   GET  /queue · POST /queue {delete} · POST /interrupt {prompt_id} → giving up on a prompt (only ours)
+ *   POST /free {unload_models, free_memory} → unloading every model
+ *
+ * Every image it is given or makes is a user's photo or comes from one: inputs go to ComfyUI's temp
+ * folder (emptied when it starts) and both inputs and results are blanked once the API has the result,
+ * since its HTTP API cannot delete files.
  *
  * ComfyUI is GPL-3.0; DressIt only talks to it over HTTP as a separate program.
  */
@@ -63,12 +68,26 @@ export function fillWorkflow(workflow: Workflow, values: Record<string, string |
   return out;
 }
 
+/** A prompt that does nothing on the GPU (an 8×8 black image, previewed), used to wait for ComfyUI's worker. */
+const BARRIER: Workflow = {
+  '1': { class_type: 'EmptyImage', inputs: { width: 8, height: 8, batch_size: 1, color: 0 } },
+  '2': { class_type: 'PreviewImage', inputs: { images: ['1', 0] } },
+};
+
+/** A 1×1 transparent PNG, written over a file to blank it. */
+const BLANK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
+type ComfyFile = { filename: string; subfolder: string; type: string };
+
 export class ComfyClient {
   private readonly baseUrl: string;
   private readonly fetcher: typeof fetch;
-  constructor(baseUrl: string, fetcher: typeof fetch = fetch) {
+  /** Starts the `client_id` of every prompt this client queues, so it can find its own prompts in ComfyUI's queue. */
+  private readonly tag: string;
+  constructor(baseUrl: string, fetcher: typeof fetch = fetch, tag = 'dressit') {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.fetcher = fetcher;
+    this.tag = tag;
   }
 
   private async call(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<Response> {
@@ -94,19 +113,42 @@ export class ComfyClient {
     }
   }
 
-  /** Uploads an input image; returns the name to reference from LoadImage nodes. */
+  /**
+   * Uploads an input image to ComfyUI's temp folder; returns the name to reference from LoadImage nodes
+   * (`name [temp]`). Blank it with `discard` once the prompt has run.
+   */
   async uploadImage(data: Buffer, filename: string): Promise<string> {
-    const fd = new FormData();
-    fd.append('image', new Blob([new Uint8Array(data)]), filename);
-    fd.append('type', 'input');
-    fd.append('overwrite', 'true');
-    const json = (await (await this.call('/upload/image', { method: 'POST', body: fd })).json()) as { name: string; subfolder?: string };
-    return json.subfolder ? `${json.subfolder}/${json.name}` : json.name;
+    const json = await this.upload(data, { filename, subfolder: '', type: 'temp' });
+    return `${json.subfolder ? `${json.subfolder}/` : ''}${json.name} [temp]`;
   }
 
-  /** Queues a workflow, waits for it and returns the first output image. */
+  /** Blanks uploaded images, by the names `uploadImage` returned. Best effort. */
+  async discard(names: string[]): Promise<void> {
+    await Promise.all(
+      names.map((n) => {
+        const m = /^(?:(.*)\/)?([^/]+) \[temp\]$/.exec(n);
+        return m ? this.blank({ filename: m[2]!, subfolder: m[1] ?? '', type: 'temp' }) : undefined;
+      }),
+    );
+  }
+
+  private async upload(data: Buffer, to: ComfyFile): Promise<{ name: string; subfolder?: string }> {
+    const fd = new FormData();
+    fd.append('image', new Blob([new Uint8Array(data)]), to.filename);
+    fd.append('type', to.type);
+    if (to.subfolder) fd.append('subfolder', to.subfolder);
+    fd.append('overwrite', 'true');
+    return (await (await this.call('/upload/image', { method: 'POST', body: fd })).json()) as { name: string; subfolder?: string };
+  }
+
+  /** Writes a blank image over a file ComfyUI keeps (its HTTP API cannot delete files). Best effort. */
+  private async blank(file: ComfyFile): Promise<void> {
+    await this.upload(BLANK_PNG, file).catch(() => undefined);
+  }
+
+  /** Queues a workflow, waits for it and returns the first output image (blanked on ComfyUI's disk once downloaded). */
   async run(workflow: Workflow, timeoutMs: number, pollMs = 1000): Promise<Buffer> {
-    const clientId = randomUUID();
+    const clientId = `${this.tag}:${randomUUID()}`;
     const queued = (await (await this.call('/prompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: clientId }) })).json()) as {
       prompt_id?: string;
       node_errors?: Json;
@@ -124,12 +166,34 @@ export class ComfyClient {
         const image = Object.values(entry.outputs ?? {}).flatMap((o) => o.images ?? []).find((i) => i.type === 'output') ?? Object.values(entry.outputs ?? {}).flatMap((o) => o.images ?? [])[0];
         if (!image) throw new ComfyError('El generador no devolvió ninguna imagen.', false);
         const q = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type });
-        return Buffer.from(await (await this.call(`/view?${q}`, undefined, 60_000)).arrayBuffer());
+        const bytes = Buffer.from(await (await this.call(`/view?${q}`, undefined, 60_000)).arrayBuffer());
+        await this.blank(image);
+        return bytes;
       }
       await new Promise((r) => setTimeout(r, pollMs));
     }
     await this.cancel(queued.prompt_id);
     throw new ComfyError('La generación ha tardado demasiado.', true);
+  }
+
+  /**
+   * Unloads every model and empties ComfyUI's caches (POST /free), so their memory goes back to the
+   * system: on a Mac the GPU shares it with the MLX server. Returns once the memory has really been
+   * freed, which takes a while (Qwen-Image-Edit: ~20 s with the MLX server loading at the same time).
+   *
+   * /free only raises a flag: the worker thread frees memory between prompts, after answering. So two
+   * prompts that do nothing on the GPU are run after it, one after the other: the first may already have
+   * been taken by the worker before it saw the flag, but the second is queued once the first has ended,
+   * so it runs after the memory is freed.
+   *
+   * It is called when none of this client's prompts is still awaited, so any of them still in ComfyUI's
+   * queue was left behind (by a timeout, or by an API restart while ComfyUI worked): those are dropped
+   * first, or the memory would only be freed after them.
+   */
+  async free(timeoutMs = 180_000): Promise<void> {
+    await this.dropOwn();
+    await this.call('/free', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ unload_models: true, free_memory: true }) });
+    for (let i = 0; i < 2; i++) await this.run(BARRIER, timeoutMs, 250);
   }
 
   /**
@@ -139,11 +203,33 @@ export class ComfyClient {
    */
   async cancel(promptId: string): Promise<void> {
     try {
-      const q = (await (await this.call('/queue')).json()) as { queue_running?: unknown[][]; queue_pending?: unknown[][] };
-      if (q.queue_running?.some((e) => e[1] === promptId)) await this.call('/interrupt', { method: 'POST' });
-      else await this.call('/queue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ delete: [promptId] }) });
+      const q = await this.queue();
+      if (q.queue_running?.some((e) => e[1] === promptId)) await this.interrupt(promptId);
+      else await this.deleteQueued([promptId]);
     } catch {
       /* best effort */
     }
+  }
+
+  /** Drops this client's prompts still queued or running in ComfyUI. */
+  private async dropOwn(): Promise<void> {
+    const q = await this.queue();
+    const mine = (e: unknown[]) => String((e[3] as { client_id?: unknown } | null)?.client_id ?? '').startsWith(`${this.tag}:`);
+    const pending = (q.queue_pending ?? []).filter(mine).map((e) => String(e[1]));
+    if (pending.length) await this.deleteQueued(pending);
+    for (const e of (q.queue_running ?? []).filter(mine)) await this.interrupt(String(e[1]));
+  }
+
+  private async queue(): Promise<{ queue_running?: unknown[][]; queue_pending?: unknown[][] }> {
+    return (await (await this.call('/queue')).json()) as { queue_running?: unknown[][]; queue_pending?: unknown[][] };
+  }
+
+  /** Interrupts the prompt only if it is the one running (a bare /interrupt stops whatever runs). */
+  private async interrupt(promptId: string): Promise<void> {
+    await this.call('/interrupt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt_id: promptId }) });
+  }
+
+  private async deleteQueued(promptIds: string[]): Promise<void> {
+    await this.call('/queue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ delete: promptIds }) });
   }
 }

@@ -2,9 +2,19 @@ node_modules/
 dist/
 .expo/
 *.tsbuildinfo
+# Secrets: env files of any name (only the examples are tracked), wrangler's local secrets, keys, agent settings
 .env
-.env.*.local
+.env.*
 !.env.example
+.dev.vars*
+*.pem
+*.p8
+*.p12
+*.key
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+.claude/settings.local.json
 .DS_Store
 coverage/
 storage/
@@ -25,6 +35,12 @@ apps/mobile/.expo/
 
 # Image generation server (ComfyUI checkout, its venv and model weights; see services/imagegen/README.md)
 services/imagegen/comfyui/
+services/imagegen/.mflux-venv/
 services/tryon/models/
 services/tryon/vendor/
 services/tryon/.venv/
+
+# Local benchmark data (personal photos, third-party results): never committed
+bench-data/
+# Built on first use from subject-mask.swift (services/vision/app/models/apple_mask.py)
+services/vision/macos/subject-mask

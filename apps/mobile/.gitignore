@@ -41,3 +41,10 @@ example
 # generated native folders
 /ios
 /android
+
+# TestFlight builds (scripts/testflight.sh)
+/build-testflight
+/.ios-dev.*
+
+# Simulator builds for checking the UI (Release, bundled JS)
+/build-sim*

@@ -1,15 +1,17 @@
 import type { ImageRefDto, UploadKind } from '@dressit/shared';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { useAvatarProfile, useConsents, useDeleteAvatarProfile, useSaveAvatarProfile, useSetConsent } from '@/api/hooks';
 import { uploadImage } from '@/api/upload';
-import { Button, Card, ConfirmDialog, Divider, Icon, ListRow, Text, useToast } from '@/components/ui';
+import { Button, Card, Divider, Icon, ListRow, Text, useToast } from '@/components/ui';
 import { AvatarBases } from './AvatarBases';
+import { confirmAction } from '@/lib/dialogs';
 import { pickFromLibrary, takePhoto } from '@/lib/media';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, touchTarget, useTheme } from '@/theme';
 
 type Slot = 'face' | 'body';
 const KIND: Record<Slot, UploadKind> = { face: 'self_face', body: 'self_body' };
@@ -21,6 +23,7 @@ const KIND: Record<Slot, UploadKind> = { face: 'self_face', body: 'self_body' };
  */
 export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compact?: boolean }) {
   const { colors } = useTheme();
+  const { t } = useTranslation('profile');
   const toast = useToast();
   const consents = useConsents();
   const setConsent = useSetConsent();
@@ -32,7 +35,6 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
   const [self, setSelf] = useState(false);
   const [adult, setAdult] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (profile.data) {
@@ -44,7 +46,7 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
   const pick = async (slot: Slot, source: 'camera' | 'library') => {
     const res = source === 'camera' ? await takePhoto() : await pickFromLibrary();
     if (res.status === 'ok') setLocal((l) => ({ ...l, [slot]: res.uris[0] }));
-    else if (res.status === 'denied') toast.show({ message: 'Permite el acceso a la cámara en Ajustes para hacer la foto.', tone: 'error' });
+    else if (res.status === 'denied') toast.show({ message: t('avatarSetup.cameraDenied'), tone: 'error' });
   };
 
   const current: Record<Slot, ImageRefDto | null> = { face: profile.data?.face ?? null, body: profile.data?.body ?? null };
@@ -65,7 +67,7 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
       }
       await save.mutateAsync({ ...ids, attestedSelf: self, attestedAdult: adult });
       setLocal({});
-      toast.show({ message: 'Tu avatar está listo.', tone: 'success' });
+      toast.show({ message: t('avatarSetup.ready'), tone: 'success' });
       onSaved?.();
     } catch (e) {
       toast.show({ message: errorMessage(e), tone: 'error' });
@@ -78,11 +80,11 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
     return (
       <Card testID="avatar-consent">
         <View style={{ gap: space.sm }}>
-          <Text variant="body">Para verte con tus conjuntos necesitamos guardar una foto de tu cara y otra de cuerpo entero.</Text>
+          <Text variant="body">{t('avatarSetup.consentBody')}</Text>
           <Text variant="small" tone="muted">
-            Solo se usan para generar imágenes tuyas dentro de DressIt, nunca para identificarte, y se borran en cuanto lo desactivas o borras tu cuenta.
+            {t('avatarSetup.consentNote')}
           </Text>
-          <Button label="Activar mi avatar" icon="user" onPress={() => setConsent.mutate({ kind: 'avatar', granted: true })} loading={setConsent.isPending} testID="avatar-enable" />
+          <Button label={t('avatarSetup.enable')} icon="user" onPress={() => setConsent.mutate({ kind: 'avatar', granted: true })} loading={setConsent.isPending} testID="avatar-enable" />
         </View>
       </Card>
     );
@@ -93,26 +95,27 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
       <View style={styles.slots}>
         {(['face', 'body'] as const).map((slot) => {
           const uri = local[slot] ?? current[slot]?.thumbUrl ?? null;
+          const slotA11y = t(slot === 'face' ? 'avatarSetup.faceA11y' : 'avatarSetup.bodyA11y');
           return (
             <View key={slot} style={styles.slot}>
               <View style={[styles.frame, slot === 'body' && styles.frameBody, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}>
                 {uri ? (
-                  <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+                  <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" accessible accessibilityRole="image" accessibilityLabel={t('avatarSetup.photoOf', { slot: slotA11y })} />
                 ) : (
                   <Icon name={slot === 'face' ? 'smile' : 'user'} size={36} color={colors.inkSubtle} />
                 )}
               </View>
-              <Text variant="smallStrong">{slot === 'face' ? 'Tu cara (opcional)' : 'Cuerpo entero'}</Text>
+              <Text variant="smallStrong">{t(slot === 'face' ? 'avatarSetup.face' : 'avatarSetup.body')}</Text>
               {!compact ? (
                 <Text variant="caption" tone="muted">
-                  {slot === 'face' ? 'Para el método de una sola pasada. De frente, buena luz.' : 'De pie y de frente, de la cabeza a los pies, brazos algo separados, ropa ajustada.'}
+                  {t(slot === 'face' ? 'avatarSetup.faceHint' : 'avatarSetup.bodyHint')}
                 </Text>
               ) : null}
               <View style={styles.actions}>
-                <Pressable onPress={() => pick(slot, 'camera')} accessibilityRole="button" accessibilityLabel={`Hacer foto: ${slot === 'face' ? 'tu cara' : 'cuerpo entero'}`} hitSlop={8} testID={`avatar-${slot}-camera`}>
+                <Pressable onPress={() => pick(slot, 'camera')} accessibilityRole="button" accessibilityLabel={t('avatarSetup.takePhoto', { slot: slotA11y })} style={styles.iconButton} testID={`avatar-${slot}-camera`}>
                   <Icon name="camera" size={20} />
                 </Pressable>
-                <Pressable onPress={() => pick(slot, 'library')} accessibilityRole="button" accessibilityLabel={`Elegir de la galería: ${slot === 'face' ? 'tu cara' : 'cuerpo entero'}`} hitSlop={8} testID={`avatar-${slot}-library`}>
+                <Pressable onPress={() => pick(slot, 'library')} accessibilityRole="button" accessibilityLabel={t('avatarSetup.pickPhoto', { slot: slotA11y })} style={styles.iconButton} testID={`avatar-${slot}-library`}>
                   <Icon name="image" size={20} />
                 </Pressable>
               </View>
@@ -122,11 +125,11 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
       </View>
 
       <View>
-        <ListRow title="Estas fotos son mías" subtitle="No subas fotos de otras personas." switchValue={self} onSwitchChange={setSelf} testID="avatar-attest-self" />
-        <ListRow title="Tengo 18 años o más" switchValue={adult} onSwitchChange={setAdult} testID="avatar-attest-adult" />
+        <ListRow title={t('avatarSetup.attestSelf')} subtitle={t('avatarSetup.attestSelfHint')} switchValue={self} onSwitchChange={setSelf} testID="avatar-attest-self" />
+        <ListRow title={t('avatarSetup.attestAdult')} switchValue={adult} onSwitchChange={setAdult} testID="avatar-attest-adult" />
       </View>
 
-      <Button label={profile.data?.ready && !local.face && !local.body ? 'Guardar' : 'Guardar mi avatar'} onPress={submit} loading={saving} disabled={!hasBody || !self || !adult || !dirty} testID="avatar-save" />
+      <Button label={profile.data?.ready && !local.face && !local.body ? t('avatarSetup.save') : t('avatarSetup.saveFirst')} onPress={submit} loading={saving} disabled={!hasBody || !self || !adult || !dirty} testID="avatar-save" />
       {!compact && profile.data?.body && profile.data.attestedSelf && profile.data.attestedAdult && !local.body ? (
         <>
           <Divider />
@@ -134,28 +137,31 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
         </>
       ) : null}
       {profile.data?.face || profile.data?.body ? (
-        <Button label="Borrar mis fotos y avatares" variant="ghost" icon="trash-2" onPress={() => setConfirmDelete(true)} testID="avatar-delete" />
+        <Button
+          label={t('avatarSetup.delete')}
+          variant="ghost"
+          icon="trash-2"
+          loading={remove.isPending}
+          onPress={() =>
+            confirmAction({
+              title: t('avatarSetup.deleteTitle'),
+              message: t('avatarSetup.deleteMessage'),
+              confirmLabel: t('avatarSetup.deleteConfirm'),
+              destructive: true,
+              onConfirm: () =>
+                remove.mutate(undefined, {
+                  onSuccess: () => {
+                    setLocal({});
+                    toast.show({ message: t('avatarSetup.deleted'), tone: 'success' });
+                  },
+                  onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+                }),
+            })
+          }
+          testID="avatar-delete"
+        />
       ) : null}
 
-      <ConfirmDialog
-        visible={confirmDelete}
-        title="¿Borrar tus fotos?"
-        message="Se borrarán tu foto de cara, la de cuerpo entero y todas las imágenes tuyas generadas. No se puede deshacer."
-        confirmLabel="Borrar"
-        destructive
-        loading={remove.isPending}
-        onCancel={() => setConfirmDelete(false)}
-        onConfirm={() =>
-          remove.mutate(undefined, {
-            onSuccess: () => {
-              setConfirmDelete(false);
-              setLocal({});
-              toast.show({ message: 'Fotos borradas.', tone: 'success' });
-            },
-            onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
-          })
-        }
-      />
     </View>
   );
 }
@@ -165,5 +171,6 @@ const styles = StyleSheet.create({
   slot: { flex: 1, gap: space.xs },
   frame: { width: '100%', aspectRatio: 1, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   frameBody: { aspectRatio: 3 / 4 },
-  actions: { flexDirection: 'row', gap: space.lg, paddingTop: space.xs },
+  actions: { flexDirection: 'row', gap: space.xs },
+  iconButton: { width: touchTarget, height: touchTarget, alignItems: 'center', justifyContent: 'center' },
 });

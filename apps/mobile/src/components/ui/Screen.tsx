@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
-import { RefreshControl, ScrollView, type ScrollViewProps, StyleSheet, View, type ViewStyle } from 'react-native';
-import { type Edge, SafeAreaView } from 'react-native-safe-area-context';
+import { type ReactNode, useState } from 'react';
+import { RefreshControl, type ScrollViewProps, StyleSheet, View, type ViewStyle } from 'react-native';
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
+import { type Edge, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { space, useTheme } from '@/theme';
 
@@ -10,42 +11,71 @@ export interface ScreenProps {
   children: ReactNode;
   /** Wrap in a ScrollView (default true). */
   scroll?: boolean;
-  /** Safe-area edges to pad (screens with a native header only need bottom). */
+  /**
+   * Safe-area edges to pad. Screens with an opaque native header only need `bottom` (the default).
+   * Tab roots pass `[]`: their transparent large-title header and the tab bar inset the scroll view
+   * through `contentInsetAdjustmentBehavior`.
+   */
   edges?: Edge[];
   padded?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
   contentStyle?: ViewStyle;
+  /** Sticky actions under the content; they ride above the keyboard while it is open. */
   footer?: ReactNode;
   testID?: string;
   scrollProps?: Omit<ScrollViewProps, 'children'>;
 }
 
+/**
+ * A page. The scroll view keeps the focused field (and the sticky footer with its submit button)
+ * above the keyboard.
+ */
 export function Screen({ children, scroll = true, edges = ['bottom'], padded = true, refreshing, onRefresh, contentStyle, footer, testID, scrollProps }: ScreenProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const content = [padded && styles.padded, contentStyle];
+  const bare = !edges.length && !footer && scroll;
+  const body = scroll ? (
+    <KeyboardAwareScrollView
+      contentContainerStyle={[styles.scrollContent, ...content]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+      contentInsetAdjustmentBehavior="automatic"
+      bottomOffset={footer ? footerHeight + space.lg : space.xxl}
+      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.inkMuted} /> : undefined}
+      testID={bare ? testID : undefined}
+      style={{ backgroundColor: colors.background }}
+      {...scrollProps}
+    >
+      {children}
+    </KeyboardAwareScrollView>
+  ) : (
+    <View style={[styles.fill, ...content]}>{children}</View>
+  );
+  const sticky = footer ? (
+    // The container already pads for the home indicator, which the open keyboard covers.
+    <KeyboardStickyView offset={{ closed: 0, opened: edges.includes('bottom') ? insets.bottom : 0 }}>
+      <View
+        onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+        style={[styles.footer, { borderTopColor: colors.line, backgroundColor: colors.background }]}
+      >
+        {footer}
+      </View>
+    </KeyboardStickyView>
+  ) : null;
+
+  if (bare) return body;
   return (
     <SafeAreaView edges={edges} style={[styles.fill, { backgroundColor: colors.background }]} testID={testID}>
-      {scroll ? (
-        <ScrollView
-          contentContainerStyle={[styles.scrollContent, ...content]}
-          keyboardShouldPersistTaps="handled"
-          contentInsetAdjustmentBehavior="automatic"
-          refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.inkMuted} /> : undefined}
-          {...scrollProps}
-        >
-          {children}
-        </ScrollView>
-      ) : (
-        <View style={[styles.fill, ...content]}>{children}</View>
-      )}
-      {footer ? <View style={[styles.footer, { borderTopColor: colors.line, backgroundColor: colors.background }]}>{footer}</View> : null}
+      {body}
+      {sticky}
     </SafeAreaView>
   );
 }
 
 export interface ScreenHeaderProps {
-  overline?: string;
   title: string;
   subtitle?: string | null;
   right?: ReactNode;
@@ -53,17 +83,12 @@ export interface ScreenHeaderProps {
   testID?: string;
 }
 
-/** Large editorial header used at the top of tab screens (no native header). */
-export function ScreenHeader({ overline, title, subtitle, right, style, testID }: ScreenHeaderProps) {
+/** Large in-page header, for the few screens whose native header has no title. */
+export function ScreenHeader({ title, subtitle, right, style, testID }: ScreenHeaderProps) {
   return (
     <View style={[styles.header, style]} testID={testID}>
       <View style={{ flex: 1, gap: 2 }}>
-        {overline ? (
-          <Text variant="overline" tone="muted">
-            {overline}
-          </Text>
-        ) : null}
-        <Text variant="display">{title}</Text>
+        <Text variant="title">{title}</Text>
         {subtitle ? (
           <Text variant="body" tone="muted">
             {subtitle}

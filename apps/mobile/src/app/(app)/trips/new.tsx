@@ -20,7 +20,9 @@ import {
   TextField,
 } from '@/components/ui';
 import { today } from '@/lib/dates';
+import { useFormDraft } from '@/lib/drafts';
 import { options } from '@/lib/vocab';
+import { usePremiumGate } from '@/state/premium';
 import { space, useTheme } from '@/theme';
 
 const LUGGAGE: TripRequest['luggage'][] = ['mochila', 'cabina', 'mediana', 'grande'];
@@ -30,6 +32,7 @@ export default function NewTripScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const create = useCreateTrip();
+  const gate = usePremiumGate();
 
   const [search, setSearch] = useState('');
   const [destination, setDestination] = useState<GeoSearchResult | null>(null);
@@ -40,6 +43,16 @@ export default function NewTripScreen() {
   const [customText, setCustomText] = useState('');
   const [luggage, setLuggage] = useState<TripRequest['luggage']>('cabina');
   const [submitted, setSubmitted] = useState(false);
+  const draft = useFormDraft('trips/new', { search, destination, startDate, endDate, activities, custom, customText, luggage }, (d) => {
+    if (d.destination) setDestination(d.destination);
+    else if (d.search) setSearch(d.search);
+    if (d.startDate && d.startDate >= today()) setStartDate(d.startDate);
+    if (d.endDate && d.endDate >= today()) setEndDate(d.endDate);
+    if (d.activities) setActivities(d.activities);
+    if (d.custom) setCustom(d.custom);
+    if (d.customText) setCustomText(d.customText);
+    if (d.luggage) setLuggage(d.luggage);
+  });
 
   const q = useDebounced(search, 350);
   const geo = useGeoSearch(destination ? '' : q);
@@ -65,7 +78,13 @@ export default function NewTripScreen() {
         activities: [...activities, ...custom],
         luggage,
       },
-      { onSuccess: (trip) => router.replace({ pathname: '/trips/[id]', params: { id: trip.id } }) },
+      {
+        onSuccess: (trip) => {
+          draft.clear();
+          router.replace({ pathname: '/trips/[id]', params: { id: trip.id } });
+        },
+        onError: (e) => gate.handleError(e, 'trips') && create.reset(),
+      },
     );
   };
 

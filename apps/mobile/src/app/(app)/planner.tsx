@@ -27,6 +27,7 @@ import {
 } from '@/components/ui';
 import { addDays, addMonths, diffDays, monthGrid, rangeDays, startOfMonth, startOfWeek, today } from '@/lib/dates';
 import { capitalize, formatLongDate, formatMonthYear, formatShortDate } from '@/lib/format';
+import { usePremiumGate } from '@/state/premium';
 import { space, useTheme } from '@/theme';
 
 type View_ = 'week' | 'month';
@@ -56,6 +57,7 @@ export default function PlannerScreen() {
   const updatePlan = useUpdatePlan();
   const deletePlan = useDeletePlan();
   const suggestWeek = useSuggestWeek();
+  const gate = usePremiumGate();
 
   const byDate = useMemo(() => new Map<string, PlannerDayDto>((planner.data ?? []).map((d) => [d.date, d])), [planner.data]);
 
@@ -83,13 +85,14 @@ export default function PlannerScreen() {
   };
 
   const suggest = () => {
+    if (!gate.allow('weekPlanner', 'planner')) return;
     const start = weekStart < todayDate ? todayDate : weekStart;
     const days = Math.max(1, diffDays(start, weekDays[6]!) + 1);
     suggestWeek.mutate(
       { from: start, days },
       {
         onSuccess: () => toast.show({ message: t('suggestedToast'), tone: 'success' }),
-        onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+        onError: (e) => gate.handleError(e, 'planner') || toast.show({ message: errorMessage(e), tone: 'error' }),
       },
     );
   };

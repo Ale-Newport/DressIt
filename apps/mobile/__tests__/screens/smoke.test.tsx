@@ -25,17 +25,13 @@ import tags from '../api-fixtures/tags.json';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true, setParams: jest.fn(), dismiss: jest.fn() };
 
-jest.mock('expo-router', () => {
-  const Stack = () => null;
-  Stack.Screen = () => null;
-  return {
-    useRouter: () => mockRouter,
-    router: mockRouter,
-    useLocalSearchParams: () => ({}),
-    useNavigation: () => ({ setOptions: jest.fn() }),
-    Stack,
-  };
-});
+jest.mock('expo-router', () => ({
+  ...require('../routerMocks').routerComponents(() => mockRouter),
+  useRouter: () => mockRouter,
+  router: mockRouter,
+  useLocalSearchParams: () => ({}),
+  useNavigation: () => ({ setOptions: jest.fn() }),
+}));
 
 jest.mock('@shopify/flash-list', () => {
   const { FlatList } = require('react-native');
@@ -84,7 +80,7 @@ async function renderScreen(ui: ReactElement) {
 
 describe('main screens render real API data', () => {
   it('Inicio shows the greeting, weather and the recommended outfits', async () => {
-    const Home = require('@/app/(app)/(tabs)/index').default;
+    const Home = require('@/app/(app)/(tabs)/(hoy)/index').default;
     await renderScreen(<Home />);
     await waitFor(() => expect(screen.getByTestId('home-outfit-0')).toBeOnTheScreen(), { timeout: 5000 });
     expect(screen.queryByTestId('error-state')).toBeNull();
@@ -93,7 +89,7 @@ describe('main screens render real API data', () => {
   });
 
   it('Armario lists the garments', async () => {
-    const Armario = require('@/app/(app)/(tabs)/armario').default;
+    const Armario = require('@/app/(app)/(tabs)/armario/index').default;
     await renderScreen(<Armario />);
     const first = (garments as { items: Array<{ id: string }> }).items[0]!;
     await waitFor(() => expect(screen.getByTestId(`garment-tile-${first.id}`)).toBeOnTheScreen(), { timeout: 5000 });
@@ -101,7 +97,7 @@ describe('main screens render real API data', () => {
   });
 
   it('Descubrir explains honestly that no catalogue is configured', async () => {
-    const Descubrir = require('@/app/(app)/(tabs)/descubrir').default;
+    const Descubrir = require('@/app/(app)/(tabs)/descubrir/index').default;
     await renderScreen(<Descubrir />);
     const reason = (sections as Array<{ emptyReason: string | null }>)[0]!.emptyReason!;
     await waitFor(() => expect(screen.getAllByText(reason, { exact: false }).length).toBeGreaterThan(0), { timeout: 5000 });
@@ -109,7 +105,7 @@ describe('main screens render real API data', () => {
   });
 
   it('Perfil shows the account', async () => {
-    const Perfil = require('@/app/(app)/(tabs)/perfil').default;
+    const Perfil = require('@/app/(app)/profile/index').default;
     await renderScreen(<Perfil />);
     await waitFor(() => expect(screen.getByText((me as { displayName: string }).displayName)).toBeOnTheScreen(), { timeout: 5000 });
     expect(screen.getByTestId('perfil-logout')).toBeOnTheScreen();

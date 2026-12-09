@@ -13,6 +13,7 @@ import { UrlSigner } from './lib/signing.ts';
 import { TokenService } from './lib/tokens.ts';
 import { createStorage } from './lib/storage.ts';
 import { createCatalogProviders } from './modules/catalog/providers.ts';
+import { SupabaseAuth } from './lib/supabase-auth.ts';
 import type { AppContext } from './context.ts';
 
 const cfg = loadConfig();
@@ -32,6 +33,7 @@ const ctx: AppContext = {
   imagegen,
   tryon: cfg.TRYON_SERVICE_URL ? new TryonClient(cfg.TRYON_SERVICE_URL, cfg.TRYON_TIMEOUT_MS) : null,
   catalogPhoto: createCatalogPhotoProviders(cfg, imagegen),
+  supabase: cfg.AUTH_PROVIDER === 'supabase' && cfg.SUPABASE_URL ? new SupabaseAuth(cfg.SUPABASE_URL, cfg.SUPABASE_SECRET_KEY) : null,
 };
 await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt));
 await queue.startGenerationWorker((job, attempt) => processGeneration(ctx, job, attempt));

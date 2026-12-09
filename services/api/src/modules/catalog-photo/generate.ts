@@ -16,10 +16,11 @@
  */
 import type { Config } from '../../config.ts';
 import type { ImageGenerator } from '../imagegen/generator.ts';
-import { ComfyError } from '../imagegen/generator.ts';
+import { ComfyError, workflowCanvas } from '../imagegen/generator.ts';
+import type { GpuArbiter } from './gpu.ts';
 import type { PackshotPrompt } from './prompt.ts';
 
-export type GeneratorId = 'fashn' | 'fal' | 'comfy';
+export type GeneratorId = 'fashn' | 'fal' | 'comfy' | 'mlx';
 
 export interface PackshotInput {
   /** The user's photo cropped around the garment (JPEG/PNG). */
@@ -29,12 +30,16 @@ export interface PackshotInput {
   seed: number;
   width: number;
   height: number;
+  /** The garment's own region of the photo at full resolution, a second reference for its details (MLX). */
+  detail?: Buffer | null;
 }
 
 export interface PackshotOutput {
   image: Buffer;
   model: string;
   costCents: number;
+  /** Generation time reported by the server (MLX), without queueing. */
+  seconds?: number;
 }
 
 export interface PackshotGenerator {
@@ -46,8 +51,84 @@ export interface PackshotGenerator {
   configured: boolean;
   /** Expected cost of one image, for the budget check before calling. */
   estimatedCostCents: number;
+  /** Output size this generator is tuned for; the service's default canvas otherwise. */
+  canvas?: { width: number; height: number };
   available(): Promise<boolean>;
   generate(input: PackshotInput): Promise<PackshotOutput>;
+}
+
+/** A garment named by a vision-language model, as a shop would list it. */
+export interface GarmentName {
+  name: string;
+  colour: string;
+  /** top|bottom|one_piece|outerwear|footwear|accessory|not_clothing (or a free word the model chose). */
+  category: string;
+  /** False when the marked region is only a fragment of an item or a jumble of several things. */
+  whole: boolean;
+}
+
+/** The vision-language model's comparison of the user's photo with a studio photo made of it (/v1/verify). */
+export interface StudioVerdict {
+  ok: boolean;
+  /** What differs, in English ("knee length instead of very short", "laces added"). */
+  problems: string[];
+  /** How the item must look to correct them, for the next attempt's prompt. */
+  fix: string;
+}
+
+/**
+ * What a catalogue photo of the garment must keep, as the vision-language model saw it in the user's
+ * photo (MLX server: services/imagegen/mlx/attrs.py); compared with what it reads on the studio photo.
+ */
+export interface GarmentAttributes {
+  kind: string;
+  /** The main colour of each part ("body beige; sleeves blue"). */
+  colours: string;
+  /** cropped … full, or n/a. */
+  length: string;
+  /** none | short | elbow | long | n/a. */
+  sleeves: string;
+  hood: boolean;
+  laces: boolean;
+  big_graphic_or_text: boolean;
+  /** Letters, words or numbers on it (absent in detections made before 2026-11-28: not judged). */
+  lettering?: boolean;
+  sheer_or_lace: boolean;
+  hatband: boolean;
+  /** A coat with long tails at the back (a tailcoat). */
+  tails: boolean;
+  /** A bag with a short handle on top. */
+  top_handle: boolean;
+  /** Worn or held by someone in the photo (false: laid out, hanging, displayed). */
+  worn: boolean;
+}
+
+/**
+ * The model's Spanish name with the literal translation it makes of slides (the sandals) fixed: they are
+ * «chanclas», not «diapositivas» (the slides of a presentation). It writes «Sandalias de diapositivas
+ * blancas» and, for the owner's The North Face slides, «Zapatillas de diapositiva … gris pálido»: the
+ * footwear word in front goes too, keeping its number (and «zapatos», masculine, stays: «tipo chancla»).
+ */
+export function spanishName(name: string): string {
+  return name.replace(/\b(?:(sandalias?|zapatillas?|zapatos?|chanclas?)\s+(?:de\s+|tipo\s+)?)?diapositivas?\b/gi, (match: string, noun?: string) => {
+    // «Zapatos» is masculine, like the adjectives after it: «Zapatos tipo chancla negros», not «Chanclas negros».
+    if (noun && /^zapatos?$/i.test(noun)) return `${noun} tipo chancla`;
+    const word = /s$/i.test(noun ?? match) ? 'chanclas' : 'chancla';
+    return match[0] === match[0]!.toLowerCase() ? word : `C${word.slice(1)}`;
+  });
+}
+
+/** A garment found in a whole photo by the vision-language model (MLX server /v1/garments). */
+export interface FoundGarment {
+  /** 0–1 of the photo. */
+  box: [number, number, number, number];
+  name: string;
+  nameEs: string;
+  /** The complete item as a shop would describe it, hidden parts included. */
+  description: string;
+  category: string;
+  visible: 'whole' | 'partial';
+  attributes?: GarmentAttributes | null;
 }
 
 export class GenerationError extends Error {
@@ -229,38 +310,361 @@ export class FalPackshot implements PackshotGenerator {
 export class ComfyPackshot implements PackshotGenerator {
   readonly id = 'comfy' as const;
   readonly label = 'ComfyUI (servidor propio)';
-  readonly requires = ['IMAGEGEN_COMFY_URL'];
+  readonly requires: string[];
   readonly configured: boolean;
   readonly estimatedCostCents = 0;
   private readonly imagegen: ImageGenerator;
   private readonly workflow: string;
-  constructor(imagegen: ImageGenerator, workflow: string, configured: boolean) {
+  private readonly gpu: GpuArbiter | null;
+  private readonly cooldownMs: number;
+  private downUntil = 0;
+  /**
+   * `cooldownMs`: after ComfyUI times out, fails or cannot free its memory, it is not offered for that long,
+   * so the next jobs use another generator instead of taking the GPU from the MLX server for nothing.
+   */
+  constructor(imagegen: ImageGenerator, workflow: string, configured: boolean, opts: { gpu?: GpuArbiter | null; requires?: string[]; cooldownMs?: number } = {}) {
     this.imagegen = imagegen;
     this.workflow = workflow;
     this.configured = configured;
+    this.gpu = opts.gpu ?? null;
+    this.requires = opts.requires ?? ['IMAGEGEN_COMFY_URL'];
+    this.cooldownMs = opts.cooldownMs ?? 0;
   }
   get model(): string {
     return this.imagegen.workflowModel(this.workflow) ?? 'Qwen-Image-Edit-2511';
   }
+  get canvas() {
+    return workflowCanvas(this.workflow) ?? undefined;
+  }
   async available() {
-    return this.configured && this.imagegen.hasWorkflow(this.workflow) && (await this.imagegen.info()).available;
+    return this.configured && Date.now() >= this.downUntil && this.imagegen.hasWorkflow(this.workflow) && (await this.imagegen.info()).available;
   }
   async generate(input: PackshotInput): Promise<PackshotOutput> {
     try {
-      const image = await this.imagegen.run(this.workflow, { INPUT_IMAGE: input.photo }, { PROMPT: input.prompt.prompt, SEED: input.seed, WIDTH: input.width, HEIGHT: input.height });
-      return { image, model: this.model, costCents: 0 };
+      // On a Mac shared with the MLX server, only once it has freed its models (GpuArbiter).
+      const run = async () => {
+        const t0 = Date.now();
+        const image = await this.imagegen.run(this.workflow, { INPUT_IMAGE: input.photo }, { PROMPT: input.prompt.prompt, SEED: input.seed, WIDTH: input.width, HEIGHT: input.height });
+        return { image, seconds: (Date.now() - t0) / 1000 };
+      };
+      const { image, seconds } = this.gpu ? await this.gpu.use('comfy', run) : await run();
+      return { image, model: this.model, costCents: 0, seconds };
     } catch (e) {
+      // Whatever the failure (a timeout, or a request it rejects, such as a model missing after an update),
+      // the next photos would most likely fail the same way, each taking the GPU from the MLX server first.
+      this.down();
       if (e instanceof ComfyError) throw new GenerationError(e.message, e.retryable);
       throw e;
     }
   }
+  /** Unloads ComfyUI's models and waits until their memory is really freed (the GPU goes back to the MLX server). */
+  async release(): Promise<void> {
+    try {
+      await this.imagegen.free?.();
+    } catch (e) {
+      // A ComfyUI that is not running holds no memory (at boot the API may start before it): only one that
+      // answers but could not free its memory is taken out of service.
+      if (await this.imagegen.info().then((i) => i.available, () => false)) this.down();
+      throw e;
+    }
+  }
+  private down(): void {
+    if (this.cooldownMs) this.downUntil = Date.now() + this.cooldownMs;
+  }
 }
 
-export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, fetcher?: Fetcher): PackshotGenerator[] {
+/** The server's attributes, checked field by field (anything malformed is dropped). */
+export function attributesOf(v: unknown): GarmentAttributes | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const str = (x: unknown) => (typeof x === 'string' ? x.slice(0, 60) : 'n/a');
+  const bool = (x: unknown) => x === true;
+  return { kind: str(o.kind), colours: typeof o.colours === 'string' ? o.colours.slice(0, 160) : '', length: str(o.length), sleeves: str(o.sleeves), hood: bool(o.hood), laces: bool(o.laces), big_graphic_or_text: bool(o.big_graphic_or_text), ...(typeof o.lettering === 'boolean' ? { lettering: o.lettering } : {}), sheer_or_lace: bool(o.sheer_or_lace), hatband: bool(o.hatband), tails: bool(o.tails), top_handle: bool(o.top_handle), worn: bool(o.worn) };
+}
+
+// ---------------------------------------------------------------------------
+// MLX (local, Apple Silicon, no ComfyUI): services/imagegen/mlx/server.py
+// ---------------------------------------------------------------------------
+
+/**
+ * FLUX.2 klein 4B run natively in MLX (mflux) by a small server that keeps the model loaded and
+ * generates one image at a time. Same weights as the ComfyUI `packshot-fast` workflow, without
+ * ComfyUI's graph, GGUF dequantisation and MPS overhead.
+ */
+/** How the MLX server makes studio photos (MLX_STUDIO_* / MLX_EXPRESS_*): output size, denoising steps, reference megapixels. */
+export interface MlxStudioSettings {
+  width: number;
+  height: number;
+  steps: number;
+  referenceMp: number;
+  /** Size of the garment's close-up as a second reference; 0 = none. */
+  detailMp?: number;
+}
+
+interface MlxOptions {
+  url?: string;
+  timeoutMs: number;
+  /** Try-on steps (default 4). */
+  steps?: number;
+  /** Final studio photos; without it, the earlier 832×1040, 4 steps, 0.5 MP, padded prompt. */
+  studio?: MlxStudioSettings;
+  /** The express preview made at import (MLX_EXPRESS_*); defaults to the final settings. */
+  express?: MlxStudioSettings;
+  fetcher?: Fetcher;
+  /** Shares the GPU with ComfyUI (the max-quality photo): every call waits until MLX holds it. */
+  gpu?: GpuArbiter | null;
+  /** What one generation costs (0 on the Mac; the cloud's AI server pays Workers AI per call). */
+  costCents?: number;
+  /** Shown in the app's list of generators. */
+  label?: string;
+}
+
+export class MlxPackshot implements PackshotGenerator {
+  readonly id = 'mlx' as const;
+  readonly label: string;
+  readonly model = 'FLUX.2 klein 4B (MLX)';
+  readonly requires = ['IMAGEGEN_MLX_URL'];
+  readonly configured: boolean;
+  /** Counted against the monthly budget (CATALOG_MONTHLY_BUDGET_CENTS) when it is not free. */
+  readonly estimatedCostCents: number;
+  readonly canvas: { width: number; height: number };
+  readonly expressCanvas: { width: number; height: number };
+  /** Whether final photos take the garment's close-up as a second reference (MLX_STUDIO_DETAIL_MP > 0). */
+  readonly usesDetail: boolean;
+  private readonly opts: MlxOptions;
+  constructor(opts: MlxOptions) {
+    this.opts = opts;
+    this.configured = !!opts.url;
+    this.label = opts.label ?? 'MLX (este Mac)';
+    this.estimatedCostCents = opts.costCents ?? 0;
+    this.canvas = opts.studio ? { width: opts.studio.width, height: opts.studio.height } : { width: 832, height: 1040 };
+    this.expressCanvas = opts.express ? { width: opts.express.width, height: opts.express.height } : this.canvas;
+    this.usesDetail = !!opts.studio?.detailMp;
+  }
+  async available() {
+    if (!this.opts.url) return false;
+    try {
+      const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/health`, { signal: AbortSignal.timeout(3000) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * A POST to the server once it holds the GPU (GpuArbiter): its timeout runs from then, not while a
+   * max-quality photo is being made in ComfyUI.
+   */
+  private post(path: string, body: unknown, timeoutMs: number): Promise<Response> {
+    const go = () =>
+      (this.opts.fetcher ?? fetch)(`${this.opts.url}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    return this.opts.gpu ? this.opts.gpu.use('mlx', go) : go();
+  }
+  /** Frees the server's models (POST /v1/release) so ComfyUI can use the memory; they load again on the next call. */
+  async release(): Promise<void> {
+    if (!this.opts.url) return;
+    const res = await (this.opts.fetcher ?? fetch)(`${this.opts.url}/v1/release`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(300_000) });
+    if (!res.ok) throw new Error(`MLX /v1/release respondió ${res.status}`);
+  }
+  /**
+   * Names the item inside the red rectangle of `marked` with the server's small vision-language model
+   * ("Navy Blue Puffer Jacket"). Null when the namer is unavailable: the classifier's labels are used.
+   */
+  async describe(marked: Buffer): Promise<GarmentName | null> {
+    return this.name('/v1/describe', marked);
+  }
+  /** What a generated studio photo actually shows ("Brown Leather Loafers"), to check it against the garment. */
+  async identify(studio: Buffer): Promise<GarmentName | null> {
+    return this.name('/v1/identify', studio);
+  }
+  private async name(path: string, image: Buffer): Promise<GarmentName | null> {
+    if (!this.opts.url) return null;
+    try {
+      const res = await this.post(path, { image: image.toString('base64') }, 60_000);
+      if (!res.ok) return null;
+      const d = (await res.json()) as Partial<GarmentName>;
+      const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
+      if (!name) return null;
+      return { name, colour: typeof d.colour === 'string' ? d.colour.trim().slice(0, 40) : '', category: typeof d.category === 'string' ? d.category.trim().toLowerCase() : '', whole: d.whole !== false };
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * What the studio photo got wrong against the user's photo (`marked`: the garment in a red rectangle):
+   * the model reads the studio photo (length, sleeves, hood, laces, a large print, lace, a hatband) and
+   * rules compare it with the garment's attributes from the detection (`original`; read from `marked`
+   * when there are none). Null when the server cannot tell.
+   */
+  async verify(marked: Buffer, studio: Buffer, garment: { name: string; category: string; partial: boolean; lengthUnseen?: boolean; original: GarmentAttributes | null }): Promise<StudioVerdict | null> {
+    if (!this.opts.url) return null;
+    try {
+      const res = await this.post('/v1/verify', { photo: marked.toString('base64'), image: studio.toString('base64'), name: garment.name, category: garment.category, partial: garment.partial, length_unseen: !!garment.lengthUnseen, ...(garment.original ? { original: garment.original } : {}) }, 120_000);
+      if (!res.ok) return null;
+      const d = (await res.json()) as Partial<StudioVerdict>;
+      if (typeof d.ok !== 'boolean') return null;
+      const problems = Array.isArray(d.problems) ? d.problems.filter((p): p is string => typeof p === 'string' && !!p.trim()).map((p) => p.trim().slice(0, 120)).slice(0, 8) : [];
+      return { ok: d.ok && !problems.length, problems, fix: typeof d.fix === 'string' ? d.fix.trim().slice(0, 300) : '' };
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * The garment's own cutout cleaned into a studio photo by klein image-to-image (~12 s): it keeps the
+   * item's shape, so it cannot become another item, for what the editor cannot redraw (it drew a
+   * tailcoat as a suit however it was described).
+   */
+  async restore(input: { cutout: Buffer; name: string; description: string | null; seed: number }): Promise<PackshotOutput> {
+    if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
+    let res: Response;
+    try {
+      res = await this.post('/v1/restore', { cutout: input.cutout.toString('base64'), name: input.name, description: input.description ?? '', seed: input.seed }, this.opts.timeoutMs);
+    } catch (e) {
+      throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
+    }
+    if (!res.ok) throw new GenerationError(`El generador local MLX respondió ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status >= 500);
+    return { image: Buffer.from(await res.arrayBuffer()), model: `${this.model}, restaurada`, costCents: this.estimatedCostCents };
+  }
+  /**
+   * Every garment and accessory in a whole photo, each as ONE item (a tailcoat split in two by a box
+   * detector, a pair of shoes), with its box and a description of the complete item. Null when the
+   * server is unavailable or answers nothing usable: the vision service's detector is used instead.
+   */
+  async garments(photo: Buffer, opts: { fast?: boolean } = {}): Promise<FoundGarment[] | null> {
+    if (!this.opts.url) return null;
+    try {
+      const res = await this.post(
+        '/v1/garments',
+        // fast: a photo of one garment; a one-sentence description and the checks' attributes (~3× quicker).
+        { image: photo.toString('base64'), ...(opts.fast ? { fast: true } : {}) },
+        // The server answers one request at a time: a detection (~20-30 s) waits behind the ones and the
+        // studio photos (~20-50 s each) already in line, easily past 2 min when several photos are
+        // imported at once. Waiting beats the fallback detector, which names nothing.
+        Math.min(this.opts.timeoutMs, 300_000),
+      );
+      if (!res.ok) return null;
+      const body = (await res.json()) as { items?: Array<Record<string, unknown>> };
+      const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+      const out: FoundGarment[] = [];
+      for (const it of body.items ?? []) {
+        const box = it.box;
+        if (!Array.isArray(box) || box.length !== 4 || !box.every((v) => typeof v === 'number' && v >= 0 && v <= 1)) continue;
+        const name = str(it.name, 80);
+        if (!name) continue;
+        out.push({
+          box: box as [number, number, number, number],
+          name,
+          nameEs: spanishName(str(it.name_es, 80)) || name,
+          description: str(it.description, 600) || name,
+          category: str(it.category, 20).toLowerCase(),
+          visible: it.visible === 'partial' ? 'partial' : 'whole',
+          attributes: attributesOf(it.attributes),
+        });
+      }
+      return out.length ? out : null;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * The person of `person` wearing the garments of `garments` (1–4 product photos), in one pass of the
+   * same editor (multi-reference): face, body, pose and background come from the person's photo.
+   */
+  async tryon(input: { person: Buffer; garments: Buffer[]; prompt: string; seed: number }): Promise<{ image: Buffer; seconds: number }> {
+    if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
+    let res: Response;
+    try {
+      res = await this.post('/v1/tryon', { person: input.person.toString('base64'), garments: input.garments.map((g) => g.toString('base64')), prompt: input.prompt, seed: input.seed, steps: this.opts.steps ?? 4 }, this.opts.timeoutMs);
+    } catch (e) {
+      throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
+    }
+    if (!res.ok) throw new GenerationError(`El generador local MLX respondió ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status >= 500);
+    return { image: Buffer.from(await res.arrayBuffer()), seconds: Number(res.headers.get('x-generation-seconds') ?? 0) };
+  }
+  /** Which garments the person in a try-on render actually wears (one bool per label); null if it cannot tell. */
+  async tryonWorn(render: Buffer, labels: string[]): Promise<boolean[] | null> {
+    if (!this.opts.url) return null;
+    try {
+      const res = await this.post('/v1/tryon/check', { image: render.toString('base64'), labels }, 60_000);
+      if (!res.ok) return null;
+      const d = (await res.json()) as { worn?: unknown };
+      return Array.isArray(d.worn) && d.worn.length === labels.length ? d.worn.map((v) => v !== false) : null;
+    } catch {
+      return null;
+    }
+  }
+  async generate(input: PackshotInput, opts: { express?: boolean } = {}): Promise<PackshotOutput> {
+    if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
+    const studio = opts.express ? (this.opts.express ?? this.opts.studio) : this.opts.studio;
+    const detail = !opts.express && studio?.detailMp && input.detail ? { detail: input.detail.toString('base64'), detail_mp: studio.detailMp } : {};
+    let res: Response;
+    try {
+      res = await this.post(
+        '/v1/edit',
+        {
+          image: input.photo.toString('base64'),
+          prompt: input.prompt.prompt,
+          seed: input.seed,
+          width: input.width,
+          height: input.height,
+          ...(studio ? { steps: studio.steps, reference_mp: studio.referenceMp, pad_text: false } : { steps: 4 }),
+          ...detail,
+        },
+        this.opts.timeoutMs,
+      );
+    } catch (e) {
+      throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
+    }
+    if (!res.ok) throw new GenerationError(`El generador local MLX respondió ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status >= 500);
+    return { image: Buffer.from(await res.arrayBuffer()), model: this.model, costCents: this.estimatedCostCents, seconds: Number(res.headers.get('x-generation-seconds') ?? 0) || undefined };
+  }
+  /**
+   * The main garment of the user's own photo, named in ~1 s from a small copy (English name for the
+   * editor, Spanish name for the app): all the express studio photo needs to start. A prompt that names
+   * no garment does not work: the editor then lays out a whole outfit around it.
+   */
+  async quickName(photo: Buffer): Promise<(GarmentName & { nameEs: string }) | null> {
+    if (!this.opts.url) return null;
+    try {
+      const res = await this.post('/v1/identify', { image: photo.toString('base64'), photo: true }, 60_000);
+      if (!res.ok) return null;
+      const d = (await res.json()) as Partial<GarmentName> & { name_es?: string };
+      const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
+      const category = typeof d.category === 'string' ? d.category.trim().toLowerCase() : '';
+      if (!name || category === 'not_clothing') return null;
+      return { name, nameEs: (typeof d.name_es === 'string' && spanishName(d.name_es.trim().slice(0, 80))) || name, colour: typeof d.colour === 'string' ? d.colour.trim().slice(0, 40) : '', category, whole: d.whole !== false };
+    } catch {
+      return null;
+    }
+  }
+}
+
+const toSettings = (size: string, steps: number, referenceMp: number, detailMp = 0): MlxStudioSettings => {
+  const [w, h] = size.split('x').map(Number) as [number, number];
+  return { width: Math.floor(w / 16) * 16, height: Math.floor(h / 16) * 16, steps, referenceMp, detailMp };
+};
+
+/** The final studio photo (MLX_STUDIO_*). */
+export function mlxStudioSettings(cfg: Pick<Config, 'MLX_STUDIO_SIZE' | 'MLX_STUDIO_STEPS' | 'MLX_STUDIO_REFERENCE_MP'> & Partial<Pick<Config, 'MLX_STUDIO_DETAIL_MP'>>): MlxStudioSettings {
+  return toSettings(cfg.MLX_STUDIO_SIZE, cfg.MLX_STUDIO_STEPS, cfg.MLX_STUDIO_REFERENCE_MP, cfg.MLX_STUDIO_DETAIL_MP ?? 0);
+}
+
+/** The express preview made at import (MLX_EXPRESS_*). */
+export function mlxExpressSettings(cfg: Pick<Config, 'MLX_EXPRESS_SIZE' | 'MLX_EXPRESS_STEPS' | 'MLX_EXPRESS_REFERENCE_MP'>): MlxStudioSettings {
+  return toSettings(cfg.MLX_EXPRESS_SIZE, cfg.MLX_EXPRESS_STEPS, cfg.MLX_EXPRESS_REFERENCE_MP);
+}
+
+/** `gpu`: shared with the max-quality ComfyUI (see gpu.ts); the MLX server's calls then wait for their turn. */
+export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, fetcher?: Fetcher, gpu?: GpuArbiter | null): PackshotGenerator[] {
   const all: Record<GeneratorId, PackshotGenerator> = {
     fashn: new FashnPackshot({ apiKey: cfg.FASHN_API_KEY, mode: cfg.FASHN_GENERATION_MODE, resolution: cfg.FASHN_RESOLUTION, centsPerCredit: cfg.FASHN_CENTS_PER_CREDIT, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     fal: new FalPackshot({ apiKey: cfg.FAL_KEY, endpoint: cfg.FAL_PACKSHOT_MODEL, costCents: cfg.FAL_COST_CENTS, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     comfy: new ComfyPackshot(imagegen, cfg.IMAGEGEN_PACKSHOT_WORKFLOW, !!cfg.IMAGEGEN_COMFY_URL),
+    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), express: mlxExpressSettings(cfg), fetcher, gpu, costCents: cfg.IMAGEGEN_MLX_COST_CENTS, label: cfg.IMAGEGEN_MLX_LABEL }),
   };
   const order = cfg.PACKSHOT_PROVIDERS.split(',')
     .map((s) => s.trim())
