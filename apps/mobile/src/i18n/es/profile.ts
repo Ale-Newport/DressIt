@@ -171,7 +171,7 @@ export default {
       marketing: { title: 'Comunicaciones', body: 'Novedades y ofertas por correo.' },
       ai_image_generation: {
         title: 'Imágenes generadas con IA',
-        body: 'Crear fotos de catálogo de tus prendas (extendidas y bien colocadas, sobre fondo blanco) y verte con tus conjuntos con un modelo de imagen. Puede ejecutarse en nuestros servidores o en un proveedor externo (FASHN, fal.ai), que no guarda tus fotos ni entrena con ellas. Las imágenes generadas siempre se marcan como tales.',
+        body: 'Crear fotos de catálogo de tus prendas (extendidas y bien colocadas, sobre fondo blanco) y verte con tus conjuntos con un modelo de imagen. Las imágenes se generan en nuestros servidores con modelos alojados en Cloudflare (Workers AI), que no usa tus fotos para entrenar modelos ni las conserva después. Las imágenes generadas siempre se marcan como tales.',
       },
       visual_search_external: {
         title: 'Buscar mis prendas en Internet',

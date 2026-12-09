@@ -8,7 +8,8 @@ import { badRequest, unauthorized } from '../../lib/errors.ts';
 import { deleteUserFiles } from '../images/service.ts';
 import { verifyUserPassword } from '../auth/service.ts';
 
-export const CONSENT_VERSION = '2026-11';
+// 2026-12: image generation moved from the Mac and FASHN/fal.ai to Cloudflare Workers AI (consent text).
+export const CONSENT_VERSION = '2026-12';
 const CONSENT_KINDS: ConsentKind[] = ['terms', 'privacy', 'photo_processing', 'location', 'calendar', 'email_import', 'ai_assistant_external', 'analytics', 'marketing', 'ai_image_generation', 'avatar', 'visual_search_external'];
 
 export async function getPreferences(trx: Tx, userId: string): Promise<PreferencesDto> {

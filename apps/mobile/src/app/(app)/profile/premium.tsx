@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { useCatalogPhotoStatus } from '@/api/hooks/catalog-photo';
 import { refreshPlanUntilPremium, usePlan } from '@/api/hooks/me';
 import { Badge, Button, Card, ErrorState, Icon, OfflineBanner, ProgressBar, Screen, Skeleton, Text, useToast } from '@/components/ui';
 import { formatLongDate } from '@/lib/format';
@@ -19,6 +20,10 @@ export default function PremiumScreen() {
   const toast = useToast();
   const gate = usePremiumGate();
   const plan = usePlan();
+  // Max-quality photos exist only on servers that host that model (not in the cloud today): list the
+  // feature only where the server says it is configured, so Premium never promises what it cannot do.
+  const photoStatus = useCatalogPhotoStatus();
+  const features = PREMIUM_FEATURES.filter((f) => f !== 'maxQualityPhoto' || !!photoStatus.data?.maxQuality?.configured);
   const [canBuy, setCanBuy] = useState<boolean | null>(null);
   const [restoring, setRestoring] = useState(false);
 
@@ -83,7 +88,7 @@ export default function PremiumScreen() {
         <Text variant="overline" tone="muted">
           {t('premium.featuresTitle')}
         </Text>
-        {PREMIUM_FEATURES.map((f) => (
+        {features.map((f) => (
           <View key={f} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Icon name={p?.features[f] ? 'check-circle' : 'circle'} size={18} color={p?.features[f] ? colors.accent : colors.inkSubtle} />
             <Text variant="body" style={{ flex: 1 }}>
