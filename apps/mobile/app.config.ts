@@ -17,6 +17,15 @@ const BUNDLE_ID = process.env.DRESSIT_BUNDLE_ID ?? 'com.dressit.app';
 const BUILD_NUMBER = process.env.DRESSIT_BUILD_NUMBER ?? '1';
 /** Set DRESSIT_ALLOW_HTTP=1 for a dev build that talks to the API over plain HTTP on a LAN IP. */
 const ALLOW_HTTP = process.env.DRESSIT_ALLOW_HTTP === '1';
+/** Set by scripts/testflight.sh: a TestFlight/App Store build carries no development-only network settings. */
+const STORE_BUILD = process.env.DRESSIT_STORE_BUILD === '1';
+
+const linked = (type: string, ...purposes: ('AppFunctionality' | 'Analytics')[]) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: true,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: purposes.map((p) => `NSPrivacyCollectedDataTypePurpose${p}`),
+});
 
 /** Injected into the iOS share extension preprocessor (runs in Safari's page context). */
 const SHARE_PREPROCESSOR_JS = [
@@ -73,16 +82,36 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       NSCalendarsFullAccessUsageDescription:
         'DressIt lee tus eventos (solo título, hora y lugar) para sugerirte qué ponerte. Nunca modifica tu calendario.',
       NSLocationDefaultAccuracyReduced: true,
-      NSLocalNetworkUsageDescription:
-        'En desarrollo, DressIt usa la red local para conectarse a tu ordenador (servidor de desarrollo y API).',
-      NSAppTransportSecurity: ALLOW_HTTP
-        ? { NSAllowsArbitraryLoads: true }
-        : {
-            NSAllowsLocalNetworking: true,
-            NSExceptionDomains: {
-              localhost: { NSExceptionAllowsInsecureHTTPLoads: true },
+      ...(STORE_BUILD
+        ? {}
+        : { NSLocalNetworkUsageDescription: 'En desarrollo, DressIt usa la red local para conectarse a tu ordenador (servidor de desarrollo y API).' }),
+      NSAppTransportSecurity: STORE_BUILD
+        ? { NSAllowsArbitraryLoads: false }
+        : ALLOW_HTTP
+          ? { NSAllowsArbitraryLoads: true }
+          : {
+              NSAllowsLocalNetworking: true,
+              NSExceptionDomains: {
+                localhost: { NSExceptionAllowsInsecureHTTPLoads: true },
+              },
             },
-          },
+    },
+    // What the app collects (docs/app-store.md §2), merged with the reasons React Native and the SDKs declare.
+    // No tracking. 1C8F.1: the share extension and the app share UserDefaults through the App Group.
+    privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyCollectedDataTypes: [
+        linked('EmailAddress', 'AppFunctionality'),
+        linked('Name', 'AppFunctionality'),
+        linked('PhotosorVideos', 'AppFunctionality'),
+        linked('OtherUserContent', 'AppFunctionality'),
+        linked('CoarseLocation', 'AppFunctionality'),
+        linked('UserID', 'AppFunctionality', 'Analytics'),
+        linked('ProductInteraction', 'Analytics'),
+        linked('PurchaseHistory', 'AppFunctionality'),
+        linked('CrashData', 'AppFunctionality'),
+      ],
+      NSPrivacyAccessedAPITypes: [{ NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1', '1C8F.1'] }],
     },
   },
   android: {

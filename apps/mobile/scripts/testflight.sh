@@ -64,6 +64,8 @@ restore() {
 }
 trap restore EXIT
 
+# Store build: no development-only network settings in Info.plist (app.config.ts). CocoaPods needs UTF-8.
+export DRESSIT_STORE_BUILD=1 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 npx expo prebuild --platform ios --no-install >/dev/null
 (cd ios && pod install >/dev/null)
 

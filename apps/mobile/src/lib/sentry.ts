@@ -23,7 +23,8 @@ export function initSentry(): void {
     sendDefaultPii: false,
     attachScreenshot: false,
     attachViewHierarchy: false,
-    tracesSampleRate: ENVIRONMENT === 'production' ? 0.2 : 1,
+    // Crash reports only: no performance traces (product telemetry would need the analytics consent).
+    tracesSampleRate: 0,
     integrations: [Sentry.expoRouterIntegration()],
     beforeSend: (event) => scrubEvent(event),
     beforeSendTransaction: (event) => scrubEvent(event),
