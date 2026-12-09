@@ -98,15 +98,18 @@ def ask_vlm(images: list[Image.Image], question: str, max_tokens: int, timeout: 
     return text
 
 
-FLAGGED_SEEDS = 3  # seeds tried when Workers AI's output filter blocks an image (code 3030)
+FLAGGED_SEEDS = 2  # seeds tried when Workers AI's output filter blocks an image (code 3030)
+OUTPUT_REFUSED = 422  # final: the provider will not draw this garment (the API keeps the user's own cutout)
 
 
 def edit(prompt: str, refs: list[Image.Image], width: int, height: int, steps: int, seed: int, timeout: float = 120) -> bytes:
     """The edited image (JPEG bytes as Workers AI returns them) from the prompt and up to four references.
 
-    Workers AI's safety filter blocks some ordinary garment photos ("Your output has been flagged", 2 of the
-    first 7 ALTA photos, a denim jacket among them); another seed usually passes, so a few are tried before
-    answering 503 (the API then makes its next attempt)."""
+    Workers AI's output filter blocks images that reproduce a brand's logo from the reference ("Your output
+    has been flagged", code 3030): 10 of the 29 ALTA garments on the first seed, every one of them branded
+    (docs/evidence/cloud-benchmark-2026-12.md). A second seed passes for some; a third rescued 1 of 29 and
+    put that photo over 30 s, so two are tried. Then the refusal is final (422): another attempt would
+    be refused again and still billed."""
     if not 1 <= len(refs) <= MAX_REFERENCES:
         raise ValueError(f"between 1 and {MAX_REFERENCES} reference images")
     for i in range(FLAGGED_SEEDS):
@@ -115,7 +118,7 @@ def edit(prompt: str, refs: list[Image.Image], width: int, height: int, steps: i
         except CloudError as e:
             if "flagged" not in str(e):
                 raise
-    raise CloudError(503, "output flagged by the provider's safety filter for every seed tried")
+    raise CloudError(OUTPUT_REFUSED, "output flagged by the provider's filter for every seed tried")
 
 
 def _edit_once(prompt: str, refs: list[Image.Image], width: int, height: int, steps: int, seed: int, timeout: float) -> bytes:

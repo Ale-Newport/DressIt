@@ -731,12 +731,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
         except Exception as e:  # noqa: BLE001 — report, keep serving
             print(f"[mlx] error: {e!r}", file=sys.stderr, flush=True)
-            # A provider that is busy or filtered the output: 503, so the API tries again later.
-            self._send(
-                503 if CLOUD and isinstance(e, cloud.CloudError) and (e.status == 429 or e.status >= 500) else 500,
-                json.dumps({"error": type(e).__name__}).encode(),
-                "application/json",
-            )
+            # A busy provider: 503, so the API tries again later. One that refuses to draw the garment: 422,
+            # final (the API keeps the user's own cutout).
+            status = 500
+            if CLOUD and isinstance(e, cloud.CloudError):
+                status = cloud.OUTPUT_REFUSED if e.status == cloud.OUTPUT_REFUSED else 503 if e.status == 429 or e.status >= 500 else 500
+            self._send(status, json.dumps({"error": type(e).__name__}).encode(), "application/json")
 
     def log_message(self, fmt: str, *args) -> None:  # quieter than the default
         print(f"[mlx] {self.address_string()} {fmt % args}", flush=True)
