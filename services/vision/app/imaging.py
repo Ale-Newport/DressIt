@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,6 +21,8 @@ except Exception:  # pragma: no cover - optional dependency
     HEIF_AVAILABLE = False
 
 Image.MAX_IMAGE_PIXELS = 80_000_000  # decompression-bomb guard (~80 MP)
+# Pillow only warns between 1x and 2x that limit: refuse instead (store images arrive from third parties).
+warnings.simplefilter("error", Image.DecompressionBombWarning)
 ALLOWED_FORMATS = {"JPEG", "PNG", "MPO", "WEBP"} | (
     {"HEIF", "HEIC", "AVIF"} if HEIF_AVAILABLE else set()
 )
@@ -49,7 +52,7 @@ def decode_image(data: bytes) -> DecodedImage:
         img = Image.open(io.BytesIO(data))
         fmt = (img.format or "").upper()
         img.load()
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
         raise ImageDecodeError(
             "unsupported_image",
             "No se ha podido leer la imagen (formatos: JPEG, PNG, HEIC).",
