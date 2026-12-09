@@ -710,6 +710,25 @@ export interface Wishlists {
   user_id: string;
 }
 
+export interface BillingEvents {
+  id: string;
+  received_at: Generated<Timestamp>;
+  type: string;
+  user_id: string | null;
+}
+
+export interface Subscriptions {
+  active: Generated<boolean>;
+  entitlement: Generated<string>;
+  environment: Generated<string>;
+  expires_at: Timestamp | null;
+  product_id: string | null;
+  store: string | null;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  will_renew: boolean | null;
+}
+
 export interface DB {
   affiliate_links: AffiliateLinks;
   assistant_messages: AssistantMessages;
@@ -717,6 +736,7 @@ export interface DB {
   auth_identities: AuthIdentities;
   auth_sessions: AuthSessions;
   avatar_bases: AvatarBases;
+  billing_events: BillingEvents;
   avatar_profiles: AvatarProfiles;
   calendar_events: CalendarEvents;
   catalog_photo_jobs: CatalogPhotoJobs;
@@ -756,6 +776,7 @@ export interface DB {
   trips: Trips;
   tryon_cache: TryonCache;
   user_preferences: UserPreferences;
+  subscriptions: Subscriptions;
   users: Users;
   visual_search_cache: VisualSearchCache;
   wardrobe_spaces: WardrobeSpaces;

@@ -15,6 +15,7 @@
  *  5. the user compares original / official / generated and chooses; the wardrobe is updated and the
  *     user's own photos are kept.
  */
+import { hasQuota, planStatus, requirePremium, requireQuota } from '../billing/service.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   getSubcategory,
@@ -230,7 +231,9 @@ export async function catalogPhotoStatus(ctx: AppContext): Promise<CatalogPhotoS
 async function preferredQuality(ctx: AppContext, trx: Tx): Promise<StudioPhotoQuality> {
   if (!ctx.catalogPhoto.maxQuality) return 'standard';
   const p = await trx.selectFrom('user_preferences').select('studio_photo_quality').executeTakeFirst();
-  return p?.studio_photo_quality === 'max' ? 'max' : 'standard';
+  if (p?.studio_photo_quality !== 'max') return 'standard';
+  // A preference saved before the plan ended: standard photos until Premium again.
+  return (await planStatus(ctx, trx)).features.maxQualityPhoto ? 'max' : 'standard';
 }
 
 async function consent(trx: Tx, kind: string): Promise<boolean> {
@@ -407,6 +410,8 @@ export async function createForDetection(ctx: AppContext, trx: Tx, userId: strin
   const det = await trx.selectFrom('import_detections').select(['id', 'image_id', 'cutout_image_id', 'bbox', 'state']).where('id', '=', detectionId).executeTakeFirst();
   if (!det?.cutout_image_id || det.state !== 'pending') return null;
   if (await busyJob(trx, { detectionId })) return null;
+  // Over this month's allowance the import keeps the user's own cutout: no automatic studio photo.
+  if (!(await hasQuota(ctx, trx, 'studioPhoto')).ok) return null;
   const quality = await preferredQuality(ctx, trx);
   const row = await trx
     .insertInto('catalog_photo_jobs')
@@ -441,6 +446,8 @@ export async function createForGarment(ctx: AppContext, trx: Tx, userId: string,
   const prev = await trx.selectFrom('catalog_photo_jobs').selectAll().where('garment_id', '=', garmentId).where('status', '!=', 'dismissed').orderBy('created_at', 'desc').executeTakeFirst();
   const mode = opts.mode ?? 'auto';
   if (opts.quality === 'max' && !ctx.catalogPhoto.maxQuality) throw badRequest('Este servidor no hace fotos de máxima calidad.');
+  if (opts.quality === 'max') await requirePremium(ctx, trx, 'maxQualityPhoto');
+  if (mode !== 'search') await requireQuota(ctx, trx, 'studioPhoto');
   // A search makes no photo: standard, so it does not wait in the max-quality lane of the queue.
   const quality: StudioPhotoQuality = mode === 'search' ? 'standard' : (opts.quality ?? (await preferredQuality(ctx, trx)));
   // A new job only redoes its own step: "generate again" keeps the official photos found before and

@@ -124,9 +124,17 @@ export async function exportData(trx: Tx, userId: string): Promise<Record<string
   return out;
 }
 
-/** GDPR art. 17: permanent deletion of the account, its data and stored files. */
-export async function deleteAccount(ctx: AppContext, userId: string, password: string): Promise<void> {
-  if (!(await verifyUserPassword(ctx, userId, password))) throw unauthorized('Contraseña incorrecta.');
+/**
+ * GDPR art. 17: deletes the account and every personal row (cascade), file and, with Supabase Auth, the sign-in account.
+ * Local accounts confirm with their password; Supabase sessions with `confirm: true` (Apple asks that
+ * deleting an account take no more than confirming it in the app).
+ */
+export async function deleteAccount(ctx: AppContext, userId: string, input: { password?: string; confirm?: true }): Promise<void> {
+  if (ctx.supabase) {
+    if (input.confirm !== true) throw badRequest('Confirma que quieres eliminar la cuenta.');
+  } else if (!input.password || !(await verifyUserPassword(ctx, userId, input.password))) {
+    throw unauthorized('Contraseña incorrecta.');
+  }
   const keys = await withUser(ctx.db, userId, async (trx) => {
     const imgs = await trx.selectFrom('garment_images').select(['storage_key', 'thumb_storage_key']).execute();
     await audit(trx, null, 'user.deleted', undefined, { at: new Date().toISOString() });
@@ -134,4 +142,7 @@ export async function deleteAccount(ctx: AppContext, userId: string, password: s
     return imgs.flatMap((i) => [i.storage_key, i.thumb_storage_key]);
   });
   await deleteUserFiles(ctx, keys);
+  // Every other file of the user (catalogue photos, avatars, looks) lives under u/<id>/.
+  await ctx.storage.deletePrefix(`u/${userId}/`);
+  await ctx.supabase?.deleteUser(userId);
 }

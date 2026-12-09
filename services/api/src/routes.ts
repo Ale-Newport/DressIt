@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CATEGORIES, CONDITIONS, FITS, GARMENT_STATUSES, SEASONS, SPACE_KINDS, STYLES, getOccasion, type CatalogSourceStatus, type CatalogSourceStatusDto, type HomeResponse, type RetailerIntegrationDto, type ShoppingSection } from '@dressit/shared';
 import type { AppContext } from './context.ts';
 import { withUser, type Tx } from './db/index.ts';
-import { badRequest, notFound, unauthorized } from './lib/errors.ts';
+import { AppError, badRequest, notFound, unauthorized } from './lib/errors.ts';
 import { hexColor, hhmm, isoDate, parse, uuid } from './lib/validation.ts';
 import * as auth from './modules/auth/service.ts';
 import * as profile from './modules/profile/service.ts';
@@ -22,6 +22,7 @@ import * as assistant from './modules/assistant/service.ts';
 import * as imagegen from './modules/imagegen/service.ts';
 import * as recut from './modules/images/recut.ts';
 import * as catalogPhoto from './modules/catalog-photo/service.ts';
+import * as billing from './modules/billing/service.ts';
 import { RETAILERS } from './modules/retail/registry.ts';
 
 // ---------------------------------------------------------------------------
@@ -113,6 +114,12 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
 
   // --- Auth ------------------------------------------------------------------
+  // With Supabase Auth the app signs in with Supabase; the API's own accounts stay for development servers.
+  if (ctx.supabase) {
+    app.addHook('onRequest', async (req) => {
+      if (req.url.startsWith('/v1/auth/')) throw new AppError(410, 'auth_moved', 'Actualiza DressIt para iniciar sesión.');
+    });
+  }
   app.post('/v1/auth/register', authLimit, async (req, reply) => {
     const body = parse(z.object({ email, password, displayName: z.string().trim().min(1).max(80), acceptTerms: z.literal(true, { message: 'debes aceptar los términos y la política de privacidad' }) }), req.body);
     reply.status(201);
@@ -127,6 +134,9 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
 
   // --- Me / profile ------------------------------------------------------------
   app.get('/v1/me', authed, user((trx, req) => auth.loadUser(trx, req.userId)));
+  app.get('/v1/me/plan', authed, user((trx) => billing.planStatus(ctx, trx)));
+  // RevenueCat → subscription state (authenticated by the header value configured in RevenueCat).
+  app.post('/v1/webhooks/revenuecat', { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req) => billing.handleRevenueCatWebhook(ctx, req.headers.authorization, req.body));
   app.patch(
     '/v1/me',
     authed,
@@ -224,7 +234,8 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     }),
   );
   const deleteMe = async (req: FastifyRequest, reply: FastifyReply) => {
-    await profile.deleteAccount(ctx, req.userId, parse(z.object({ password: z.string().min(1).max(200) }), req.body).password);
+    const body = parse(z.object({ password: z.string().min(1).max(200).optional(), confirm: z.literal(true).optional() }), req.body ?? {});
+    await profile.deleteAccount(ctx, req.userId, body);
     return reply.status(204).send();
   };
   app.delete('/v1/me', { ...authed, ...authLimit }, deleteMe);
@@ -457,7 +468,11 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   app.post('/v1/outfits/:id/avatar', { ...authed, config: { rateLimit: { max: 20, timeWindow: '1 hour' } } }, async (req, reply) => {
     const outfitId = parse(uuid, (req.params as { id: string }).id);
     const opts = parse(z.object({ baseId: uuid.optional(), method: z.enum(['fast', 'sequential', 'joint']).optional() }), req.body ?? {});
-    const id = await withUser(ctx.db, req.userId, (trx) => imagegen.createAvatarJob(ctx, trx, req.userId, outfitId, opts));
+    const id = await withUser(ctx.db, req.userId, async (trx) => {
+      await billing.requirePremium(ctx, trx, 'tryOn');
+      await billing.requireQuota(ctx, trx, 'tryOn');
+      return imagegen.createAvatarJob(ctx, trx, req.userId, outfitId, opts);
+    });
     await ctx.queue.enqueueGeneration({ generationId: id, userId: req.userId });
     reply.status(202);
     return withUser(ctx.db, req.userId, (trx) => imagegen.getJob(ctx, trx, req.userId, id));
@@ -465,7 +480,10 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   app.get('/v1/outfits/:id/avatar', authed, user((trx, req) => imagegen.listJobs(ctx, trx, req.userId, { outfitId: parse(uuid, (req.params as { id: string }).id) })));
   app.post('/v1/me/avatar/bases', { ...authed, config: { rateLimit: { max: 30, timeWindow: '1 hour' } } }, async (req, reply) => {
     const body = parse(z.object({ view: z.enum(['frontal', 'tres_cuartos', 'perfil']), background: z.enum(['estudio_gris', 'blanco', 'beige', 'original']) }), req.body);
-    const { baseId, jobId } = await withUser(ctx.db, req.userId, (trx) => imagegen.createAvatarBase(ctx, trx, req.userId, body.view, body.background));
+    const { baseId, jobId } = await withUser(ctx.db, req.userId, async (trx) => {
+      await billing.requirePremium(ctx, trx, 'tryOn');
+      return imagegen.createAvatarBase(ctx, trx, req.userId, body.view, body.background);
+    });
     if (jobId) await ctx.queue.enqueueGeneration({ generationId: jobId, userId: req.userId }); // after commit
     reply.status(jobId ? 202 : 201);
     return withUser(ctx.db, req.userId, async (trx) => {
@@ -743,9 +761,10 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     await planner.deletePlan(trx, parse(uuid, (req.params as { id: string }).id));
     return reply.status(204).send();
   }));
-  app.post('/v1/planner/suggest-week', authed, user((trx, req) => planner.suggestWeek(ctx, trx, req.userId, parse(z.object({ from: isoDate, days: z.number().int().min(1).max(14), occasions: z.record(isoDate, z.string()).optional() }), req.body))));
+  app.post('/v1/planner/suggest-week', authed, user(async (trx, req) => (await billing.requirePremium(ctx, trx, 'weekPlanner'), planner.suggestWeek(ctx, trx, req.userId, parse(z.object({ from: isoDate, days: z.number().int().min(1).max(14), occasions: z.record(isoDate, z.string()).optional() }), req.body)))));
   app.get('/v1/trips', authed, user((trx) => trips.listTrips(ctx, trx)));
   app.post('/v1/trips', authed, user(async (trx, req, reply) => {
+    await billing.requirePremium(ctx, trx, 'tripCapsules');
     reply.status(201);
     return trips.createTrip(
       ctx,
@@ -889,6 +908,6 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     exclude: z.array(z.string().max(40)).max(10).optional(),
     model: z.string().max(80).optional(),
   });
-  app.post('/v1/assistant/messages', { ...authed, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, user((trx, req) => assistant.converse(ctx, trx, req.userId, parse(z.object({ conversationId: uuid.optional(), text: z.string().trim().min(1).max(1000), deviceIntent: deviceIntent.optional() }), req.body))));
+  app.post('/v1/assistant/messages', { ...authed, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, user(async (trx, req) => (await billing.requirePremium(ctx, trx, 'advancedStylist'), assistant.converse(ctx, trx, req.userId, parse(z.object({ conversationId: uuid.optional(), text: z.string().trim().min(1).max(1000), deviceIntent: deviceIntent.optional() }), req.body)))));
 
 }

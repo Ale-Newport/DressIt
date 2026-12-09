@@ -1,0 +1,130 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import pg from 'pg';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { catalogState, multipart, registerUser, setupApp, testImage, type TestApp } from './helpers.ts';
+
+/** DressIt Free and Premium as the cloud runs them: billing enforced, the plan set only by RevenueCat's webhook. */
+const HOOK = 'Bearer integration-webhook-secret-0123456789';
+let t: TestApp;
+beforeAll(async () => {
+  t = await setupApp({ BILLING_ENFORCED: 'true', REVENUECAT_WEBHOOK_AUTH: HOOK, FREE_STUDIO_PHOTOS_PER_MONTH: '1' });
+});
+afterAll(async () => {
+  await t?.close();
+});
+
+type Auth = Record<string, string>;
+const plan = async (auth: Auth) => (await t.app.inject({ method: 'GET', url: '/v1/me/plan', headers: auth })).json();
+const consent = (auth: Auth, kind: string) => t.app.inject({ method: 'PUT', url: `/v1/me/consents/${kind}`, headers: auth, payload: { granted: true } });
+const hook = (event: Record<string, unknown>, authorization = HOOK) => t.app.inject({ method: 'POST', url: '/v1/webhooks/revenuecat', headers: { authorization }, payload: { api_version: '1.0', event } });
+const suggestWeek = (auth: Auth) => t.app.inject({ method: 'POST', url: '/v1/planner/suggest-week', headers: auth, payload: { from: new Date().toISOString().slice(0, 10), days: 3 } });
+
+async function importPhoto(auth: Auth) {
+  const up = multipart(await testImage({ r: 60, g: 90, b: 140 }), { kind: 'garment_photo' });
+  const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...auth, ...up.headers }, payload: up.payload })).json();
+  const job = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: auth, payload: { imageIds: [img.imageId], mode: 'single', source: 'camera' } })).json();
+  await t.queue.drain();
+  return (await t.app.inject({ method: 'GET', url: `/v1/imports/${job.id}`, headers: auth })).json() as { id: string; detections: Array<{ id: string; catalogPhoto: { id: string } | null }> };
+}
+
+async function asAdmin<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({ connectionString: t.adminUrl });
+  await c.connect();
+  try {
+    return await fn(c);
+  } finally {
+    await c.end();
+  }
+}
+
+describe('DressIt Free', () => {
+  it('reports the plan and keeps Premium features closed', async () => {
+    const u = await registerUser(t);
+    expect(await plan(u.auth)).toMatchObject({
+      plan: 'free',
+      premiumUntil: null,
+      usage: { studioPhoto: { used: 0, limit: 1 }, tryOn: { used: 0, limit: 0 } },
+      features: { tryOn: false, maxQualityPhoto: false, weekPlanner: false, tripCapsules: false, advancedStylist: false },
+    });
+    const week = await suggestWeek(u.auth);
+    expect(week.statusCode).toBe(402);
+    expect(week.json()).toMatchObject({ error: { code: 'premium_required', details: { feature: 'weekPlanner' } } });
+    expect((await t.app.inject({ method: 'POST', url: '/v1/assistant/messages', headers: u.auth, payload: { text: 'Qué me pongo hoy' } })).statusCode).toBe(402);
+  });
+
+  it('counts studio photos per month and stops making them past the allowance', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.outputs = [await sharp({ create: { width: 448, height: 560, channels: 3, background: { r: 60, g: 90, b: 140 } } }).png().toBuffer()];
+    const first = await importPhoto(u.auth);
+    expect(first.detections[0]!.catalogPhoto).not.toBeNull();
+    expect((await plan(u.auth)).usage.studioPhoto).toEqual({ used: 1, limit: 1 });
+    // The allowance is spent: the next import keeps the user's own cutout, with no automatic photo.
+    const second = await importPhoto(u.auth);
+    expect(second.detections[0]!.catalogPhoto).toBeNull();
+    const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${second.id}/detections/${second.detections[0]!.id}/accept`, headers: u.auth, payload: {} })).json();
+    const generate = await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'generate' } });
+    expect(generate.statusCode).toBe(429);
+    expect(generate.json()).toMatchObject({ error: { code: 'quota_exceeded', details: { feature: 'studioPhoto', limit: 1 } } });
+    // Searching for the official photo makes no image: not counted, still allowed.
+    expect((await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'search' } })).statusCode).toBe(202);
+    await t.queue.drain();
+  });
+});
+
+describe('RevenueCat webhook', () => {
+  it('refuses deliveries without the configured authorization', async () => {
+    const u = await registerUser(t);
+    const event = { id: `evt-${u.id}-x`, type: 'INITIAL_PURCHASE', app_user_id: u.id, expiration_at_ms: Date.now() + 30 * 86_400_000, entitlement_ids: ['premium'], environment: 'PRODUCTION' };
+    expect((await hook(event, 'Bearer not-the-secret')).statusCode).toBe(401);
+    expect((await t.app.inject({ method: 'POST', url: '/v1/webhooks/revenuecat', payload: { event } })).statusCode).toBe(401);
+    expect((await plan(u.auth)).plan).toBe('free');
+  });
+
+  it('turns Premium on once per event, only for that user, and off when it expires', async () => {
+    const u = await registerUser(t);
+    const other = await registerUser(t);
+    const until = Date.now() + 30 * 86_400_000;
+    const purchase = { id: `evt-${u.id}-1`, type: 'INITIAL_PURCHASE', app_user_id: u.id, product_id: 'dressit.premium.monthly', store: 'APP_STORE', expiration_at_ms: until, entitlement_ids: ['premium'], environment: 'PRODUCTION' };
+    expect((await hook(purchase)).json()).toEqual({ applied: true });
+    expect((await hook(purchase)).json()).toEqual({ applied: false }); // RevenueCat's retry of the same delivery
+    expect(await plan(u.auth)).toMatchObject({ plan: 'premium', premiumUntil: new Date(until).toISOString(), willRenew: true, usage: { studioPhoto: { limit: 600 }, tryOn: { limit: 150 } }, features: { tryOn: true, weekPlanner: true } });
+    expect((await suggestWeek(u.auth)).statusCode).not.toBe(402);
+    expect((await plan(other.auth)).plan).toBe('free');
+    expect(await asAdmin(async (c) => (await c.query('select plan from users where id = $1', [u.id])).rows[0]!.plan)).toBe('premium');
+
+    const cancel = { ...purchase, id: `evt-${u.id}-2`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE' };
+    await hook(cancel);
+    expect(await plan(u.auth)).toMatchObject({ plan: 'premium', willRenew: false });
+
+    const expired = { ...purchase, id: `evt-${u.id}-3`, type: 'EXPIRATION', expiration_at_ms: Date.now() - 86_400_000 };
+    await hook(expired);
+    expect(await plan(u.auth)).toMatchObject({ plan: 'free', features: { weekPlanner: false } });
+    expect((await suggestWeek(u.auth)).statusCode).toBe(402);
+  });
+
+  it('accepts sandbox purchases (TestFlight, App Review) marked as such, and ignores unknown accounts', async () => {
+    const u = await registerUser(t);
+    const base = { type: 'INITIAL_PURCHASE', expiration_at_ms: Date.now() + 86_400_000, entitlement_ids: ['premium'] };
+    expect((await hook({ ...base, id: `evt-${u.id}-sb`, app_user_id: u.id, environment: 'SANDBOX' })).json()).toEqual({ applied: true });
+    expect((await plan(u.auth)).plan).toBe('premium');
+    expect(await asAdmin(async (c) => (await c.query('select environment from subscriptions where user_id = $1', [u.id])).rows[0]!.environment)).toBe('SANDBOX');
+    const stranger = { ...base, id: `evt-${u.id}-st`, app_user_id: '7d3f6f9e-0000-4000-8000-000000000000', environment: 'PRODUCTION' };
+    expect((await hook(stranger)).statusCode).toBe(200);
+    expect(await asAdmin(async (c) => (await c.query('select count(*)::int as n from subscriptions where user_id = $1', [stranger.app_user_id])).rows[0]!.n)).toBe(0);
+  });
+});
+
+describe('account deletion', () => {
+  it("removes every file under the user's folder, not only the garment photos", async () => {
+    const u = await registerUser(t);
+    await t.ctx.storage.put(`u/${u.id}/look-1/look.webp`, Buffer.from('x'), 'image/webp');
+    const folder = join(t.storageDir, 'u', u.id);
+    expect(existsSync(folder)).toBe(true);
+    expect((await t.app.inject({ method: 'DELETE', url: '/v1/me', headers: u.auth, payload: { password: 'contraseña-segura-1' } })).statusCode).toBe(204);
+    expect(existsSync(folder)).toBe(false);
+    expect(readdirSync(join(t.storageDir, 'u')).includes(u.id)).toBe(false);
+  });
+});

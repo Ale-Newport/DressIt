@@ -182,6 +182,30 @@ const schema = z.object({
   CATALOG_SEARCH_CACHE_DAYS: z.coerce.number().int().default(30),
   CATALOG_PHOTO_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   OPEN_METEO_API_KEY: z.string().optional(),
+  // --- Accounts and plans (docs/cloud.md, docs/suscripciones.md)
+  /** `local`: the API's own email/password accounts (development); `supabase`: Supabase Auth tokens. */
+  AUTH_PROVIDER: z.enum(['local', 'supabase']).default('local'),
+  SUPABASE_URL: z.string().url().optional(),
+  /** Server-only key (sb_secret_…), used only to delete a user's Supabase Auth account. Never in the app. */
+  SUPABASE_SECRET_KEY: z.string().optional(),
+  /** Free/Premium limits enforced (the cloud); off on development servers, where everything stays open. */
+  BILLING_ENFORCED: bool,
+  FREE_STUDIO_PHOTOS_PER_MONTH: z.coerce.number().int().min(0).default(30),
+  PREMIUM_STUDIO_PHOTOS_PER_MONTH: z.coerce.number().int().min(0).default(600),
+  FREE_TRYONS_PER_MONTH: z.coerce.number().int().min(0).default(0),
+  PREMIUM_TRYONS_PER_MONTH: z.coerce.number().int().min(0).default(150),
+  /** Exact Authorization header value configured for the RevenueCat webhook. */
+  REVENUECAT_WEBHOOK_AUTH: z.string().min(24).optional(),
+  /** RevenueCat secret API key (sk_…): the webhook then reads the customer's state from RevenueCat itself. */
+  REVENUECAT_SECRET_KEY: z.string().optional(),
+  /** Sandbox purchases unlock Premium (TestFlight and App Review buy in the sandbox); turn off only if needed. */
+  REVENUECAT_ACCEPT_SANDBOX: z
+    .string()
+    .optional()
+    .transform((v) => v === undefined || v === 'true' || v === '1'),
+  /** Backend error reporting (Sentry). Empty: off. */
+  SENTRY_DSN: z.string().optional(),
+  SENTRY_ENVIRONMENT: z.string().default('development'),
   LINK_IMPORT_USER_AGENT: z.string().default('DressItLinkPreview/0.1 (+https://github.com/Ale-Newport/DressIt)'),
   LINK_IMPORT_TIMEOUT_MS: z.coerce.number().default(10_000),
   LINK_IMPORT_MAX_BYTES: z.coerce.number().default(3_000_000),
@@ -225,6 +249,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.LINK_IMPORT_ALLOW_PRIVATE) {
     throw new Error('LINK_IMPORT_ALLOW_PRIVATE no puede activarse en producción');
+  }
+  if (parsed.data.AUTH_PROVIDER === 'supabase' && !parsed.data.SUPABASE_URL) {
+    throw new Error('AUTH_PROVIDER=supabase necesita SUPABASE_URL');
   }
   return parsed.data;
 }

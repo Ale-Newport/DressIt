@@ -474,7 +474,8 @@ export async function startFixtureStore(): Promise<{ base: string; close: () => 
   return { base, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-export async function setupApp() {
+/** `env` overrides settings for one test file (e.g. billing enforced). */
+export async function setupApp(env: Record<string, string> = {}) {
   const adminUrl = process.env.DATABASE_ADMIN_URL;
   if (!adminUrl || !/dressit_test/.test(adminUrl)) throw new Error('Los tests de integración requieren DATABASE_TEST_ADMIN_URL apuntando a dressit_test');
   await migrate(adminUrl, () => undefined);
@@ -485,7 +486,7 @@ export async function setupApp() {
   await admin.end();
   const storageDir = mkdtempSync(join(tmpdir(), 'dressit-test-'));
   // The local .env may tune the visual search (fewer queries, a lower daily cap): the tests assume the defaults.
-  const cfg = loadConfig({ ...process.env, CATALOG_SEARCH_QUERIES: 'crop,full', CATALOG_DAILY_SEARCHES_PER_USER: '40', STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LINK_IMPORT_ALLOW_PRIVATE: 'true', NODE_ENV: 'test', TRYON_MIN_SIMILARITY: '-1' });
+  const cfg = loadConfig({ ...process.env, CATALOG_SEARCH_QUERIES: 'crop,full', CATALOG_DAILY_SEARCHES_PER_USER: '40', STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LINK_IMPORT_ALLOW_PRIVATE: 'true', NODE_ENV: 'test', TRYON_MIN_SIMILARITY: '-1', ...env });
   const { db: weatherDb } = createDb(cfg.DATABASE_URL, 2);
   const queue = new InlineJobQueue(1);
   const built = await buildApp({ cfg, queue, inlineWorker: true, overrides: { weather: new WeatherService(weatherDb, undefined, fakeWeatherFetch as typeof fetch), vision: fakeVision(), imagegen: fakeImageGenerator(), tryon: fakeTryon(), catalogPhoto: fakeCatalogPhoto() } });

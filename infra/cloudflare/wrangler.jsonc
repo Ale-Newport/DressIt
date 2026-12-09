@@ -59,7 +59,9 @@
     "PACKSHOT_PROVIDERS": "mlx",
     "CATALOG_PHOTO_CONCURRENCY": "4",
     "VISION_TIMEOUT_MS": "180000",
-    "AUTH_PROVIDER": "supabase"
+    "AUTH_PROVIDER": "supabase",
+    "BILLING_ENFORCED": "true",
+    "SENTRY_ENVIRONMENT": "production"
   },
   "env": {
     "staging": {
@@ -94,7 +96,9 @@
         "PACKSHOT_PROVIDERS": "mlx",
         "CATALOG_PHOTO_CONCURRENCY": "2",
         "VISION_TIMEOUT_MS": "180000",
-        "AUTH_PROVIDER": "supabase"
+        "AUTH_PROVIDER": "supabase",
+        "BILLING_ENFORCED": "true",
+        "SENTRY_ENVIRONMENT": "staging"
       }
     }
   }
