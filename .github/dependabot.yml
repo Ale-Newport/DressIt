@@ -55,3 +55,16 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Base images are pinned by digest (tag kept for readability): Dependabot proposes the new digest when
+  # the tag moves, so security patches to Debian/Node/Python arrive as reviewable pull requests.
+  - package-ecosystem: docker
+    directories: ["/services/api", "/services/vision", "/services/imagegen"]
+    schedule:
+      interval: weekly
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "docker"
+    groups:
+      base-images:
+        patterns: ["*"]

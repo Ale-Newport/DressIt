@@ -3,7 +3,7 @@
 #   docker build --build-arg PRELOAD_MODELS=true -t dressit-vision services/vision   # bake ~2.2 GB of weights
 #   docker run -p 8001:8001 -v dressit-models:/models dressit-vision
 # Without PRELOAD_MODELS the weights are downloaded on first use into /models (mount a volume).
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
