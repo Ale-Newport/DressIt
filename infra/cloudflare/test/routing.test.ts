@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiCallCostCents, containerEnv, ipKey, isAllowedModel, publicRoute, withinBudget } from '../src/routing.ts';
+import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, withinBudget } from '../src/routing.ts';
 
 const env = {
   AI: {},
@@ -82,5 +82,26 @@ describe('per-IP limit key', () => {
     expect(ipKey('2001:db8:1:2:aaaa::1')).toBe(ipKey('2001:db8:1:2:bbbb::2'));
     expect(ipKey('2001:db8:1:3::1')).not.toBe(ipKey('2001:db8:1:2::1'));
     expect(ipKey('198.51.100.4')).toBe('198.51.100.4');
+  });
+});
+
+describe('containerRequest', () => {
+  it('passes the public https request to the container over http, unchanged otherwise', async () => {
+    const out = containerRequest(
+      new Request('https://dressit-api-staging.example.workers.dev/v1/me/consents/photo_processing?x=1', {
+        method: 'PUT',
+        headers: { authorization: 'Bearer t', 'content-type': 'application/json' },
+        body: '{"granted":true}',
+      }),
+    );
+    expect(out.url).toBe('http://dressit-api-staging.example.workers.dev/v1/me/consents/photo_processing?x=1');
+    expect(out.method).toBe('PUT');
+    expect(out.headers.get('authorization')).toBe('Bearer t');
+    expect(await out.text()).toBe('{"granted":true}');
+  });
+
+  it('leaves an http request (the daily check, the health probe) as it is', () => {
+    const req = new Request('http://dressit.internal/ready');
+    expect(containerRequest(req)).toBe(req);
   });
 });

@@ -3,6 +3,18 @@
 export type ServiceName = 'api' | 'vision' | 'ai';
 
 /**
+ * The request as a container receives it: same method, path, query, headers and body, over plain HTTP.
+ * Cloudflare refuses `https://` between a Worker and its container (the link is already private), and the
+ * public request arrives as https.
+ */
+export function containerRequest(request: Request): Request {
+  const url = new URL(request.url);
+  if (url.protocol === 'http:') return request;
+  url.protocol = 'http:';
+  return new Request(url, request);
+}
+
+/**
  * What the public Worker does with a path: its own health check, refuse it, or pass it to the API.
  * Matched on the decoded path, as the API's router sees it (`/%6detrics` is `/metrics`). The API checks
  * its operator endpoints again on the matched route.

@@ -11,7 +11,7 @@
  * binding. Only the Api container reaches the Internet (Supabase, R2, weather, stores).
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { aiCallCostCents, containerEnv, ipKey, isAllowedModel, publicRoute, withinBudget, type ServiceName } from './routing.ts';
+import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, withinBudget, type ServiceName } from './routing.ts';
 
 export interface Env {
   AI: Ai;
@@ -45,15 +45,20 @@ abstract class Service extends DurableObject<Env> {
   private booting: Promise<void> | null = null;
 
   override async fetch(request: Request): Promise<Response> {
+    // The body is read before waiting for a cold start (minutes for the vision container): a request stream
+    // held that long arrives used. Bodies here are JSON or one photo (a few MB), and a retry needs a copy.
+    const body = request.body ? await request.arrayBuffer() : null;
+    const forContainer = () => containerRequest(new Request(request.url, { method: request.method, headers: request.headers, body }));
     await this.ready();
     const port = this.ctx.container!.getTcpPort(SPECS[this.name].port);
     try {
-      return await port.fetch(request);
-    } catch {
+      return await port.fetch(forContainer());
+    } catch (e) {
       // The process restarted under us: boot once more and retry the request.
+      console.error(`${this.name}: ${request.method} ${new URL(request.url).pathname} failed (${e instanceof Error ? e.message : String(e)}); restarting once`);
       this.booting = null;
       await this.ready();
-      return port.fetch(request);
+      return port.fetch(forContainer());
     }
   }
 
@@ -186,7 +191,7 @@ export default {
    * database, which also keeps a Supabase Free project from pausing after 7 idle days).
    */
   async scheduled(_event, env): Promise<void> {
-    const res = await env.API.getByName('main').fetch('https://dressit.internal/ready');
+    const res = await env.API.getByName('main').fetch('http://dressit.internal/ready');
     if (!res.ok) throw new Error(`daily check: /ready answered ${res.status}`);
   },
 } satisfies ExportedHandler<Env>;
