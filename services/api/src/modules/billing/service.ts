@@ -75,6 +75,9 @@ export async function requirePremium(ctx: AppContext, trx: Tx, feature: PremiumF
 /** Whether one more use of a metered feature fits this month's allowance. */
 export async function hasQuota(ctx: AppContext, trx: Tx, feature: MeteredFeature): Promise<{ ok: boolean; limit: number }> {
   if (!ctx.cfg.BILLING_ENFORCED) return { ok: true, limit: Number.POSITIVE_INFINITY };
+  // Held until the caller's transaction ends, after it has inserted the job that uses the allowance:
+  // parallel requests take turns instead of all counting the same number.
+  await sql`select pg_advisory_xact_lock(hashtext(${`dressit-quota:${feature}:`} || app_current_user_id()::text))`.execute(trx);
   const limit = limits(ctx, isActive(await subscription(trx)))[feature];
   return { ok: (await used(trx, feature)) < limit, limit };
 }

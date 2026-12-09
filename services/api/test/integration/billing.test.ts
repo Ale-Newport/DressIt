@@ -4,6 +4,8 @@ import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expressStudio } from '../../src/modules/catalog-photo/service.ts';
+import { hasQuota } from '../../src/modules/billing/service.ts';
+import { withUser } from '../../src/db/index.ts';
 import { addDays, drainCalendarWork, resetCalendarState } from '../../src/modules/calendar/looks.ts';
 import { catalogState, multipart, registerUser, setupApp, testImage, type TestApp } from './helpers.ts';
 
@@ -203,5 +205,23 @@ describe('calendar try-on renders', () => {
     } finally {
       catalogState.mlxTryon = null;
     }
+  });
+});
+
+describe('monthly allowances under parallel requests', () => {
+  it('two requests at once cannot both take the last studio photo', async () => {
+    const u = await registerUser(t);
+    const m = multipart(await testImage({ r: 10, g: 200, b: 10 }), { kind: 'garment_photo' });
+    const { imageId } = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...m.headers }, payload: m.payload })).json();
+    // What every caller does: check the allowance, then insert the job that uses it, in one transaction.
+    const take = () =>
+      withUser(t.ctx.db, u.id, async (trx) => {
+        if (!(await hasQuota(t.ctx, trx, 'studioPhoto')).ok) return false;
+        await new Promise((r) => setTimeout(r, 150));
+        await trx.insertInto('catalog_photo_jobs').values({ user_id: u.id, source_image_id: imageId, trigger: 'manual', mode: 'generate', status: 'ready' }).execute();
+        return true;
+      });
+    expect((await Promise.all([take(), take(), take()])).filter(Boolean)).toHaveLength(1);
+    expect((await plan(u.auth)).usage.studioPhoto).toEqual({ used: 1, limit: 1 });
   });
 });
