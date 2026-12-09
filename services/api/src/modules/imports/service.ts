@@ -7,11 +7,11 @@ import {
   type ReceiptImportResult,
   type ReceiptTextImportRequest,
 } from '@dressit/shared';
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { AppContext } from '../../context.ts';
 import { parseVector, toVectorLiteral, type Tx } from '../../db/index.ts';
 import type { ImportDetections, ImportJobs } from '../../db/types.ts';
-import { badRequest, notFound } from '../../lib/errors.ts';
+import { AppError, badRequest, notFound } from '../../lib/errors.ts';
 import { businessEvents } from '../../lib/metrics.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
 import { createGarment } from '../wardrobe/service.ts';
@@ -55,6 +55,17 @@ export async function createPhotoImport(ctx: AppContext, trx: Tx, userId: string
   if (found.length !== ids.length || found.some((f) => f.kind !== 'original')) throw badRequest('Alguna foto no existe o no es una foto de prenda.');
   const consent = await trx.selectFrom('consents').select('granted').where('kind', '=', 'photo_processing').orderBy('created_at', 'desc').executeTakeFirst();
   if (consent && !consent.granted) throw badRequest('Has retirado el consentimiento para analizar tus fotos. Actívalo en Perfil → Privacidad para usar el reconocimiento automático.');
+  // Every photo costs AI calls: a daily cap per user (a whole wardrobe fits), counted under a per-user lock
+  // so parallel requests cannot all pass it.
+  await sql`select pg_advisory_xact_lock(hashtext(${`dressit-imports:${userId}`}))`.execute(trx);
+  const today = await trx
+    .selectFrom('import_jobs')
+    .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('total'), sql<number>`0`).as('n'))
+    .where('kind', '=', 'image_analysis')
+    .where('created_at', '>=', sql<Date>`date_trunc('day', now(), 'UTC')`)
+    .executeTakeFirst();
+  const limit = ctx.cfg.IMPORT_PHOTOS_PER_DAY;
+  if (Number(today?.n ?? 0) + ids.length > limit) throw new AppError(429, 'daily_limit', `Hoy ya has importado el máximo de ${limit} fotos. Podrás seguir mañana.`, { limit });
   const source = await trx.insertInto('import_sources').values({ user_id: userId, kind: body.source, detail: JSON.stringify({ count: ids.length, mode: body.mode }) }).returning('id').executeTakeFirstOrThrow();
   const job = await trx
     .insertInto('import_jobs')

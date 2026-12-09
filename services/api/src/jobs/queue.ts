@@ -48,7 +48,7 @@ const MAX_ATTEMPTS = 5;
 
 export interface JobQueue {
   enqueueImageAnalysis(job: ImageAnalysisJob): Promise<void>;
-  startWorker(processor: JobProcessor): Promise<void>;
+  startWorker(processor: JobProcessor, concurrency?: number): Promise<void>;
   enqueueGeneration(job: GenerationJob): Promise<void>;
   startGenerationWorker(processor: GenerationProcessor): Promise<void>;
   enqueueCatalogPhoto(job: CatalogPhotoJob): Promise<void>;
@@ -82,11 +82,11 @@ export class BullJobQueue implements JobQueue {
       removeOnFail: 5000,
     });
   }
-  async startWorker(processor: JobProcessor) {
+  async startWorker(processor: JobProcessor, concurrency = 2) {
     this.worker = new Worker(
       QUEUE,
       async (j) => processor(j.data as ImageAnalysisJob, { attempt: j.attemptsMade + 1, isLastAttempt: j.attemptsMade + 1 >= (j.opts.attempts ?? MAX_ATTEMPTS) }),
-      { connection: this.connection, concurrency: 2 },
+      { connection: this.connection, concurrency },
     );
   }
   private genQueue(): Queue {
@@ -155,6 +155,8 @@ export class InlineJobQueue implements JobQueue {
     standard: { limit: 1, running: 0, waiting: [] },
     max: { limit: 1, running: 0, waiting: [] },
   };
+  /** Photo analyses, a few at a time like the Redis worker (each one holds database connections and calls the vision and AI services). */
+  private readonly analysisLane: { limit: number; running: number; waiting: Array<() => void> } = { limit: 2, running: 0, waiting: [] };
   private readonly pending = new Set<Promise<void>>();
   private readonly retries: number;
   constructor(retries = 2) {
@@ -172,11 +174,12 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = run().finally(() => this.pending.delete(p));
+    const p = this.slot(this.analysisLane, run).finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
-  async startWorker(processor: JobProcessor) {
+  async startWorker(processor: JobProcessor, concurrency = 2) {
     this.processor = processor;
+    this.analysisLane.limit = Math.max(1, concurrency);
   }
   async enqueueGeneration(job: GenerationJob) {
     const run = async () => {
@@ -208,10 +211,10 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = this.catalogSlot(this.catalogLanes[laneOf(job)], run).finally(() => this.pending.delete(p));
+    const p = this.slot(this.catalogLanes[laneOf(job)], run).finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
-  private async catalogSlot(lane: { limit: number; running: number; waiting: Array<() => void> }, run: () => Promise<void>): Promise<void> {
+  private async slot(lane: { limit: number; running: number; waiting: Array<() => void> }, run: () => Promise<void>): Promise<void> {
     if (lane.running < lane.limit) lane.running++;
     else await new Promise<void>((r) => lane.waiting.push(r));
     try {

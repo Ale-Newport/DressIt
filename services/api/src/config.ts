@@ -184,6 +184,9 @@ const schema = z.object({
   IMAGEGEN_MLX_LABEL: z.string().default('MLX (este Mac)'),
   CATALOG_SEARCH_CACHE_DAYS: z.coerce.number().int().default(30),
   CATALOG_PHOTO_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
+  /** Photos one user can import per UTC day, and how many photo analyses run at once. */
+  IMPORT_PHOTOS_PER_DAY: z.coerce.number().int().min(1).default(300),
+  IMPORT_ANALYSIS_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   OPEN_METEO_API_KEY: z.string().optional(),
   // --- Accounts and plans (docs/cloud.md, docs/suscripciones.md)
   /** `local`: the API's own email/password accounts (development); `supabase`: Supabase Auth tokens. */

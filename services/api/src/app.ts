@@ -68,7 +68,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     ...opts.overrides,
   };
   if (opts.inlineWorker) {
-    await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt));
+    await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt), cfg.IMPORT_ANALYSIS_CONCURRENCY);
     await queue.startGenerationWorker((job, attempt) => processGeneration(ctx, job, attempt));
     await queue.startCatalogPhotoWorker((job, attempt) => processCatalogPhoto(ctx, job, attempt), cfg.CATALOG_PHOTO_CONCURRENCY);
     // In-memory queue: jobs interrupted by the last stop are lost with it (the test suite starts empty).

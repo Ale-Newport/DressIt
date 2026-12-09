@@ -539,7 +539,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   // --- Imports -------------------------------------------------------------------
   app.post(
     '/v1/imports/photos',
-    authed,
+    { ...authed, config: { rateLimit: { max: 60, timeWindow: '1 hour' } } },
     async (req, reply) => {
       const body = parse(z.object({ imageIds: z.array(uuid).min(1).max(50), mode: z.enum(['single', 'multi']), source: z.enum(['camera', 'gallery', 'batch']) }), req.body);
       const jobId = await withUser(ctx.db, req.userId, (trx) => imports.createPhotoImport(ctx, trx, req.userId, body));
@@ -559,7 +559,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     }),
   );
   app.get('/v1/imports/:jobId', authed, user(async (trx, req) => imports.jobDto(ctx, trx, req.userId, await imports.getJob(trx, parse(uuid, (req.params as { jobId: string }).jobId)))));
-  app.post('/v1/imports/:jobId/retry', authed, async (req, reply) => {
+  app.post('/v1/imports/:jobId/retry', { ...authed, config: { rateLimit: { max: 30, timeWindow: '1 hour' } } }, async (req, reply) => {
     const jobId = parse(uuid, (req.params as { jobId: string }).jobId);
     await withUser(ctx.db, req.userId, async (trx) => {
       const job = await imports.getJob(trx, jobId);
