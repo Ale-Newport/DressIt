@@ -261,8 +261,24 @@ export function fakeVision(): VisionClient {
         cutout_png_base64: (await sharp(candidate).png().toBuffer()).toString('base64'),
       };
     },
-    /** The person cut out: the whole photo, opaque (coverage 1). */
-    async matte(image: Buffer) {
+    /**
+     * The person cut out: the whole photo, opaque (coverage 1). `studio`: a studio photo cut out of its plain
+     * grey (the pixels of its corner's colour), counted in `catalogState.studioMattes`; fails while
+     * `catalogState.studioMatteDown`.
+     */
+    async matte(image: Buffer, _mime: string, opts: { studio?: boolean } = {}) {
+      if (opts.studio) {
+        catalogState.studioMattes = (catalogState.studioMattes ?? 0) + 1;
+        if (catalogState.studioMatteDown) throw unavailable('El servicio de análisis de imágenes no está disponible.');
+        const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        let kept = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] === data[0] && data[i + 1] === data[1] && data[i + 2] === data[2]) data[i + 3] = 0;
+          else kept++;
+        }
+        const cut = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+        return { png_base64: cut.toString('base64'), width: info.width, height: info.height, coverage: kept / (info.width * info.height) };
+      }
       const png = await sharp(image).ensureAlpha().png().toBuffer();
       const { width = 0, height = 0 } = await sharp(image).metadata();
       return { png_base64: png.toString('base64'), width, height, coverage: 1 };
@@ -318,6 +334,9 @@ export const catalogState: {
   maxPrompts?: string[];
   /** The GPU changing hands: «release mlx» (MLX /v1/release), «release comfy» (ComfyUI /free), «mlx <path>», «comfy run». */
   gpuEvents?: string[];
+  /** Studio photos the vision service cut out (`/v1/matte` studio), and whether it fails to. */
+  studioMattes?: number;
+  studioMatteDown?: boolean;
 } = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [], mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [] };
 
 /** The MLX server's HTTP contract, answered from `catalogState.vlm` (503 while it is null). */

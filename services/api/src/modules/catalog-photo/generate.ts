@@ -103,6 +103,21 @@ export interface GarmentAttributes {
   worn: boolean;
 }
 
+/**
+ * The model's Spanish name with the literal translation it makes of slides (the sandals) fixed: they are
+ * «chanclas», not «diapositivas» (the slides of a presentation). It writes «Sandalias de diapositivas
+ * blancas» and, for the owner's The North Face slides, «Zapatillas de diapositiva … gris pálido»: the
+ * footwear word in front goes too, keeping its number (and «zapatos», masculine, stays: «tipo chancla»).
+ */
+export function spanishName(name: string): string {
+  return name.replace(/\b(?:(sandalias?|zapatillas?|zapatos?|chanclas?)\s+(?:de\s+|tipo\s+)?)?diapositivas?\b/gi, (match: string, noun?: string) => {
+    // «Zapatos» is masculine, like the adjectives after it: «Zapatos tipo chancla negros», not «Chanclas negros».
+    if (noun && /^zapatos?$/i.test(noun)) return `${noun} tipo chancla`;
+    const word = /s$/i.test(noun ?? match) ? 'chanclas' : 'chancla';
+    return match[0] === match[0]!.toLowerCase() ? word : `C${word.slice(1)}`;
+  });
+}
+
 /** A garment found in a whole photo by the vision-language model (MLX server /v1/garments). */
 export interface FoundGarment {
   /** 0–1 of the photo. */
@@ -536,7 +551,7 @@ export class MlxPackshot implements PackshotGenerator {
         out.push({
           box: box as [number, number, number, number],
           name,
-          nameEs: str(it.name_es, 80) || name,
+          nameEs: spanishName(str(it.name_es, 80)) || name,
           description: str(it.description, 600) || name,
           category: str(it.category, 20).toLowerCase(),
           visible: it.visible === 'partial' ? 'partial' : 'whole',
@@ -614,7 +629,7 @@ export class MlxPackshot implements PackshotGenerator {
       const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
       const category = typeof d.category === 'string' ? d.category.trim().toLowerCase() : '';
       if (!name || category === 'not_clothing') return null;
-      return { name, nameEs: (typeof d.name_es === 'string' && d.name_es.trim().slice(0, 80)) || name, colour: typeof d.colour === 'string' ? d.colour.trim().slice(0, 40) : '', category, whole: d.whole !== false };
+      return { name, nameEs: (typeof d.name_es === 'string' && spanishName(d.name_es.trim().slice(0, 80))) || name, colour: typeof d.colour === 'string' ? d.colour.trim().slice(0, 40) : '', category, whole: d.whole !== false };
     } catch {
       return null;
     }

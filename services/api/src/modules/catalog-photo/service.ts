@@ -175,6 +175,8 @@ interface StoredPreview {
   /** The quick look that named the garment, and the whole call to the generator (queue included). */
   nameMs?: number;
   editMs?: number;
+  /** Cutting it out (vision service); absent when it is shown uncut. */
+  cutMs?: number;
   name: string;
 }
 
@@ -285,11 +287,10 @@ export async function upscaleStudio(image: Buffer): Promise<Buffer> {
 }
 
 /**
- * The express photo's plain studio background made transparent in a few milliseconds, so the preview
- * sits in the app like every other studio photo (cut out, on the app's own grey). Flood fill from the
- * borders over pixels close to the border's median colour: the garment is never connected to the edge
- * through background-coloured pixels unless it is that grey itself, and the checked photo that follows
- * is cut out properly by the vision service anyway.
+ * A studio photo's plain background made transparent in a few milliseconds, for the vision-language
+ * model's look at it (PACKSHOT_VLM_VERIFY). Flood fill from the borders over pixels close to the border's
+ * median colour: a garment as light as that grey (white, cream) loses parts of itself, so nothing the
+ * user sees is cut out this way (the express preview is cut by the vision service's matting model).
  */
 export async function clearStudioBackground(image: Buffer, tolerance = 20): Promise<Buffer> {
   const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -347,23 +348,34 @@ export async function expressStudio(ctx: AppContext, userId: string, photo: Buff
   const tName = Date.now();
   const name = await mlx.quickName(small);
   const nameMs = Date.now() - tName;
-  if (!name || !CATEGORIES.has(name.category === 'swimwear' ? 'top' : name.category)) return null;
+  // Without a preview the import waits for the slower detection: say why (it used to fail silently).
+  const skip = (why: string) => (console.warn(`[catalog-photo] no express preview: ${why}`), null);
+  if (!name) return skip(`the quick look named nothing in ${nameMs} ms`);
+  if (!CATEGORIES.has(name.category === 'swimwear' ? 'top' : name.category)) return null;
   const desc: GarmentDescription = { category: name.category === 'swimwear' ? 'top' : name.category, subcategory: '', colors: [], pattern: null, materials: [], text: null, brand: null };
   const prompt = buildStudioPrompt(desc, { name: { name: name.name, category: name.category }, partial: !name.whole, fidelity: true });
   let out;
   const tEdit = Date.now();
   try {
     out = await mlx.generate({ photo: await studioInput(photo, null, false), mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...mlx.expressCanvas }, { express: true });
-  } catch {
-    return null;
+  } catch (e) {
+    return skip(`the generator failed after ${Date.now() - tEdit} ms (${e instanceof Error ? e.message : String(e)})`);
   }
   const editMs = Date.now() - tEdit;
   await recordUsage(ctx, userId, 'mlx', 0).catch(() => undefined);
   const model = `${out.model} · exprés`;
-  // Shown cut out like every studio photo; checked as generated (on its grey) by the job.
-  const image = await upscaleStudio(await clearStudioBackground(out.image).catch(() => out.image));
+  // Shown cut out like every studio photo, by the matting model that cuts the final one (~4 s on the CPU): a
+  // colour flood fill from the borders ate white and cream garments, as light as the studio grey, on every
+  // one of 8 previews of white slides. Shown uncut, on its grey, when the vision service cannot cut it.
+  const tCut = Date.now();
+  const cut = await ctx.vision
+    .matte(out.image, 'image/png', { studio: true })
+    .then((m) => (m.coverage >= 0.01 ? Buffer.from(m.png_base64, 'base64') : null))
+    .catch(() => null);
+  const cutMs = cut ? Date.now() - tCut : undefined;
+  const image = await upscaleStudio(cut ?? out.image);
   const imageId = await withUser(ctx.db, userId, (trx) => storeGenerated(ctx, trx, userId, image, 'studio', { model, garmentId: null, parentImageId: sourceImageId }));
-  return { imageId, name, preview: { imageId, model, ms: Date.now() - t0, generationMs: out.seconds ? Math.round(out.seconds * 1000) : null, nameMs, editMs, name: name.name } };
+  return { imageId, name, preview: { imageId, model, ms: Date.now() - t0, generationMs: out.seconds ? Math.round(out.seconds * 1000) : null, nameMs, editMs, cutMs, name: name.name } };
 }
 
 /** The import's express studio photo goes to the detection's catalogue-photo job, as its preview. */

@@ -6,7 +6,7 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.ts';
-import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings } from '../../src/modules/catalog-photo/generate.ts';
+import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings, spanishName } from '../../src/modules/catalog-photo/generate.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
 import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, flatClaimsOut, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
@@ -582,6 +582,22 @@ describe('express studio photo (2026-11-29)', () => {
     expect(await mlx.quickName(await photo())).toBeNull();
   });
 
+  it('fixes the model’s literal Spanish for slides («diapositivas»), as it writes it for the owner’s slides', async () => {
+    const { f } = fakeFetch((url) =>
+      url.endsWith('/v1/garments')
+        ? json({ items: [{ box: [0.1, 0.4, 0.9, 0.6], name: 'Pale Grey The North Face Slide Sandals', name_es: 'Zapatillas de diapositiva The North Face gris pálido', description: 'slides', category: 'footwear', visible: 'whole' }] })
+        : json({ name: 'White Slide Sandals', name_es: 'Sandalias de diapositivas blancas', colour: 'white', category: 'footwear', whole: true }),
+    );
+    const mlx = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, fetcher: f });
+    expect((await mlx.quickName(await photo()))?.nameEs).toBe('Chanclas blancas');
+    expect((await mlx.garments(await photo()))?.[0]?.nameEs).toBe('Chanclas The North Face gris pálido');
+    expect(spanishName('Sandalia de diapositiva blanca')).toBe('Chancla blanca');
+    expect(spanishName('Chanclas de diapositivas negras')).toBe('Chanclas negras');
+    expect(spanishName('Zapatos de diapositiva negros')).toBe('Zapatos tipo chancla negros');
+    expect(spanishName('diapositivas The North Face')).toBe('chanclas The North Face');
+    expect(spanishName('Sandalias de dedo negras')).toBe('Sandalias de dedo negras');
+  });
+
   it('asks for the short detection when told the photo holds one garment', async () => {
     const { f, calls } = fakeFetch(() => json({ items: [] }));
     const mlx = new MlxPackshot({ url: 'http://mlx', timeoutMs: 1000, fetcher: f });
@@ -591,7 +607,7 @@ describe('express studio photo (2026-11-29)', () => {
     expect(JSON.parse(String(calls[1]!.init.body)).fast).toBeUndefined();
   });
 
-  it('clears the plain studio background of the preview, keeping the garment (a white tee on light grey too)', async () => {
+  it('clears the plain studio background of a studio photo, keeping a flat garment (a white tee on light grey too)', async () => {
     const tee = await sharp({ create: { width: 120, height: 150, channels: 3, background: '#e9e9e9' } })
       .composite([{ input: await sharp({ create: { width: 60, height: 80, channels: 3, background: '#fbfbfb' } }).png().toBuffer(), left: 30, top: 35 }])
       .png()

@@ -143,10 +143,14 @@ export class VisionClient {
     return this.post('/v1/analyze', fd);
   }
 
-  /** Salient-subject matte (a person, for avatar backgrounds): RGBA PNG. */
-  matte(image: Buffer, mime: string): Promise<{ png_base64: string; width: number; height: number; coverage: number }> {
+  /**
+   * Salient-subject matte (a person, for avatar backgrounds): RGBA PNG. `studio`: a generated studio photo
+   * cut out as the vision check cuts the final one (its studio matting model), at its own size.
+   */
+  matte(image: Buffer, mime: string, opts: { studio?: boolean } = {}): Promise<{ png_base64: string; width: number; height: number; coverage: number }> {
     const fd = new FormData();
     fd.append('file', new Blob([new Uint8Array(image)], { type: mime }), 'image');
+    if (opts.studio) fd.append('studio', 'true');
     return this.post('/v1/matte', fd);
   }
 

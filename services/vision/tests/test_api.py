@@ -347,3 +347,30 @@ def test_matte_contract(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["png_base64"] and 0 < body["coverage"] < 1 and body["width"] == 480
+
+
+def test_studio_matte_cuts_a_studio_photo_with_the_studio_model_uncropped_without_specks(client, monkeypatch):
+    """The app's express preview: cut out as the final studio photo is (same model, specks dropped),
+    but at its own size, so it is shown where the final one will be."""
+    from app.models import get_backend
+
+    backend = get_backend()
+    img = garment_image(bg=(228, 228, 232))  # on the studio grey
+    img[20:26, 20:26] = (90, 90, 90)  # a speck in a corner
+    stub_matte = backend.remove_background  # the stub's studio model is its only one
+    used: list[str] = []
+    monkeypatch.setattr(backend, "matte_studio", lambda im: used.append("studio") or stub_matte(im))
+    monkeypatch.setattr(backend, "remove_background", lambda im: pytest.fail("salient-subject model used"))
+    r = client.post(
+        "/v1/matte",
+        files={"file": ("p.png", png_bytes(img), "image/png")},
+        data={"studio": "true"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert used == ["studio"]
+    assert (body["width"], body["height"]) == (480, 640)
+    rgba = np.asarray(Image.open(io.BytesIO(base64.b64decode(body["png_base64"]))))
+    assert rgba.shape == (640, 480, 4)
+    assert rgba[300, 240, 3] == 255  # the garment
+    assert rgba[23, 23, 3] == 0 and rgba[5, 5, 3] == 0  # the speck, the background

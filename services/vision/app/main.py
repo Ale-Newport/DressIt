@@ -30,7 +30,7 @@ from .ocr import group_lines
 from .pipeline.analyze import analyze_image
 from .pipeline.catalog_check import check_catalog_photo
 from .pipeline.compare import compare_cutouts
-from .pipeline.masks import decontaminate_cutout
+from .pipeline.masks import clean_mask, decontaminate_cutout, make_cutout
 from .pipeline.refine_points import segment_with_points
 from .pipeline.classify import get_heads
 from .pipeline.search import embed_text_queries, embed_whole_image
@@ -211,16 +211,26 @@ def segment_points(
 
 
 @app.post("/v1/matte", responses=ERRORS)
-def matte(file: UploadFile = File(...)) -> JSONResponse:
-    """Salient-subject matte (a person for avatar backgrounds): RGBA PNG with clean edges."""
+def matte(file: UploadFile = File(...), studio: bool = Form(False)) -> JSONResponse:
+    """Salient-subject matte (a person for avatar backgrounds): RGBA PNG with clean edges.
+
+    ``studio``: a generated studio photo (one item on plain light grey) cut out as the catalogue check
+    cuts the final one, uncropped: the studio matting model, which keeps the white and cream garments
+    the salient-subject model fades into the grey, without specks or the contact shadow."""
     data = _read_upload(file)
     decoded = decode_image(data)
     settings = get_settings()
     with _slots:
-        prob = get_backend().remove_background(decoded.rgb)
+        backend = get_backend()
+        prob = np.clip(backend.matte_studio(decoded.rgb) if studio else backend.remove_background(decoded.rgb), 0, 1)
     rgb = np.asarray(decoded.rgb)
-    alpha = (np.clip(prob, 0, 1) * 255).round().astype(np.uint8)
-    rgba = Image.fromarray(np.dstack([rgb, alpha]), mode="RGBA")
+    if studio:
+        h, w = prob.shape
+        rgba = make_cutout(rgb, prob, clean_mask(prob, 0.5), (0, 0, w, h), padding=0.0, max_side=max(w, h))
+        alpha = np.asarray(rgba)[:, :, 3]
+    else:
+        alpha = (prob * 255).round().astype(np.uint8)
+        rgba = Image.fromarray(np.dstack([rgb, alpha]), mode="RGBA")
     if settings.decontaminate_edges:
         rgba = decontaminate_cutout(rgba)
     return JSONResponse(

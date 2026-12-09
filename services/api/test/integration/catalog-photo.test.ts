@@ -21,7 +21,7 @@ afterAll(async () => {
   await t?.close();
 });
 beforeEach(() => {
-  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [] });
+  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [], studioMattes: 0, studioMatteDown: false });
 });
 
 type Auth = Record<string, string>;
@@ -38,6 +38,13 @@ async function importPhoto(auth: Auth, color = BLUE) {
 }
 
 const getJob = async (auth: Auth, id: string) => (await t.app.inject({ method: 'GET', url: `/v1/catalog-photos/${id}`, headers: auth })).json();
+
+/** The express preview stored for the user's import: its size and the opacity of a pixel. */
+async function expressPreview(userId: string) {
+  const key = await asAdmin(async (c) => (await c.query<{ storage_key: string }>(`select storage_key from garment_images where user_id = $1 and generated_by like '%exprés%'`, [userId])).rows[0]!.storage_key);
+  const { data, info } = await sharp((await t.ctx.storage.get(key))!).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, alpha: (x: number, y: number) => data[(y * info.width + x) * 4 + 3] };
+}
 
 async function asAdmin<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   const c = new pg.Client({ connectionString: t.adminUrl });
@@ -353,15 +360,19 @@ describe('catalogue photo: garments found by the vision-language model (as Alta 
 });
 
 describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
+  // A studio photo as klein makes it, of an oval garment (the corners of its box are background).
+  const ovalStudioPhoto = () =>
+    sharp({ create: { width: 576, height: 720, channels: 3, background: '#e9e9e9' } })
+      .composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="448" height="560"><ellipse cx="224" cy="280" rx="224" ry="280" fill="rgb(60,90,140)"/></svg>'), left: 64, top: 80 }])
+      .png()
+      .toBuffer();
+
   it('shows an express preview within seconds, then makes the final photo at full quality and uses it with no extra tap', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
     catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
     // A studio photo as klein makes it: the garment on a plain light grey background.
-    catalogState.mlxEdit = await sharp({ create: { width: 576, height: 720, channels: 3, background: '#e9e9e9' } })
-      .composite([{ input: await packshot(), left: 64, top: 80 }])
-      .png()
-      .toBuffer();
+    catalogState.mlxEdit = await ovalStudioPhoto();
     catalogState.outputs = [await packshot()];
     const imp = await importPhoto(u.auth);
     const det = imp.detections[0] as unknown as { id: string; predicted: { vlm?: { name: string } }; catalogPhoto: { id: string } };
@@ -376,12 +387,32 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     expect(cp.attempts[0].model).not.toMatch(/exprés/);
     expect(cp).toMatchObject({ status: 'ready', preview: null });
     expect(cp.generated.generatedBy).toBe('fake-packshot');
+    // The preview was shown cut out of its grey by the vision service's studio matte: the corners of the
+    // oval garment's box are transparent.
+    expect(catalogState.studioMattes).toBe(1);
+    const preview = await expressPreview(u.id);
+    expect(preview.alpha(8, 8)).toBe(0);
+    expect(preview.alpha(preview.width >> 1, preview.height >> 1)).toBe(255);
     // Adding the garment uses the checked final photo at once (the user's own photo is kept).
     const garment = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).json();
     const g = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json();
     expect(g.image.id).toBe(cp.generated.id);
     expect(g.studio ?? null).toBeNull();
     expect((await getJob(u.auth, det.catalogPhoto.id)).choice).toBe('generated');
+  });
+
+  it('shows the preview uncut, on its grey, when the vision service cannot cut it out', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.mlxEdit = await ovalStudioPhoto();
+    catalogState.outputs = [await packshot()];
+    catalogState.studioMatteDown = true;
+    await importPhoto(u.auth);
+    expect(catalogState.studioMattes).toBe(1);
+    const preview = await expressPreview(u.id);
+    expect(preview.alpha(8, 8)).toBe(255); // the studio grey beside the oval
+    expect(preview.alpha(preview.width >> 1, preview.height >> 1)).toBe(255);
   });
 
   it('without the AI-images consent nothing is generated at import', async () => {
