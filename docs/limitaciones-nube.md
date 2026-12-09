@@ -20,8 +20,12 @@ Cada punto dice qué se ha medido y qué falta por comprobar.
 
 - La foto de estudio tarda 7,5 s de mediana y 14,3 s en el p95 (generación). Si hay que probar una
   segunda semilla, unos 15 s.
-- **Arranque en frío**: tras 20 minutos sin uso, el contenedor de visión tarda en despertar mientras carga
-  ~2 GB de modelos (calculado hasta 3 minutos; sin medir en Cloudflare). La API, tras 30 minutos, hasta un minuto.
+- **Medido en staging** (9 de diciembre de 2026, una foto de una chaqueta de punto): reconocer la prenda,
+  27–41 s; la foto de estudio lista (generación y comprobación de fidelidad), 89 s desde la importación con
+  los contenedores despiertos. La comprobación de fidelidad sola, unos 25 s en la CPU de la nube.
+- **Arranque en frío**: tras 20 minutos sin uso, el contenedor de visión tarda unos **70 s** en tener sus
+  modelos en memoria (medido en staging; pico de 5 GiB de sus 12). Las peticiones esperan a que termine. La
+  API despierta en unos 7 s. La primera importación tras un rato sin uso tarda por tanto un minuto más.
 - No se ha llegado a menos de 5 s por foto: la generación sola ya ronda los 3,5 s en Workers AI.
 
 ## Escala
@@ -33,11 +37,12 @@ Cada punto dice qué se ha medido y qué falta por comprobar.
 
 ## Sin probar todavía (necesitan cuentas o gasto que no se han autorizado)
 
-- El despliegue en Cloudflare. El Worker compila y sus pruebas pasan, pero el contenedor no se ha construido
-  porque el Docker de este Mac no tiene `buildx`. Se construirá en GitHub Actions.
-- Supabase real: la migración se probó en un Postgres local configurado como Supabase. La importación de
-  hashes argon2id en Supabase Auth está documentada por Supabase, pero no se ha probado.
-- R2 real: la copia de imágenes no se ha ejecutado contra un bucket.
+- Producción en Cloudflare. **Staging sí está desplegado y probado** (9 de diciembre de 2026): Worker, los tres
+  contenedores, Supabase (Frankfurt) y R2 (UE), con una prueba de humo de 18 comprobaciones que pasa en frío y
+  en caliente (cuenta, sesión, permisos de la Data API, subida a R2, reconocimiento, foto de estudio con
+  Workers AI, enlaces firmados y borrado de la cuenta). El despliegue desde GitHub Actions no se ha ejecutado.
+- La migración de los datos actuales a Supabase: la importación de hashes argon2id en Supabase Auth está
+  documentada por Supabase, pero no se ha probado; la copia de las imágenes existentes a R2 tampoco.
 - RevenueCat, PostHog y Sentry: la integración tiene pruebas unitarias, pero sin claves no se ha visto un
   evento real.
 - Sign in with Apple, el paywall y el restablecimiento de contraseña en un dispositivo.

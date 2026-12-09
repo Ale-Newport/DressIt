@@ -106,6 +106,11 @@ RevenueCat, la clave de proyecto de PostHog y el DSN de Sentry (`apps/mobile/.en
   ```
 
   En GitHub Actions no se ha probado: si falla igual, el mismo paso sirve en el workflow.
+- **Lo que el contenedor de visión necesita en la nube** (lo pone el Worker): `HF_HUB_OFFLINE=1`, porque no
+  tiene Internet y, sin esa variable, cada carga de modelo pregunta antes a huggingface.co; con conexiones que
+  se quedan colgadas, CLIP tardó 589 s y falló, y así moría la primera petición tras cada arranque en frío.
+  También `VISION_PRELOAD=all`: el Worker no le pasa peticiones hasta que `/health` dice que los modelos están
+  cargados, y se las pasa de una en una. `/health` informa además de la memoria del contenedor.
 - **Secretos de staging**: `npx wrangler deploy --env staging --secrets-file <json>` los sube con el
   despliegue (se suman a los que ya hay). Las contraseñas de la base de datos y la clave de R2 de staging
   están en el Llavero del Mac, servicio `dressit-staging` (`supabase-db-postgres`,
