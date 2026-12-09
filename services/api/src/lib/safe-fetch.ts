@@ -70,7 +70,8 @@ export function validateUrl(raw: string, allowPrivate = false): URL {
   if (url.username || url.password) throw new FetchBlockedError('invalid_url', 'El enlace no puede contener credenciales.');
   if (!allowPrivate) {
     if (url.port && url.port !== '80' && url.port !== '443') throw new FetchBlockedError('invalid_url', 'Puerto no permitido.');
-    const host = url.hostname.replace(/^\[|\]$/g, '');
+    // A trailing dot names the same host (`localhost.`, `ai.internal.`): dropped before the checks.
+    const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
     if (BLOCKED_HOST.test(host)) throw new FetchBlockedError('private_address', 'Dirección no permitida.');
     if (ipaddr.isValid(host) && !isPublicAddress(host)) throw new FetchBlockedError('private_address', 'Dirección no permitida.');
   }

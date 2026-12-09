@@ -103,3 +103,10 @@ describe('robots.txt patterns', () => {
     expect(performance.now() - t0).toBeLessThan(50);
   });
 });
+
+describe('blocked hosts', () => {
+  it('also with a trailing dot', () => {
+    for (const u of ['http://localhost./', 'http://ai.internal./x', 'http://vision.internal../', 'http://printer.local./']) expect(() => validateUrl(u), u).toThrow(FetchBlockedError);
+    expect(validateUrl('https://www.zara.com./es/').hostname).toBe('www.zara.com.');
+  });
+});
