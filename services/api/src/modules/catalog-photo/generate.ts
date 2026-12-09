@@ -413,15 +413,20 @@ interface MlxOptions {
   fetcher?: Fetcher;
   /** Shares the GPU with ComfyUI (the max-quality photo): every call waits until MLX holds it. */
   gpu?: GpuArbiter | null;
+  /** What one generation costs (0 on the Mac; the cloud's AI server pays Workers AI per call). */
+  costCents?: number;
+  /** Shown in the app's list of generators. */
+  label?: string;
 }
 
 export class MlxPackshot implements PackshotGenerator {
   readonly id = 'mlx' as const;
-  readonly label = 'MLX (este Mac)';
+  readonly label: string;
   readonly model = 'FLUX.2 klein 4B (MLX)';
   readonly requires = ['IMAGEGEN_MLX_URL'];
   readonly configured: boolean;
-  readonly estimatedCostCents = 0;
+  /** Counted against the monthly budget (CATALOG_MONTHLY_BUDGET_CENTS) when it is not free. */
+  readonly estimatedCostCents: number;
   readonly canvas: { width: number; height: number };
   readonly expressCanvas: { width: number; height: number };
   /** Whether final photos take the garment's close-up as a second reference (MLX_STUDIO_DETAIL_MP > 0). */
@@ -430,6 +435,8 @@ export class MlxPackshot implements PackshotGenerator {
   constructor(opts: MlxOptions) {
     this.opts = opts;
     this.configured = !!opts.url;
+    this.label = opts.label ?? 'MLX (este Mac)';
+    this.estimatedCostCents = opts.costCents ?? 0;
     this.canvas = opts.studio ? { width: opts.studio.width, height: opts.studio.height } : { width: 832, height: 1040 };
     this.expressCanvas = opts.express ? { width: opts.express.width, height: opts.express.height } : this.canvas;
     this.usesDetail = !!opts.studio?.detailMp;
@@ -520,7 +527,7 @@ export class MlxPackshot implements PackshotGenerator {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
     if (!res.ok) throw new GenerationError(`El generador local MLX respondió ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status >= 500);
-    return { image: Buffer.from(await res.arrayBuffer()), model: `${this.model}, restaurada`, costCents: 0 };
+    return { image: Buffer.from(await res.arrayBuffer()), model: `${this.model}, restaurada`, costCents: this.estimatedCostCents };
   }
   /**
    * Every garment and accessory in a whole photo, each as ONE item (a tailcoat split in two by a box
@@ -613,7 +620,7 @@ export class MlxPackshot implements PackshotGenerator {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
     if (!res.ok) throw new GenerationError(`El generador local MLX respondió ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status >= 500);
-    return { image: Buffer.from(await res.arrayBuffer()), model: this.model, costCents: 0, seconds: Number(res.headers.get('x-generation-seconds') ?? 0) || undefined };
+    return { image: Buffer.from(await res.arrayBuffer()), model: this.model, costCents: this.estimatedCostCents, seconds: Number(res.headers.get('x-generation-seconds') ?? 0) || undefined };
   }
   /**
    * The main garment of the user's own photo, named in ~1 s from a small copy (English name for the
@@ -657,7 +664,7 @@ export function createPackshotGenerators(cfg: Config, imagegen: ImageGenerator, 
     fashn: new FashnPackshot({ apiKey: cfg.FASHN_API_KEY, mode: cfg.FASHN_GENERATION_MODE, resolution: cfg.FASHN_RESOLUTION, centsPerCredit: cfg.FASHN_CENTS_PER_CREDIT, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     fal: new FalPackshot({ apiKey: cfg.FAL_KEY, endpoint: cfg.FAL_PACKSHOT_MODEL, costCents: cfg.FAL_COST_CENTS, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, fetcher }),
     comfy: new ComfyPackshot(imagegen, cfg.IMAGEGEN_PACKSHOT_WORKFLOW, !!cfg.IMAGEGEN_COMFY_URL),
-    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), express: mlxExpressSettings(cfg), fetcher, gpu }),
+    mlx: new MlxPackshot({ url: cfg.IMAGEGEN_MLX_URL, timeoutMs: cfg.PACKSHOT_TIMEOUT_MS, studio: mlxStudioSettings(cfg), express: mlxExpressSettings(cfg), fetcher, gpu, costCents: cfg.IMAGEGEN_MLX_COST_CENTS, label: cfg.IMAGEGEN_MLX_LABEL }),
   };
   const order = cfg.PACKSHOT_PROVIDERS.split(',')
     .map((s) => s.trim())

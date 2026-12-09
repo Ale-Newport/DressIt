@@ -1,0 +1,54 @@
+# Nightly copy of the production database, encrypted before it leaves the runner (docs/cloud.md,
+# "Copias de seguridad"). Independent of Supabase's own backups, so a deleted project can be restored.
+#
+# Secrets (environment `backup`):
+#   BACKUP_DB_URL          Supabase session pooler (port 5432) as postgres, read-only use
+#   R2_BACKUP_ACCESS_KEY_ID / R2_BACKUP_SECRET_ACCESS_KEY   R2 token limited to the dressit-backups bucket
+# Variables:
+#   BACKUP_AGE_RECIPIENT   age public key (age1…); its private key stays offline with the owner
+#   R2_ENDPOINT            https://<account>.eu.r2.cloudflarestorage.com
+# Retention: an R2 lifecycle rule on dressit-backups deletes copies after 35 days.
+name: Backup cloud database
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    if: vars.BACKUP_AGE_RECIPIENT != ''
+    runs-on: ubuntu-latest
+    environment: backup
+    steps:
+      - name: Tools (Postgres 17 client, age)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 age
+      - name: Dump, check, encrypt, upload
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          ENDPOINT: ${{ vars.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          name="dressit-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          /usr/lib/postgresql/17/bin/pg_dump -Fc --schema public --file "$name" "$BACKUP_DB_URL"
+          # A readable archive with every table in it, or no upload.
+          tables=$(/usr/lib/postgresql/17/bin/pg_restore -l "$name" | grep -c ' TABLE DATA public ')
+          [ "$tables" -ge 40 ] || { echo "only $tables tables in the dump"; exit 1; }
+          age -r "$RECIPIENT" -o "$name.age" "$name"
+          shred -u "$name"
+          sha256sum "$name.age" > "$name.age.sha256"
+          aws s3 cp --endpoint-url "$ENDPOINT" "$name.age" "s3://dressit-backups/db/$name.age"
+          aws s3 cp --endpoint-url "$ENDPOINT" "$name.age.sha256" "s3://dressit-backups/db/$name.age.sha256"
+          echo "$tables tables → dressit-backups/db/$name.age"

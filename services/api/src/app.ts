@@ -1,3 +1,4 @@
+import { flushSentry, initSentry, reportError } from './lib/sentry.ts';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { SupabaseAuth } from './lib/supabase-auth.ts';
 import { ensureAccount } from './modules/auth/service.ts';
@@ -45,6 +46,7 @@ export interface BuildOptions {
 
 export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstance; ctx: AppContext; close: () => Promise<void> }> {
   const { cfg } = opts;
+  initSentry(cfg);
   const { db, pool } = createDb(cfg.DATABASE_URL);
   const queue = opts.queue ?? (opts.inlineWorker ? new InlineJobQueue() : new BullJobQueue(cfg.REDIS_URL));
   const imagegen = opts.overrides?.imagegen ?? createImageGenerator(cfg);
@@ -107,6 +109,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     if (err.code === 'FST_REQ_FILE_TOO_LARGE') return reply.status(413).send({ error: { code: 'file_too_large', message: 'La imagen supera el tamaño máximo (15 MB).' } });
     if (err.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: { code: err.code ?? 'bad_request', message: 'Petición no válida.' } });
     req.log.error({ err }, 'Unhandled error');
+    reportError(err, { userId: req.userId || undefined, route: req.routeOptions.url, method: req.method });
     return reply.status(500).send({ error: { code: 'internal', message: 'Ha ocurrido un error inesperado. Inténtalo de nuevo.' } });
   });
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }));
@@ -143,6 +146,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   await routes(app, ctx, requireAuth);
 
   const close = async () => {
+    await flushSentry();
     await app.close();
     await queue.close();
     await db.destroy();

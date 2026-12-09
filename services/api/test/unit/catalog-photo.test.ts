@@ -6,7 +6,8 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.ts';
-import { FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings, spanishName } from '../../src/modules/catalog-photo/generate.ts';
+import { createPackshotGenerators, FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings, spanishName } from '../../src/modules/catalog-photo/generate.ts';
+import { DisabledGenerator } from '../../src/modules/imagegen/generator.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
 import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, flatClaimsOut, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
@@ -173,6 +174,19 @@ describe('packshot generators', () => {
   it('without credentials they refuse instead of pretending', async () => {
     await expect(new FalPackshot({ endpoint: 'x', costCents: 1, timeoutMs: 1 }).generate(await input())).rejects.toBeInstanceOf(GenerationError);
     expect(new FashnPackshot({ mode: 'fast', resolution: '1k', centsPerCredit: 7.5, timeoutMs: 1 }).configured).toBe(false);
+  });
+});
+
+describe('AI server cost (the cloud pays per call)', () => {
+  it('is free on the Mac and counted against the monthly budget in the cloud', async () => {
+    const env = { DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40), IMAGE_URL_SECRET: 'y'.repeat(40), IMAGEGEN_MLX_URL: 'http://mlx.test', PACKSHOT_PROVIDERS: 'mlx' };
+    const [mac] = createPackshotGenerators(loadConfig(env), new DisabledGenerator());
+    expect(mac).toMatchObject({ estimatedCostCents: 0, label: 'MLX (este Mac)' });
+    const fetcher = (async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'x-generation-seconds': '3.5' } })) as unknown as typeof fetch;
+    const [cloud] = createPackshotGenerators(loadConfig({ ...env, IMAGEGEN_MLX_COST_CENTS: '0.9', IMAGEGEN_MLX_LABEL: 'DressIt IA' }), new DisabledGenerator(), fetcher);
+    expect(cloud).toMatchObject({ estimatedCostCents: 0.9, label: 'DressIt IA' });
+    const out = await cloud!.generate({ photo: Buffer.from('x'), mime: 'image/jpeg', prompt: { prompt: 'p' } as never, seed: 1, width: 832, height: 1040 });
+    expect(out.costCents).toBe(0.9);
   });
 });
 

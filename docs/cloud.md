@@ -1,0 +1,124 @@
+# DressIt en la nube
+
+DressIt funciona sin el Mac: la API, la visión y la generación de imágenes corren en Cloudflare, los datos en
+Supabase (UE) y las imágenes en R2 (UE). Costes: [costes-nube.md](costes-nube.md). Lo que aún no iguala al Mac:
+[limitaciones-nube.md](limitaciones-nube.md).
+
+## 1. Arquitectura
+
+```
+App iOS ──HTTPS──▶ Worker dressit-api (Cloudflare, workers.dev) ── límite 300 peticiones/min por IP
+                     │
+                     ├─▶ contenedor Api (services/api, Fastify, standard-1, una instancia)
+                     │     ├─ http://vision.internal ─▶ contenedor Vision (services/vision, CPU, standard-4, sin Internet)
+                     │     ├─ http://ai.internal ─────▶ contenedor AiServer (services/imagegen en modo nube, basic, sin Internet)
+                     │     │                                └─ http://workers-ai.internal ─▶ binding de Workers AI
+                     │     ├─ Supabase Postgres (RLS por usuario, rol dressit_app)
+                     │     ├─ R2 dressit-images (API S3, jurisdicción UE)
+                     │     └─ RevenueCat, Open-Meteo, tiendas
+                     └─ cron diario 04:17 UTC: /ready (recupera trabajos interrumpidos; mantiene despierto Supabase Free)
+
+App iOS ──▶ Supabase Auth (Sign in with Apple, correo y contraseña) → la API verifica el token con las claves públicas (JWKS)
+App iOS ──▶ RevenueCat (compras) ──webhook──▶ /v1/webhooks/revenuecat → plan en Postgres
+```
+
+- **Ningún contenedor tiene un token de Cloudflare.** El Worker intercepta las llamadas a los hosts
+  `.internal` y las reenvía. Workers AI solo acepta los modelos configurados (`CF_EDIT_MODEL`,
+  `CF_VLM_MODEL`).
+- **Mínimo privilegio**: el contenedor de visión solo recibe sus variables `VISION_*`, el servidor de IA
+  solo los nombres de sus modelos, y solo la API sale a Internet (`infra/cloudflare/src/routing.ts`).
+- **Una instancia de la API**: la cola de trabajos va dentro del proceso (sin Redis), y al arrancar se
+  recuperan los trabajos interrumpidos. Con dos instancias los trabajos se duplicarían.
+- **Plan Free/Premium**: lo decide el servidor ([suscripciones.md](suscripciones.md)).
+
+## 2. Lo que necesita tu cuenta (una vez)
+
+| Paso | Dónde | Por qué no lo hace el repositorio |
+| --- | --- | --- |
+| Activar Workers Paid (5 $/mes) | Cloudflare → Workers → Plans | Es un gasto: necesita tu autorización |
+| Activar R2 y crear `dressit-images`, `dressit-images-staging` y `dressit-backups` con jurisdicción UE: `npx wrangler r2 bucket create dressit-images --jurisdiction eu` | Cloudflare | R2 pide un método de pago |
+| Token de R2 limitado a esos buckets (Object Read & Write) | Cloudflare → R2 → API tokens | Es una credencial |
+| Proyecto Supabase en la UE (Frankfurt o París), Free o Pro | supabase.com | Cuenta y, si es Pro, gasto |
+| Sign in with Apple en Supabase: Services ID, clave .p8 e ID del equipo | Apple Developer + Supabase → Auth → Providers | Credenciales de Apple |
+| `dressit://auth/reset` en Supabase → Auth → URL Configuration → Redirect URLs | Supabase | Configuración de la cuenta |
+| RevenueCat: proyecto, app iOS, entitlement `premium`, productos de App Store Connect y webhook a `https://dressit-api.anewportd.workers.dev/v1/webhooks/revenuecat` con una cabecera Authorization | RevenueCat + App Store Connect | Precios y productos los decides tú |
+| PostHog (región UE) y Sentry: crear los proyectos | posthog.com, sentry.io | Cuentas |
+| Notificaciones de gasto | Cloudflare → Notifications | [costes-nube.md §4](costes-nube.md) |
+
+## 3. Secretos
+
+En Cloudflare (`cd infra/cloudflare && npx wrangler secret put <NOMBRE> [--env staging]`); nunca en git ni en
+la app:
+
+| Secreto | Valor |
+| --- | --- |
+| `DATABASE_URL` | Supabase, pooler de transacciones, rol `dressit_app` (contraseña propia, sin BYPASSRLS) |
+| `JWT_SECRET`, `IMAGE_URL_SECRET` | 48 bytes aleatorios cada uno (`openssl rand -base64 48`) |
+| `SUPABASE_URL` | `https://<proyecto>.supabase.co` |
+| `SUPABASE_SECRET_KEY` | `sb_secret_…`: solo para borrar la cuenta de acceso al eliminar una cuenta |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | El token de R2 |
+| `REVENUECAT_WEBHOOK_AUTH` | La cabecera Authorization que pongas en el webhook (24 caracteres o más) |
+| `REVENUECAT_SECRET_KEY` | `sk_…` de RevenueCat (opcional: el webhook lee entonces el estado del cliente en RevenueCat) |
+| `SENTRY_DSN` | DSN del proyecto de backend (opcional) |
+| `OPEN_METEO_API_KEY` | Obligatoria para el uso comercial de Open-Meteo |
+
+En GitHub (entornos `staging`, `production` y `backup`): `CLOUDFLARE_API_TOKEN` (solo «Workers Scripts:
+Edit», «Containers: Edit» y «Workers AI: Read»), `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_ADMIN_URL`,
+`BACKUP_DB_URL` y el token de R2 de copias (ver los workflows).
+
+En la app solo van claves públicas: la URL y la clave publicable de Supabase, la clave pública de iOS de
+RevenueCat, la clave de proyecto de PostHog y el DSN de Sentry (`apps/mobile/.env.example`).
+
+## 4. Desplegar
+
+- **Staging**: cada push a `main` que toque el backend, cuando la variable del repositorio
+  `CLOUD_DEPLOY_ENABLED` vale `true` (`.github/workflows/deploy-cloud.yml`). Aplica las migraciones, despliega
+  y hace una prueba de humo.
+- **Producción**: Actions → Deploy cloud → `production`. Conviene proteger ese entorno con revisores
+  obligatorios.
+- Desde el Mac también se puede: `cd infra/cloudflare && npx wrangler deploy --env staging`. Hace falta Docker
+  con `buildx`, porque las imágenes se construyen para linux/amd64.
+
+## 5. Mudanza desde el Mac
+
+Con la API del Mac parada, para que nada cambie durante la copia:
+
+```bash
+launchctl bootout gui/$(id -u)/com.dressit.api           # para la API del Mac (no borra nada)
+STRICT=1 scripts/cloud/backup.sh                          # copia verificada → ~/DressIt-backups/<fecha>
+TARGET_DB_URL='postgres://postgres:<pw>@<pooler-de-sesión>:5432/postgres' scripts/cloud/migrate-db.sh
+(cd services/api && SUPABASE_URL=… SUPABASE_SECRET_KEY=… node scripts/cloud-migrate-auth.ts)          # simulación
+(cd services/api && SUPABASE_URL=… SUPABASE_SECRET_KEY=… node scripts/cloud-migrate-auth.ts --apply)
+(cd services/api && STORAGE_DIR=$PWD/storage S3_ENDPOINT=https://<cuenta>.eu.r2.cloudflarestorage.com S3_BUCKET=dressit-images \
+  S3_ACCESS_KEY_ID=… S3_SECRET_ACCESS_KEY=… node scripts/cloud-migrate-storage.ts --apply)
+```
+
+- `migrate-db.sh` no escribe en una base que ya tenga usuarios. Copia todo en una sola transacción y
+  compara las tablas fila a fila.
+- Las cuentas conservan su id y su contraseña: Supabase Auth acepta los hashes argon2id de la API. Hay que
+  confirmarlo primero en staging con una cuenta de prueba.
+- Las imágenes conservan sus claves. Cada objeto se comprueba por tamaño y MD5.
+- Después, la app de TestFlight apunta a la nube (`apps/mobile/scripts/testflight.sh`).
+
+**Vuelta atrás**: la base y las imágenes del Mac no se tocan. Basta con arrancar de nuevo la API del Mac
+(`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dressit.api.plist`) y publicar una build que
+apunte a ella. Lo que se haya escrito en la nube entretanto se puede traer de vuelta con `pg_dump` desde
+Supabase.
+
+## 6. Copias de seguridad
+
+- **Supabase Pro**: copias diarias durante 7 días (en Free no hay).
+- **Copia propia cada noche** (`.github/workflows/backup-cloud.yml`): `pg_dump` cifrado con `age` antes de
+  salir del runner y subido a `dressit-backups` (R2), con una regla de ciclo de vida que borra las copias a
+  los 35 días. La clave privada de `age` la guardas tú fuera de línea; sin ella nadie puede leer las copias.
+- **Imágenes**: R2 replica los datos dentro de la jurisdicción UE. Para una copia en otro sitio, ejecuta
+  `scripts/cloud/backup.sh` contra una sincronización local.
+- **Restaurar**: `age -d -i clave.txt copia.dump.age > copia.dump && pg_restore --no-owner -d <url> copia.dump`.
+  `backup.sh` comprueba cada copia local restaurándola en una base temporal.
+
+## 7. Observabilidad
+
+- Worker: logs y trazas de Cloudflare (`observability.enabled`).
+- API: Sentry si hay `SENTRY_DSN`. Los datos personales se eliminan antes de enviar
+  ([privacidad-seguridad.md](privacidad-seguridad.md)).
+- `/metrics` (Prometheus) no se publica: el Worker lo bloquea.

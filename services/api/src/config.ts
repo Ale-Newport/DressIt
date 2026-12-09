@@ -179,6 +179,9 @@ const schema = z.object({
   CATALOG_DAILY_SEARCHES_PER_USER: z.coerce.number().int().default(40),
   CATALOG_DAILY_GENERATIONS_PER_USER: z.coerce.number().int().default(20),
   CATALOG_MONTHLY_BUDGET_CENTS: z.coerce.number().default(5000),
+  /** Cost of one studio photo on the AI server, in cents (0 on the Mac; the cloud pays Workers AI per call, docs/costes-nube.md). */
+  IMAGEGEN_MLX_COST_CENTS: z.coerce.number().min(0).default(0),
+  IMAGEGEN_MLX_LABEL: z.string().default('MLX (este Mac)'),
   CATALOG_SEARCH_CACHE_DAYS: z.coerce.number().int().default(30),
   CATALOG_PHOTO_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   OPEN_METEO_API_KEY: z.string().optional(),
