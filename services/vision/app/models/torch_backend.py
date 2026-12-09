@@ -145,8 +145,15 @@ class TorchBackend:
             providers.insert(
                 0, ("CoreMLExecutionProvider", {"ModelCacheDirectory": str(cache)})
             )
+        # Each run's buffers go back after it: with ONNX Runtime's CPU arena, BiRefNet kept its ~4 GB inference
+        # peak for good, next to the other models in a 12 GB cloud container. Measured on the CPU (4 threads):
+        # BiRefNet alone peaked at 6.5 GB with the arena and 4.7 GB without (5.5 GB with every model loaded),
+        # and ran no slower.
+        opts = ort.SessionOptions()
+        opts.enable_cpu_mem_arena = False
+        opts.enable_mem_pattern = False
         # Model name is ALWAYS explicit: rembg's default (bria-rmbg) is non-commercial.
-        return new_session(name, providers=providers)
+        return new_session(name, providers=providers, sess_opts=opts)
 
     def _load_detector(self) -> tuple[Any, Any]:
         from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
