@@ -17,6 +17,11 @@ describe('publicRoute', () => {
     expect(publicRoute('/metrics')).toBe('blocked');
     expect(publicRoute('/docs/json')).toBe('blocked');
     expect(publicRoute('/internal/anything')).toBe('blocked');
+    expect(publicRoute('/ready')).toBe('blocked');
+  });
+  it('matches the path the API router will see, not the raw one', () => {
+    for (const p of ['/%6detrics', '/%64ocs/json', '//metrics', '/METRICS', '/%72eady', '/%69nternal/x', '/%E0%A4%A']) expect(publicRoute(p), p).toBe('blocked');
+    expect(publicRoute('/v1/garments/%C3%B1')).toBe('api');
   });
   it('answers its own health check and passes the rest to the API', () => {
     expect(publicRoute('/_edge/health')).toBe('health');

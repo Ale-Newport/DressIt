@@ -1,4 +1,5 @@
 import { flushSentry, initSentry, reportError } from './lib/sentry.ts';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { SupabaseAuth } from './lib/supabase-auth.ts';
 import { ensureAccount } from './modules/auth/service.ts';
@@ -80,6 +81,18 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     bodyLimit: 2 * 1024 * 1024,
     trustProxy: true,
     genReqId: () => crypto.randomUUID(),
+  });
+
+  // Operator endpoints (/docs, /metrics): checked on the matched route, so no spelling of the path gets
+  // past it. Open to a request made on this machine or its network in development; through Cloudflare
+  // (the Worker or the Mac's tunnel) or in production only with METRICS_TOKEN.
+  const opsToken = cfg.METRICS_TOKEN ? createHash('sha256').update(`Bearer ${cfg.METRICS_TOKEN}`).digest() : null;
+  app.addHook('onRequest', async (req) => {
+    const route = req.routeOptions.url ?? '';
+    if (route !== '/metrics' && route !== '/docs' && !route.startsWith('/docs/')) return;
+    if (opsToken && timingSafeEqual(opsToken, createHash('sha256').update(req.headers.authorization ?? '').digest())) return;
+    const viaInternet = req.headers['cf-connecting-ip'] !== undefined || req.headers['cf-ray'] !== undefined;
+    if (cfg.NODE_ENV === 'production' || viaInternet) throw new AppError(404, 'not_found', 'Ruta no encontrada.');
   });
 
   await app.register(helmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } });

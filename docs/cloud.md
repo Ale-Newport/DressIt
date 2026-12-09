@@ -122,4 +122,6 @@ Supabase.
 - Worker: logs y trazas de Cloudflare (`observability.enabled`).
 - API: Sentry si hay `SENTRY_DSN`. Los datos personales se eliminan antes de enviar
   ([privacidad-seguridad.md](privacidad-seguridad.md)).
-- `/metrics` (Prometheus) no se publica: el Worker lo bloquea.
+- `/metrics`, `/docs` y `/ready` no se publican: el Worker los bloquea (con la ruta ya decodificada) y la API
+  solo abre `/metrics` y `/docs` a peticiones locales en desarrollo o con `METRICS_TOKEN` (secreto opcional
+  para un Prometheus externo: `Authorization: Bearer <token>`).

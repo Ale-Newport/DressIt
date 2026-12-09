@@ -2,11 +2,23 @@
 
 export type ServiceName = 'api' | 'vision' | 'ai';
 
-/** What the public Worker does with a path: its own health check, refuse it, or pass it to the API. */
+/**
+ * What the public Worker does with a path: its own health check, refuse it, or pass it to the API.
+ * Matched on the decoded path, as the API's router sees it (`/%6detrics` is `/metrics`). The API checks
+ * its operator endpoints again on the matched route.
+ */
 export function publicRoute(pathname: string): 'health' | 'blocked' | 'api' {
-  if (pathname === '/_edge/health') return 'health';
-  // Operator-only endpoints of the API never leave Cloudflare.
-  if (pathname === '/metrics' || pathname.startsWith('/docs') || pathname.startsWith('/internal')) return 'blocked';
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname).replace(/\/{2,}/g, '/').toLowerCase();
+  } catch {
+    return 'blocked'; // malformed escapes: the API would refuse them anyway
+  }
+  if (path === '/_edge/health') return 'health';
+  // Operator-only endpoints never leave Cloudflare. /ready wakes every container (the vision one is the
+  // largest): only the daily cron calls it, from inside.
+  const operator = ['/metrics', '/docs', '/internal', '/ready'];
+  if (operator.some((p) => path === p || path.startsWith(`${p}/`) || (p === '/docs' && path.startsWith(p)))) return 'blocked';
   return 'api';
 }
 

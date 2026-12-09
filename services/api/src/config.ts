@@ -191,6 +191,8 @@ const schema = z.object({
   SUPABASE_URL: z.string().url().optional(),
   /** Server-only key (sb_secret_…), used only to delete a user's Supabase Auth account. Never in the app. */
   SUPABASE_SECRET_KEY: z.string().optional(),
+  /** Bearer token that opens /metrics and /docs from outside (Prometheus); without it they are local-only in development. */
+  METRICS_TOKEN: z.string().min(24).optional(),
   /** Sign in with Apple key (.p8): revokes the user's Apple authorization when the account is deleted. */
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_SIGNIN_KEY_ID: z.string().optional(),
