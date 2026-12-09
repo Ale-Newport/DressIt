@@ -15,7 +15,7 @@
       <div class="wrap">
         <div class="doc__head">
           <h1>Eliminar tu cuenta</h1>
-          <p>Puedes borrar tu cuenta y todos tus datos desde la app, en cualquier momento y sin escribirnos.</p>
+          <p>Puedes borrar tu cuenta y tus datos desde la app, en cualquier momento y sin escribirnos.</p>
           <p class="doc__meta">Última actualización: <!-- @updated --></p>
         </div>
         <!-- @draft -->
@@ -26,7 +26,7 @@
               <li>Si tienes DressIt Premium, <strong>cancela antes la suscripción</strong> (lo explicamos abajo).</li>
               <li>Abre DressIt y entra en <strong>Perfil</strong>.</li>
               <li>Pulsa <strong>Privacidad y datos</strong>.</li>
-              <li>Si quieres guardar una copia, pulsa antes <strong>Exportar datos</strong>: recibirás un archivo JSON con tu cuenta, armario, conjuntos, planes, viajes y consentimientos.</li>
+              <li>Si quieres guardar una copia, pulsa antes <strong>Exportar datos</strong>: recibirás un archivo JSON con tu cuenta, armario, conjuntos, planes, viajes y consentimientos. El archivo no incluye las fotos.</li>
               <li>Pulsa <strong>Borrar cuenta</strong> y confirma con <strong>Borrar definitivamente</strong>.</li>
             </ol>
 
@@ -39,7 +39,16 @@
               <li>tus conjuntos, valoraciones, planes, viajes, eventos sincronizados, productos guardados y conversaciones con el asistente;</li>
               <li>tus preferencias y tus consentimientos.</li>
             </ul>
-            <p>No se puede deshacer. Solo guardamos una anotación de que se borró una cuenta, sin ningún dato que te identifique. Las copias de seguridad cifradas de la base de datos se borran solas a los 35 días, así que en ese plazo tus datos desaparecen también de ellas. <span class="placeholder">[CONFIRMAR LA RETENCIÓN DE LAS COPIAS PROPIAS DE SUPABASE]</span></p>
+            <p>No se puede deshacer. En nuestra base de datos solo queda una anotación de que se borró una cuenta, sin ningún dato que te identifique.</p>
+
+            <h2 id="que-queda">Qué queda durante un tiempo</h2>
+            <p>Hay datos que no están en nuestra base de datos y que se borran solos al terminar su plazo, no al borrar la cuenta:</p>
+            <ul>
+              <li><strong>Copias de seguridad.</strong> Las copias cifradas de la base de datos se borran solas a los 35 días, así que en ese plazo tus datos desaparecen también de ellas. <span class="placeholder">[CONFIRMAR LA RETENCIÓN DE LAS COPIAS PROPIAS DE SUPABASE]</span></li>
+              <li><strong>Analítica de uso (PostHog).</strong> Solo si la aceptaste: los eventos de uso que se registraron con el identificador seudónimo de tu cuenta, sin tu nombre, tu correo ni tus fotos, hasta que termina su plazo de conservación. <span class="placeholder">[CONFIRMAR PLAZO DE POSTHOG]</span></li>
+              <li><strong>Informes de fallos (Sentry).</strong> Los informes técnicos que llevan el identificador de tu cuenta, hasta que termina su plazo de conservación. <span class="placeholder">[CONFIRMAR PLAZO DE SENTRY]</span></li>
+              <li><strong>Compras.</strong> Si compraste DressIt Premium, Apple, que cobra la suscripción, y RevenueCat, que gestiona su estado por nosotros, conservan el registro de tus compras según sus condiciones y las obligaciones legales. <span class="placeholder">[CONFIRMAR PLAZO DE REVENUECAT]</span></li>
+            </ul>
 
             <h2 id="suscripcion">Qué pasa con tu suscripción</h2>
             <p><strong>Borrar la cuenta no cancela la suscripción de la App Store</strong>, porque el cobro lo hace Apple. Para que no se renueve, cancélala antes:</p>

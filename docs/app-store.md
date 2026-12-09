@@ -70,11 +70,12 @@ coincide con esta tabla.
 - **Cuenta de demostración [tú]**: crea en Supabase una cuenta de prueba con algunas prendas y outfits.
   Pon su correo y contraseña en «App Review Information», no en el repositorio.
 - **Sign in with Apple**: ya está, porque la app ofrece inicio de sesión con correo (guideline 4.8).
-- **Borrar la cuenta** (5.1.1(v)): Perfil → Privacidad → Eliminar cuenta. Borra los datos, las imágenes y
-  la cuenta de acceso, y avisa de que la suscripción se cancela en los ajustes del Apple ID.
+- **Borrar la cuenta** (5.1.1(v)): Perfil → Privacidad y datos → Borrar cuenta → Borrar definitivamente.
+  Borra los datos, las imágenes y la cuenta de acceso, revoca la autorización de Sign in with Apple y avisa
+  de que la suscripción se cancela en los ajustes del Apple ID. Pasos para el usuario: `/delete-account/`.
 - **Compras** (3.1.1, 3.1.2): todo lo de pago se vende con compras dentro de la app a través de
   RevenueCat. El paywall de RevenueCat muestra el precio, la duración, la renovación automática y enlaces a
-  los términos y a la privacidad (configúralos en su panel). «Restaurar compras» está en Perfil → Premium.
+  los términos y a la privacidad (configúralos en su panel). «Restaurar compras» está en Perfil → DressIt Premium.
 - **IA generativa**: la app genera fotos de estudio y pruebas en un avatar a partir de las fotos del propio
   usuario. En las notas de revisión, di que las imágenes generadas se marcan como hechas con IA en la app
   y que las fotos propias para el avatar requieren consentimiento expreso.

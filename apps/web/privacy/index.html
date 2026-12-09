@@ -101,7 +101,7 @@
             </ul>
 
             <h2 id="ubicacion">Ubicación y calendario</h2>
-            <p>La ubicación es opcional: puedes escribir el nombre de tu ciudad. Si usas la ubicación aproximada, tu iPhone la redondea a dos decimales (unos 1 km) antes de enviarla y el nombre de la ciudad se calcula en el propio dispositivo. Nunca usamos tu ubicación en segundo plano.</p>
+            <p>La ubicación es opcional: puedes escribir el nombre de tu ciudad. Si usas la ubicación aproximada, tu iPhone la redondea a dos decimales (unos 1 km) antes de enviarla. Para saber el nombre de tu ciudad, el iPhone envía esas coordenadas ya redondeadas al servicio de mapas de Apple, que devuelve el nombre; a nuestros servidores llegan las coordenadas redondeadas y ese nombre. Nunca usamos tu ubicación en segundo plano.</p>
             <p>Para la previsión del tiempo, nuestros servidores consultan a Open-Meteo con esas coordenadas aproximadas, sin tu nombre, tu correo ni tu dirección IP.</p>
             <p>Con tu permiso, la app lee de tu calendario el título, la hora, el lugar y si el evento dura todo el día, para saber qué tienes que hacer. Es solo lectura: DressIt nunca crea ni modifica eventos.</p>
 
@@ -110,7 +110,7 @@
             <p><strong>Informes de fallos (Sentry).</strong> Cuando la app o el servidor fallan, enviamos un informe técnico para poder arreglarlo. Lleva el identificador de tu cuenta para poder relacionar el fallo; antes de enviarlo eliminamos los demás datos personales que pueda contener, y nunca incluye capturas de pantalla.</p>
 
             <h2 id="proveedores">Proveedores y transferencias internacionales</h2>
-            <p>Estos proveedores tratan datos por cuenta nuestra, con un contrato de encargo del tratamiento, y solo para prestarnos su servicio:</p>
+            <p>Estos proveedores tratan datos por cuenta nuestra, con un contrato de encargo del tratamiento <span class="placeholder">[CONFIRMAR: CONTRATO DE ENCARGO (DPA) ACEPTADO O FIRMADO CON CADA PROVEEDOR]</span>, y solo para prestarnos su servicio:</p>
             <div class="table-scroll">
               <table>
                 <thead><tr><th scope="col">Proveedor</th><th scope="col">Para qué</th><th scope="col">Dónde</th><th scope="col">Garantías si hay transferencia</th></tr></thead>
@@ -124,7 +124,7 @@
               </table>
             </div>
             <p><strong>Open-Meteo</strong> recibe solo coordenadas aproximadas sin ningún dato que te identifique, para darnos la previsión del tiempo.</p>
-            <p><strong>Apple</strong> trata los datos de tus compras en el App Store y, si la usas, de «Iniciar sesión con Apple», como responsable independiente y según su propia política de privacidad.</p>
+            <p><strong>Apple</strong> trata los datos de tus compras en el App Store y, si la usas, de «Iniciar sesión con Apple», como responsable independiente y según su propia política de privacidad. Si usas la ubicación aproximada, el servicio de mapas de Apple recibe también las coordenadas ya redondeadas (unos 1 km) para devolver el nombre de tu ciudad.</p>
             <p>No vendemos tus datos ni los cedemos a terceros para publicidad.</p>
 
             <h2 id="conservacion">Cuánto tiempo los guardamos</h2>
@@ -133,14 +133,14 @@
               <li><strong>Conversaciones con el asistente y sugerencias que no guardas:</strong> <span class="placeholder">[PLAZO PENDIENTE; OBJETIVO TÉCNICO: 30 DÍAS]</span></li>
               <li><strong>Sesiones caducadas:</strong> se eliminan periódicamente.</li>
               <li><strong>Registro de seguridad:</strong> cuando borras tu cuenta, queda constancia del borrado sin ningún dato que te identifique.</li>
-              <li><strong>Analítica e informes de fallos:</strong> <span class="placeholder">[PLAZOS DE POSTHOG Y SENTRY PENDIENTES]</span></li>
-              <li><strong>Datos de la suscripción:</strong> el tiempo que exijan las obligaciones legales. <span class="placeholder">[PLAZO PENDIENTE]</span></li>
+              <li><strong>Analítica e informes de fallos:</strong> los eventos de analítica (solo si la aceptaste) y los informes de fallos llevan el identificador seudónimo de tu cuenta, no tu nombre ni tu correo. Se borran solos al terminar su plazo de conservación, también si antes borras la cuenta. <span class="placeholder">[CONFIRMAR PLAZOS DE POSTHOG Y SENTRY]</span></li>
+              <li><strong>Datos de la suscripción:</strong> Apple y RevenueCat conservan el registro de tus compras el tiempo que exijan sus condiciones y las obligaciones legales, también si borras la cuenta. <span class="placeholder">[CONFIRMAR PLAZO DE REVENUECAT]</span></li>
             </ul>
 
             <h2 id="derechos">Tus derechos</h2>
             <p>Puedes ejercer en cualquier momento tus derechos de <strong>acceso, rectificación, supresión, portabilidad, oposición y limitación</strong> del tratamiento, y retirar tus consentimientos.</p>
             <ul>
-              <li><strong>Llevarte tus datos:</strong> en <strong>Perfil → Privacidad y datos → Exportar datos</strong> descargas un archivo JSON con tu cuenta, armario, conjuntos, planes, viajes y consentimientos.</li>
+              <li><strong>Llevarte tus datos:</strong> en <strong>Perfil → Privacidad y datos → Exportar datos</strong> descargas un archivo JSON con tu cuenta, armario, conjuntos, planes, viajes y consentimientos. El archivo no incluye las fotos.</li>
               <li><strong>Borrar tu cuenta:</strong> en <strong>Perfil → Privacidad y datos → Borrar cuenta</strong>. Los pasos y qué pasa con la suscripción están en <a href="/delete-account/">Eliminar tu cuenta</a>.</li>
               <li><strong>Corregir datos:</strong> casi todo se edita en la propia app; para lo demás, escríbenos.</li>
               <li>Para cualquier otro derecho, escríbenos a <!-- @email --> desde el correo de tu cuenta. Te responderemos en el plazo de un mes.</li>
