@@ -175,16 +175,36 @@ export function parseRobots(txt: string, agentToken: string): RobotsRules {
   return { rules: chosen.flatMap((g) => g.rules) };
 }
 
-function patternToRegex(path: string): RegExp {
-  const anchored = path.endsWith('$');
-  const body = (anchored ? path.slice(0, -1) : path).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-  return new RegExp(`^${body}${anchored ? '$' : ''}`);
+/**
+ * Does a robots.txt path pattern (`*` any run of characters, `$` at the end anchors it) match? Each piece
+ * between stars is found in order with indexOf: linear in the path, whatever the pattern. The regex this
+ * replaced backtracked exponentially on a rule like `/*a*a*a*a*b`, which any site could publish to hang
+ * the API's only process through a link import.
+ */
+export function robotsPatternMatches(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith('$');
+  const pieces = (anchored ? pattern.slice(0, -1) : pattern).split('*');
+  const first = pieces[0]!;
+  if (!path.startsWith(first)) return false;
+  if (pieces.length === 1) return !anchored || path.length === first.length;
+  let at = first.length;
+  const last = pieces[pieces.length - 1]!;
+  for (const piece of pieces.slice(1, -1)) {
+    const found = path.indexOf(piece, at);
+    if (found < 0) return false;
+    at = found + piece.length;
+  }
+  if (!anchored) return path.indexOf(last, at) >= 0;
+  return path.length - last.length >= at && path.endsWith(last);
 }
+
+const MAX_RULE = 512;
 
 export function robotsAllows(rules: RobotsRules, pathWithQuery: string): boolean {
   let best: { allow: boolean; len: number } | null = null;
   for (const r of rules.rules) {
-    if (patternToRegex(r.path).test(pathWithQuery)) {
+    if (r.path.length > MAX_RULE) continue;
+    if (robotsPatternMatches(r.path, pathWithQuery)) {
       const len = r.path.length;
       if (!best || len > best.len || (len === best.len && r.allow)) best = { allow: r.allow, len };
     }
