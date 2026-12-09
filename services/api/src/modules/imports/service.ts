@@ -48,6 +48,13 @@ export function acceptedName(p: Predicted, overrides: GarmentWriteDto): string |
   return (proposed.charAt(0).toUpperCase() + proposed.slice(1)).slice(0, 80);
 }
 
+/** A URL without the sentence's trailing dots, commas or semicolons; linear (the regex this replaced was quadratic on a run of dots). */
+export function trimTrailingPunctuation(u: string): string {
+  let end = u.length;
+  while (end > 0 && '.,;'.includes(u[end - 1]!)) end--;
+  return u.slice(0, end);
+}
+
 export async function createPhotoImport(ctx: AppContext, trx: Tx, userId: string, body: PhotoImportRequest): Promise<string> {
   const ids = [...new Set(body.imageIds)];
   if (!ids.length || ids.length > 50) throw badRequest('Envía entre 1 y 50 fotos por lote.');
@@ -233,7 +240,7 @@ export async function parseReceiptText(ctx: AppContext, trx: Tx, body: ReceiptTe
   }
   if (!text) return { retailer: null, orderRef: null, purchaseDate: null, lines: [], productUrls: [], warnings: [...warnings, 'No hay texto que analizar.'] };
   text = text.slice(0, 50_000);
-  const urls = [...new Set((text.match(URL_RE) ?? []).map((u) => u.replace(/[.,;]+$/, '')))];
+  const urls = [...new Set((text.match(URL_RE) ?? []).map(trimTrailingPunctuation))];
   const productUrls = urls.filter((u) => {
     try {
       return retailerForHost(new URL(u).hostname) !== null;
