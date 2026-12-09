@@ -2,9 +2,19 @@ node_modules/
 dist/
 .expo/
 *.tsbuildinfo
+# Secrets: env files of any name (only the examples are tracked), wrangler's local secrets, keys, agent settings
 .env
-.env.*.local
+.env.*
 !.env.example
+.dev.vars*
+*.pem
+*.p8
+*.p12
+*.key
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+.claude/settings.local.json
 .DS_Store
 coverage/
 storage/
