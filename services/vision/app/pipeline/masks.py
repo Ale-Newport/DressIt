@@ -147,6 +147,29 @@ def crop_with_fill(
     return out
 
 
+def solid_interior(soft: np.ndarray, hard_mask: np.ndarray, *, openwork: int = 16) -> np.ndarray:
+    """Opacity floor for a studio photo's cutout: 1 inside ``hard_mask``, falling to 0 across a rim of
+    max side / 240 px (3 px at 720) at its edge, where the matte's own soft edge takes over.
+
+    BiRefNet-lite is unsure of some parts of an item drawn on light grey (a white side stripe, waistband or
+    label, a white panel inside a lace loop): it scores them ~0.05, :func:`clean_mask` fills the hole, and
+    under the plain 0.5 floor they stay half transparent, grey on a dark screen. Made solid, a real gap that
+    ``clean_mask`` filled (between crossing straps or fringe strands, inside a hanger hook) shows the studio
+    grey instead; blind judges still preferred solid on the owner's garments (docs/foto-catalogo.md).
+    Openwork (lace, crochet: more than ``openwork`` filled holes of at least 1/10 000 of the item) keeps the
+    plain floor: holes half see-through look more like lace than holes full of grey.
+    """
+    filled = hard_mask & (soft < 0.5)
+    labels, n = ndimage.label(filled)
+    if n > openwork:
+        sizes = ndimage.sum(filled, labels, index=np.arange(1, n + 1))
+        if (sizes >= 1e-4 * hard_mask.sum()).sum() > openwork:
+            return np.zeros(hard_mask.shape)
+    h, w = hard_mask.shape
+    rim = max(2, round(max(h, w) / 240))
+    return np.clip(ndimage.distance_transform_edt(hard_mask) / rim, 0.0, 1.0)
+
+
 def make_cutout(
     rgb: np.ndarray,
     alpha_prob: np.ndarray,
@@ -155,13 +178,20 @@ def make_cutout(
     *,
     padding: float,
     max_side: int,
+    solid: bool = False,
 ) -> Image.Image:
-    """RGBA cutout cropped to ``bbox`` + padding; soft alpha restricted to the cleaned mask."""
+    """RGBA cutout cropped to ``bbox`` + padding; soft alpha restricted to the cleaned mask.
+
+    ``solid``: a studio photo (one item on plain light grey) — its interior is fully opaque, see
+    :func:`solid_interior`. Real photos keep the plain floor: an unsure region there may be real background.
+    """
     box = padded_box(bbox, padding)
     near = ndimage.binary_dilation(hard_mask, iterations=2)
     soft = np.clip(alpha_prob, 0.0, 1.0)
     # Inside the cleaned mask: at least half opaque; in a 2-px rim: soft edge; elsewhere: transparent.
     alpha = np.where(hard_mask, np.maximum(soft, 0.5), np.where(near, soft, 0.0))
+    if solid:
+        alpha = np.maximum(alpha, solid_interior(soft, hard_mask))
     rgb_c = crop_with_fill(rgb, box, 255)
     a_c = crop_with_fill((alpha * 255).round().astype(np.uint8), box, 0)
     rgba = Image.fromarray(np.dstack([rgb_c, a_c]), mode="RGBA")
