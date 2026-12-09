@@ -54,18 +54,20 @@ abstract class Service extends DurableObject<Env> {
     try {
       return await port.fetch(forContainer());
     } catch (e) {
-      // The process restarted under us: boot once more and retry the request.
-      console.error(`${this.name}: ${request.method} ${new URL(request.url).pathname} failed (${e instanceof Error ? e.message : String(e)}); restarting once`);
-      this.booting = null;
-      await this.ready();
+      // The process died or restarted under us: wait until it answers its health check again (it may be running
+      // and not listening yet), then retry once.
+      const state = this.ctx.container!.running ? 'still running' : 'stopped';
+      console.error(`${this.name}: ${request.method} ${new URL(request.url).pathname} failed (${e instanceof Error ? e.message : String(e)}; container ${state}); retrying once`);
+      await this.ready(true);
       return port.fetch(forContainer());
     }
   }
 
-  private ready(): Promise<void> {
+  /** `recheck`: wait for the health check even if the container is running (after a failed request). */
+  private ready(recheck = false): Promise<void> {
     const c = this.ctx.container;
     if (!c) throw new Error(`no container configured for ${this.name}`);
-    if (c.running && !this.booting) return Promise.resolve();
+    if (c.running && !this.booting && !recheck) return Promise.resolve();
     this.booting ??= this.boot().finally(() => {
       this.booting = null;
     });
@@ -77,6 +79,14 @@ abstract class Service extends DurableObject<Env> {
     const spec = SPECS[this.name];
     if (!c.running) {
       c.start({ image: c.images.base, instance: spec.instance, enableInternet: spec.internet, env: containerEnv(this.name, this.env) });
+      // Why a container stopped (out of memory, a crash) is otherwise nowhere to be seen from here: a request
+      // it was serving only gets "Network connection lost". Shown by `wrangler tail` and the Worker's logs.
+      const started = Date.now();
+      const after = () => `${Math.round((Date.now() - started) / 1000)} s`;
+      c.monitor().then(
+        () => console.log(`${this.name}: container exited after ${after()}`),
+        (e: unknown) => console.error(`${this.name}: container stopped after ${after()}: ${e instanceof Error ? e.message : String(e)}`),
+      );
       await this.intercepts();
     }
     await c.setInactivityTimeout(spec.idleMs);
@@ -85,7 +95,12 @@ abstract class Service extends DurableObject<Env> {
     for (let wait = 250; Date.now() < deadline; wait = Math.min(wait * 2, 3000)) {
       try {
         const res = await port.fetch('http://container/health');
-        if (res.ok) return;
+        if (res.ok) {
+          // The vision service reports its container's real memory limit and peak (cgroup).
+          const memory = ((await res.json().catch(() => null)) as { memory?: unknown } | null)?.memory;
+          if (memory) console.log(`${this.name}: healthy, memory ${JSON.stringify(memory)}`);
+          return;
+        }
       } catch {
         // not listening yet
       }
