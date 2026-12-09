@@ -3,3 +3,8 @@ packages:
   - "services/api"
   - "packages/*"
   - "infra/*"
+
+# Security overrides (pnpm audit --prod must stay clean of high/critical advisories; checked in CI).
+overrides:
+  # Expo CLI pins cross-spawn 7.0.x: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f.
+  cross-spawn: ^7.1.2
