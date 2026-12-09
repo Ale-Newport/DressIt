@@ -11,7 +11,7 @@
  * binding. Only the Api container reaches the Internet (Supabase, R2, weather, stores).
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, withinBudget, type ServiceName } from './routing.ts';
+import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ServiceName } from './routing.ts';
 
 export interface Env {
   AI: Ai;
@@ -31,11 +31,18 @@ interface Spec {
   idleMs: number;
   /** How long a cold start may take before the request fails (the vision service loads ~2 GB of models). */
   bootMs: number;
+  /** Requests the container gets at once; the rest wait their turn here. Unset: no limit. */
+  concurrency?: number;
+  /** Whether its /health answer means it can take requests. Unset: any 200. */
+  ready?: (health: unknown) => boolean;
 }
 
 const SPECS: Record<ServiceName, Spec> = {
   api: { port: 3000, instance: 'standard-1', internet: true, idleMs: 30 * 60_000, bootMs: 60_000 },
-  vision: { port: 8001, instance: 'standard-4', internet: false, idleMs: 20 * 60_000, bootMs: 180_000 },
+  // One request at a time: that is how it was proven in staging (peak 5 GiB of its 12, no out-of-memory kill;
+  // the analysis and the studio cut-out together peaked at ~9 GB on a Mac), and on 4 vCPUs running them side
+  // by side gains little. It waits for its models (`ready`): loading them inside a request is slow.
+  vision: { port: 8001, instance: 'standard-4', internet: false, idleMs: 20 * 60_000, bootMs: 360_000, concurrency: 1, ready: visionModelsLoaded },
   ai: { port: 8189, instance: 'basic', internet: false, idleMs: 20 * 60_000, bootMs: 60_000 },
 };
 
@@ -43,12 +50,23 @@ const SPECS: Record<ServiceName, Spec> = {
 abstract class Service extends DurableObject<Env> {
   protected abstract readonly name: ServiceName;
   private booting: Promise<void> | null = null;
+  private slots: Slots | null = null;
 
   override async fetch(request: Request): Promise<Response> {
     // The body is read before waiting for a cold start (minutes for the vision container): a request stream
     // held that long arrives used. Bodies here are JSON or one photo (a few MB), and a retry needs a copy.
     const body = request.body ? await request.arrayBuffer() : null;
     const forContainer = () => containerRequest(new Request(request.url, { method: request.method, headers: request.headers, body }));
+    this.slots ??= new Slots(SPECS[this.name].concurrency ?? Infinity);
+    await this.slots.acquire();
+    try {
+      return await this.forward(request, forContainer);
+    } finally {
+      this.slots.release();
+    }
+  }
+
+  private async forward(request: Request, forContainer: () => Request): Promise<Response> {
     await this.ready();
     const port = this.ctx.container!.getTcpPort(SPECS[this.name].port);
     try {
@@ -91,22 +109,32 @@ abstract class Service extends DurableObject<Env> {
     }
     await c.setInactivityTimeout(spec.idleMs);
     const port = c.getTcpPort(spec.port);
-    const deadline = Date.now() + spec.bootMs;
+    const started = Date.now();
+    const deadline = started + spec.bootMs;
+    let reported = 0;
+    let last = 'not listening';
     for (let wait = 250; Date.now() < deadline; wait = Math.min(wait * 2, 3000)) {
       try {
         const res = await port.fetch('http://container/health');
-        if (res.ok) {
-          // The vision service reports its container's real memory limit and peak (cgroup).
-          const memory = ((await res.json().catch(() => null)) as { memory?: unknown } | null)?.memory;
-          if (memory) console.log(`${this.name}: healthy, memory ${JSON.stringify(memory)}`);
+        const health: unknown = res.ok ? await res.json().catch(() => null) : null;
+        // The vision service reports its models and its container's memory (cgroup): logged while it loads,
+        // since a container that dies here leaves no other trace.
+        const { models, memory } = (health ?? {}) as { models?: Record<string, boolean>; memory?: unknown };
+        last = res.ok ? `models ${models ? Object.values(models).filter(Boolean).length + '/' + Object.keys(models).length : '?'}, memory ${JSON.stringify(memory ?? null)}` : `health ${res.status}`;
+        if (res.ok && (!spec.ready || spec.ready(health))) {
+          if (memory) console.log(`${this.name}: ready after ${Math.round((Date.now() - started) / 1000)} s, ${last}`);
           return;
         }
       } catch {
         // not listening yet
       }
+      if (Date.now() - reported > 30_000) {
+        reported = Date.now();
+        if (Date.now() - started > 5_000) console.log(`${this.name}: starting, ${Math.round((Date.now() - started) / 1000)} s, ${last}`);
+      }
       await new Promise((r) => setTimeout(r, wait));
     }
-    throw new Error(`${this.name} did not become healthy in ${spec.bootMs / 1000} s`);
+    throw new Error(`${this.name} not ready in ${spec.bootMs / 1000} s (${last})`);
   }
 
   /** Where this container's calls to the `.internal` hosts go. */
