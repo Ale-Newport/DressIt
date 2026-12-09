@@ -351,6 +351,11 @@ a:hover {
   text-decoration: underline;
 }
 
+/* The accent outline is 2.7:1 on the dark footer; the light ink is over 15:1. */
+.site-footer :focus-visible {
+  outline-color: var(--on-dark);
+}
+
 .footer__top {
   display: grid;
   grid-template-columns: 1.4fr repeat(3, 1fr);
@@ -529,6 +534,20 @@ a:hover {
 
 .prose a {
   color: var(--accent);
+}
+
+/* Licence texts reproduced verbatim (credits). */
+.prose .license {
+  margin: 0 0 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .table-scroll {

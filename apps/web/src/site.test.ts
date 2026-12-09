@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { canRunLiveHero } from './main.ts';
-import { renderPage, sitemap, storeCta, type SiteConfig } from './site.ts';
+import { robots, renderPage, sitemap, storeCta, type SiteConfig } from './site.ts';
 
-const base: SiteConfig = { appStoreUrl: '', badge: '/badges/b.svg', email: '', updated: '1 de enero', siteUrl: 'https://example.test' };
+const base: SiteConfig = { appStoreUrl: '', badge: '/badges/b.svg', email: '', updated: '1 de enero', siteUrl: 'https://example.test', indexing: false };
 
 describe('store call to action', () => {
   it('says "coming soon" with no Apple badge while the app is not public', () => {
@@ -39,6 +39,17 @@ describe('sitemap', () => {
     expect(xml).toContain('<loc>https://example.test/</loc>');
     expect(xml).toContain('<loc>https://example.test/privacy/</loc>');
     expect(xml).toContain('<loc>https://example.test/delete-account/</loc>');
+  });
+});
+
+describe('robots.txt', () => {
+  it('asks every crawler to stay out before launch', () => {
+    const txt = robots(base);
+    expect(txt).toMatch(/^User-agent: \*\nDisallow: \/$/m);
+    expect(txt).not.toContain('Sitemap:');
+  });
+  it('allows crawling and points to the sitemap once indexing is on', () => {
+    expect(robots({ ...base, indexing: true })).toBe('User-agent: *\nAllow: /\n\nSitemap: https://example.test/sitemap.xml\n');
   });
 });
 

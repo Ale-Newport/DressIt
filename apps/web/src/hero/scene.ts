@@ -39,6 +39,7 @@ import {
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Cloth } from './cloth.ts';
 import { GARMENTS, Painter, type GarmentDef } from './garments.ts';
+import { introHidden } from './intro.ts';
 
 export interface HeroElements {
   section: HTMLElement;
@@ -138,6 +139,8 @@ function paintTexture(def: GarmentDef, cloth: Cloth, albedo: Texture): CanvasTex
 }
 
 export async function startHero(el: HeroElements): Promise<{ dispose: () => void }> {
+  // The intro's link and call to action: inert while the intro is faded out (introHidden).
+  const actions = el.section.querySelector<HTMLElement>('.hero__actions');
   const renderer = new WebGLRenderer({ canvas: el.canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!el.still });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, el.still ? 2 : 1.75));
   renderer.outputColorSpace = SRGBColorSpace;
@@ -472,6 +475,8 @@ export async function startHero(el: HeroElements): Promise<{ dispose: () => void
     railGroup.visible = fade > 0.01;
     for (const it of items) it.pivot.visible = fade > 0.01;
     el.stage.style.setProperty('--p', progress.toFixed(4));
+    const hidden = introHidden(progress);
+    if (actions && actions.inert !== hidden) actions.inert = hidden;
   };
 
   // ---- loop ----------------------------------------------------------------------------------------------
@@ -527,6 +532,7 @@ export async function startHero(el: HeroElements): Promise<{ dispose: () => void
   schedule();
 
   const dispose = () => {
+    if (actions) actions.inert = false;
     cancelAnimationFrame(raf);
     io.disconnect();
     ro.disconnect();

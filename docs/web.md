@@ -48,10 +48,34 @@ Una sola vez (requiere tu cuenta de Cloudflare):
 4. Dominio propio (opcional): en el proyecto de Pages, *Custom domains*. Después cambia `SITE_URL` en
    `src/config.ts`, que se usa en las URL canónicas, el `sitemap.xml` y la imagen para compartir.
 
-`public/_headers` añade las cabeceras de seguridad (CSP estricta: solo recursos del propio dominio) y la
-caché larga de `/assets/*`.
+`public/_headers` añade las cabeceras de seguridad y la caché larga de `/assets/*`:
+
+- CSP estricta: solo recursos del propio dominio; los estilos solo en archivos `.css`
+  (`style-src 'self'`), con los atributos `style="--w: …"` de las capturas permitidos
+  (`style-src-attr 'unsafe-inline'`). Un `<style>` en línea quedaría bloqueado.
+- HSTS de un año con `includeSubDomains` (sin `preload`). Con un dominio propio, todos sus subdominios
+  tienen que servir HTTPS.
+- `X-Robots-Tag: noindex` mientras la web sea un borrador (abajo, «Antes de quitar el noindex»).
 
 Despliegue manual, si hace falta: `pnpm --filter @dressit/web build && npx wrangler pages deploy apps/web/dist --project-name dressit-web --branch main`.
+
+## Antes de quitar el noindex
+
+Mientras los textos legales sean un borrador, la web pide a los buscadores que no la rastreen ni la
+indexen: `public/_headers` envía `X-Robots-Tag: noindex` en todas las rutas y `robots.txt` dice
+`Disallow: /` (`SEARCH_INDEXING = false` en `src/config.ts`). Las páginas se siguen viendo con normalidad,
+también las URL de privacidad y soporte para App Store Connect.
+
+Quita las dos cosas a la vez, y solo cuando:
+
+1. Hayas rellenado los datos de empresa (razón social, NIF, domicilio, el titular del «©» del pie) y
+   `CONTACT_EMAIL`, sin que quede ningún marcador pendiente: después de `pnpm --filter @dressit/web build`,
+   `grep -rl 'class="placeholder"' apps/web/dist` no debe devolver nada.
+2. Un abogado haya revisado los borradores ([legal-pendiente.md](legal-pendiente.md)) y hayas quitado el
+   aviso `<!-- @draft -->` de las páginas.
+
+Entonces borra la línea `X-Robots-Tag: noindex` de `public/_headers` y pon `SEARCH_INDEXING = true` en
+`src/config.ts`. `robots.txt` volverá a permitir todo y a enlazar el `sitemap.xml`.
 
 ## Cuando la app se publique en el App Store
 

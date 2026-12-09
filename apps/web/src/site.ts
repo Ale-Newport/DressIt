@@ -2,7 +2,7 @@
  * Build-time HTML: the shared header and footer and the values from config.ts are written into every page by
  * the Vite plugin in vite.config.ts, so all text works without JavaScript. Markers: <!-- @name -->.
  */
-import { APP_STORE_BADGE, APP_STORE_URL, CONTACT_EMAIL, LEGAL_UPDATED, ROUTES, SITE_URL } from './config.ts';
+import { APP_STORE_BADGE, APP_STORE_URL, CONTACT_EMAIL, LEGAL_UPDATED, ROUTES, SEARCH_INDEXING, SITE_URL } from './config.ts';
 
 export interface SiteConfig {
   appStoreUrl: string;
@@ -10,6 +10,8 @@ export interface SiteConfig {
   email: string;
   updated: string;
   siteUrl: string;
+  /** false: robots.txt disallows everything (pre-launch). */
+  indexing: boolean;
 }
 
 export const siteConfig: SiteConfig = {
@@ -18,6 +20,7 @@ export const siteConfig: SiteConfig = {
   email: CONTACT_EMAIL,
   updated: LEGAL_UPDATED,
   siteUrl: SITE_URL,
+  indexing: SEARCH_INDEXING,
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -39,6 +42,9 @@ export function sitemap(c: SiteConfig): string {
 }
 
 export function robots(c: SiteConfig): string {
+  if (!c.indexing) {
+    return '# Pre-launch: no crawling until the company data is filled and a lawyer has cleared the legal drafts.\n# Remove together with X-Robots-Tag in _headers (SEARCH_INDEXING in src/config.ts, docs/web.md).\nUser-agent: *\nDisallow: /\n';
+  }
   return `User-agent: *\nAllow: /\n\nSitemap: ${c.siteUrl}/sitemap.xml\n`;
 }
 

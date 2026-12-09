@@ -207,6 +207,12 @@
   pointer-events: auto;
 }
 
+/* Once the intro has faded out, scene.ts makes its actions inert: no focus, no clicks on an invisible link. */
+.hero-live .hero__actions[inert],
+.hero-live .hero__actions[inert] * {
+  pointer-events: none;
+}
+
 .hero-live .hero__intro {
   position: absolute;
   top: 50%;
@@ -505,6 +511,10 @@
 .feature--probador .feature__lede,
 .feature--probador .premium-note {
   color: var(--on-dark-2);
+}
+
+.feature--probador :focus-visible {
+  outline-color: var(--on-dark);
 }
 
 .probador__head {

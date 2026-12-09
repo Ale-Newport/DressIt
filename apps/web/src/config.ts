@@ -19,6 +19,13 @@ export const SITE_URL = 'https://dressit-web.pages.dev';
 /** Support and privacy address. Empty renders a visible placeholder on every page that names it. */
 export const CONTACT_EMAIL = '';
 
+/**
+ * Pre-launch: false asks search engines not to crawl the site (robots.txt says `Disallow: /`); public/_headers
+ * also sends `X-Robots-Tag: noindex`. Set true AND delete that header line once the owner has filled the
+ * company data and a lawyer has cleared the legal drafts (docs/web.md, "Antes de quitar el noindex").
+ */
+export const SEARCH_INDEXING = false;
+
 /** Shown in the legal pages next to "Última actualización". */
 export const LEGAL_UPDATED = '9 de diciembre de 2026';
 
