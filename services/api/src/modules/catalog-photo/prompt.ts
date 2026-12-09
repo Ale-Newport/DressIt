@@ -232,7 +232,29 @@ export interface PackshotPrompt {
   version: string;
 }
 
-export function buildPackshotPrompt(g: GarmentDescription, corrections: string[] = []): PackshotPrompt {
+/**
+ * Text read off the user's photo (OCR, a model's name or description) is data inside the prompt, not
+ * instructions: one line, no brackets, capped, and no quotes where the prompt itself quotes it (a
+ * description keeps the quotes that mark printed words). A slogan printed on a T-shirt keeps its words.
+ */
+export function promptSafe(text: string | null | undefined, max: number, quotes = false): string | null {
+  if (!text) return null;
+  const clean = text
+    .replace(/[“”«»]/g, '"')
+    .replace(quotes ? /[\u0000-\u001f\u007f`<>{}\[\]]/g : /[\u0000-\u001f\u007f"`<>{}\[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .trim();
+  return clean || null;
+}
+
+function safeGarment(g: GarmentDescription): GarmentDescription {
+  return { ...g, text: promptSafe(g.text, 80), brand: promptSafe(g.brand, 40) };
+}
+
+export function buildPackshotPrompt(raw: GarmentDescription, corrections: string[] = []): PackshotPrompt {
+  const g = safeGarment(raw);
   const kind = presentationKind(g.category, g.subcategory);
   const { style } = KIND_INSTRUCTIONS[kind];
   const text = KIND_INSTRUCTIONS[kind].text.replace('{LENGTH}', '');
@@ -478,9 +500,11 @@ export function flatClaimsOut(description: string): string {
 }
 
 export function buildStudioPrompt(
-  g: GarmentDescription,
-  opts: { multi?: boolean; corrections?: string[]; name?: { name: string; category: string } | null; description?: string | null; partial?: boolean; fixes?: string[]; length?: string | null; topHandle?: boolean | null; detailReference?: boolean; fidelity?: boolean } = {},
+  raw: GarmentDescription,
+  rawOpts: { multi?: boolean; corrections?: string[]; name?: { name: string; category: string } | null; description?: string | null; partial?: boolean; fixes?: string[]; length?: string | null; topHandle?: boolean | null; detailReference?: boolean; fidelity?: boolean } = {},
 ): PackshotPrompt {
+  const g = safeGarment(raw);
+  const opts = { ...rawOpts, name: rawOpts.name ? { ...rawOpts.name, name: promptSafe(rawOpts.name.name, 80) ?? '' } : rawOpts.name, description: promptSafe(rawOpts.description, 400, true) };
   // A vision-language model's name ("navy blue puffer jacket") beats the classifier's label and measured
   // colours: it reads a black polo under flash as black, and a backpack the classifier took for a scarf
   // as a backpack. The editor draws what the prompt names.
