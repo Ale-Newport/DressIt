@@ -12,8 +12,10 @@ RUN pnpm install --frozen-lockfile --filter @dressit/api... --prod=false
 FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json pnpm-workspace.yaml ./
+# Every node_modules folder of the install: with the hoisted linker the workspace links (@dressit/*) and
+# packages whose version differs from the hoisted one (undici) live in services/api/node_modules and
+# packages/*/node_modules, not in the root one.
+COPY --from=deps /app ./
 COPY packages ./packages
 COPY services/api ./services/api
 USER node

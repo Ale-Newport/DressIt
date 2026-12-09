@@ -1,0 +1,27 @@
+# Build context of the API image is the repository root (infra/cloudflare/wrangler.jsonc). Nothing personal,
+# secret or installed on this machine may reach an image: users' photos (services/api/storage), env files,
+# local installs (the image installs its own) and the other apps.
+.git
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/.dev.vars*
+**/*.pem
+**/*.p8
+**/*.p12
+**/*.key
+services/api/storage
+**/storage
+bench-data
+apps
+docs
+infra
+services/vision
+services/imagegen
+services/tryon
+**/test
+**/__tests__
+**/.venv
+**/__pycache__
+.claude
