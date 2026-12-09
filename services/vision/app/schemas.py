@@ -115,6 +115,8 @@ class HealthResponse(BaseModel):
     backend: str
     models: dict[str, bool]
     version: str
+    # The container's memory in GiB (see app/memory.py); None where it can't be read (macOS).
+    memory: dict[str, float | int | None] | None = None
 
 
 class ErrorBody(BaseModel):

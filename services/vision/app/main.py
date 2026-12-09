@@ -25,6 +25,7 @@ from PIL import Image
 
 from .config import VERSION, get_settings
 from .imaging import ImageDecodeError, decode_image, encode_png_base64
+from .memory import container_memory
 from .models import get_backend
 from .ocr import group_lines
 from .pipeline.analyze import analyze_image
@@ -124,6 +125,7 @@ def health() -> HealthResponse:
         backend=backend.name,
         models=backend.models_status(),
         version=VERSION,
+        memory=container_memory(),
     )
 
 
