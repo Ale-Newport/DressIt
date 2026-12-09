@@ -59,6 +59,7 @@ la app:
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | El token de R2 |
 | `REVENUECAT_WEBHOOK_AUTH` | La cabecera Authorization que pongas en el webhook (24 caracteres o más) |
 | `REVENUECAT_SECRET_KEY` | `sk_…` de RevenueCat (opcional: el webhook lee entonces el estado del cliente en RevenueCat) |
+| `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY` | Clave de Sign in with Apple (.p8) del equipo: al eliminar una cuenta se revoca la autorización de Apple, como exige Apple |
 | `SENTRY_DSN` | DSN del proyecto de backend (opcional) |
 | `OPEN_METEO_API_KEY` | Obligatoria para el uso comercial de Open-Meteo |
 

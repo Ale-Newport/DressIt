@@ -234,7 +234,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     }),
   );
   const deleteMe = async (req: FastifyRequest, reply: FastifyReply) => {
-    const body = parse(z.object({ password: z.string().min(1).max(200).optional(), confirm: z.literal(true).optional() }), req.body ?? {});
+    const body = parse(z.object({ password: z.string().min(1).max(200).optional(), confirm: z.literal(true).optional(), appleAuthorizationCode: z.string().min(1).max(2000).optional() }), req.body ?? {});
     await profile.deleteAccount(ctx, req.userId, body);
     return reply.status(204).send();
   };

@@ -191,6 +191,11 @@ const schema = z.object({
   SUPABASE_URL: z.string().url().optional(),
   /** Server-only key (sb_secret_…), used only to delete a user's Supabase Auth account. Never in the app. */
   SUPABASE_SECRET_KEY: z.string().optional(),
+  /** Sign in with Apple key (.p8): revokes the user's Apple authorization when the account is deleted. */
+  APPLE_TEAM_ID: z.string().optional(),
+  APPLE_SIGNIN_KEY_ID: z.string().optional(),
+  APPLE_SIGNIN_PRIVATE_KEY: z.string().optional(),
+  APPLE_CLIENT_ID: z.string().optional(),
   /** Free/Premium limits enforced (the cloud); off on development servers, where everything stays open. */
   BILLING_ENFORCED: bool,
   FREE_STUDIO_PHOTOS_PER_MONTH: z.coerce.number().int().min(0).default(30),

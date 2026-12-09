@@ -60,6 +60,8 @@
     "CATALOG_PHOTO_CONCURRENCY": "4",
     "VISION_TIMEOUT_MS": "180000",
     "AUTH_PROVIDER": "supabase",
+    "APPLE_TEAM_ID": "SM3MGV3PY8",
+    "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
     "BILLING_ENFORCED": "true",
     "SENTRY_ENVIRONMENT": "production",
     // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
@@ -101,6 +103,8 @@
         "CATALOG_PHOTO_CONCURRENCY": "2",
         "VISION_TIMEOUT_MS": "180000",
         "AUTH_PROVIDER": "supabase",
+        "APPLE_TEAM_ID": "SM3MGV3PY8",
+        "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
         "BILLING_ENFORCED": "true",
         "SENTRY_ENVIRONMENT": "staging",
         // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.

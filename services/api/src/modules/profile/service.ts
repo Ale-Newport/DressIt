@@ -1,3 +1,4 @@
+import { revokeAppleAuthorization } from '../../lib/apple-revoke.ts';
 import { STYLES, type ConsentDto, type ConsentKind, type PreferencesDto, type StyleId, type StyleProfileDto } from '@dressit/shared';
 import { DEFAULT_WEIGHTS, FEATURES } from '@dressit/stylist-engine';
 import type { AppContext } from '../../context.ts';
@@ -129,7 +130,7 @@ export async function exportData(trx: Tx, userId: string): Promise<Record<string
  * Local accounts confirm with their password; Supabase sessions with `confirm: true` (Apple asks that
  * deleting an account take no more than confirming it in the app).
  */
-export async function deleteAccount(ctx: AppContext, userId: string, input: { password?: string; confirm?: true }): Promise<void> {
+export async function deleteAccount(ctx: AppContext, userId: string, input: { password?: string; confirm?: true; appleAuthorizationCode?: string }, fetcher: typeof fetch = fetch): Promise<void> {
   if (ctx.supabase) {
     if (input.confirm !== true) throw badRequest('Confirma que quieres eliminar la cuenta.');
   } else if (!input.password || !(await verifyUserPassword(ctx, userId, input.password))) {
@@ -144,5 +145,11 @@ export async function deleteAccount(ctx: AppContext, userId: string, input: { pa
   await deleteUserFiles(ctx, keys);
   // Every other file of the user (catalogue photos, avatars, looks) lives under u/<id>/.
   await ctx.storage.deletePrefix(`u/${userId}/`);
+  // Sign in with Apple: the app sends a fresh authorization code so the Apple authorization is revoked too.
+  // A failure is logged, not shown: the deletion itself is the user's right and has already happened.
+  if (input.appleAuthorizationCode) {
+    const r = await revokeAppleAuthorization(ctx.cfg, input.appleAuthorizationCode, fetcher);
+    if (r !== 'revoked') console.warn(`Sign in with Apple: revocation ${r} for a deleted account`);
+  }
   await ctx.supabase?.deleteUser(userId);
 }
