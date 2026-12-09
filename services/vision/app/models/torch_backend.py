@@ -394,6 +394,9 @@ class TorchBackend:
         self._clip.get()
         if all_models:
             self._rembg.get()
+            # The studio cut-out (BiRefNet) too: the Docker image bakes exactly what this loads, and the cloud
+            # container cannot download a missing model on its first request (no Internet access).
+            self._studio.get()
             self._detector.get()
             self._sam.get()
 
