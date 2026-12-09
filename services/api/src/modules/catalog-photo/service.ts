@@ -343,9 +343,17 @@ export async function clearStudioBackground(image: Buffer, tolerance = 20): Prom
 export async function expressStudio(ctx: AppContext, userId: string, photo: Buffer, sourceImageId: string): Promise<ExpressStudio | null> {
   if (!ctx.cfg.EXPRESS_STUDIO || ctx.cfg.CATALOG_STUDIO_PROMPT !== 'studio') return null;
   const mlx = localVlm(ctx);
-  if (!mlx || !ctx.catalogPhoto.generators.some((g) => g.id === 'mlx')) return null;
+  const gen = ctx.catalogPhoto.generators.find((g) => g.id === 'mlx');
+  if (!mlx || !gen) return null;
+  // Free on the Mac, paid per call in the cloud: counted against the monthly budget like any generation.
+  const cost = gen.estimatedCostCents;
   const t0 = Date.now();
-  const blocked = await withUser(ctx.db, userId, async (trx) => ((await consent(trx, 'ai_image_generation')) ? allowance(ctx, trx, 'generation', 0, true) : 'no_consent'));
+  const blocked = await withUser(ctx.db, userId, async (trx) => {
+    if (!(await consent(trx, 'ai_image_generation'))) return 'no_consent';
+    // The preview is this import's studio photo: over the month's allowance the import keeps the cutout.
+    if (!(await hasQuota(ctx, trx, 'studioPhoto')).ok) return 'quota';
+    return allowance(ctx, trx, 'generation', cost, true);
+  });
   if (blocked) return null;
   const small = await sharp(photo).rotate().resize(768, 768, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
   const tName = Date.now();
@@ -365,7 +373,7 @@ export async function expressStudio(ctx: AppContext, userId: string, photo: Buff
     return skip(`the generator failed after ${Date.now() - tEdit} ms (${e instanceof Error ? e.message : String(e)})`);
   }
   const editMs = Date.now() - tEdit;
-  await recordUsage(ctx, userId, 'mlx', 0).catch(() => undefined);
+  await recordUsage(ctx, userId, 'mlx', cost).catch(() => undefined);
   const model = `${out.model} · exprés`;
   // Shown cut out like every studio photo, by the matting model that cuts the final one (~4 s on the CPU): a
   // colour flood fill from the borders ate white and cream garments, as light as the studio grey, on every

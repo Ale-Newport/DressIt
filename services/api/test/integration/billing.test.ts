@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { expressStudio } from '../../src/modules/catalog-photo/service.ts';
 import { catalogState, multipart, registerUser, setupApp, testImage, type TestApp } from './helpers.ts';
 
 /** DressIt Free and Premium as the cloud runs them: billing enforced, the plan set only by RevenueCat's webhook. */
@@ -126,5 +127,40 @@ describe('account deletion', () => {
     expect((await t.app.inject({ method: 'DELETE', url: '/v1/me', headers: u.auth, payload: { password: 'contraseña-segura-1' } })).statusCode).toBe(204);
     expect(existsSync(folder)).toBe(false);
     expect(readdirSync(join(t.storageDir, 'u')).includes(u.id)).toBe(false);
+  });
+});
+
+describe('express studio preview (one paid AI call per import in the cloud)', () => {
+  it('stops at the monthly allowance and counts its real cost against the budget', async () => {
+    const u = await registerUser(t);
+    expect((await consent(u.auth, 'ai_image_generation')).statusCode).toBeLessThan(300);
+    const photo = await testImage({ r: 60, g: 90, b: 140 });
+    const up = multipart(photo, { kind: 'garment_photo' });
+    const { imageId } = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
+    let calls = 0;
+    const out = await testImage({ r: 220, g: 220, b: 220 });
+    const ai = {
+      id: 'mlx',
+      configured: true,
+      estimatedCostCents: 0.9,
+      expressCanvas: { width: 64, height: 80 },
+      quickName: async () => ({ name: 'Blue T-shirt', nameEs: 'Camiseta azul', category: 'top', whole: true }),
+      generate: async () => ((calls += 1), { image: out, model: 'klein', costCents: 0.9 }),
+    };
+    const withAi = (cfg: Record<string, unknown> = {}) => ({ ...t.ctx, cfg: { ...t.ctx.cfg, EXPRESS_STUDIO: true, CATALOG_STUDIO_PROMPT: 'studio', ...cfg }, catalogPhoto: { ...t.ctx.catalogPhoto, vlm: ai, generators: [ai] } }) as never;
+    const mlxCost = async () => asAdmin(async (c) => Number((await c.query(`select coalesce(sum(cost_cents), 0) as c from external_api_usage where user_id = $1 and provider = 'mlx'`, [u.id])).rows[0]!.c));
+
+    // Over the global monthly budget: no call at all.
+    expect(await expressStudio(withAi({ CATALOG_MONTHLY_BUDGET_CENTS: 0.5 }), u.id, photo, imageId)).toBeNull();
+    expect(calls).toBe(0);
+    // Within it: one call, recorded at its cost.
+    expect(await expressStudio(withAi(), u.id, photo, imageId)).not.toBeNull();
+    expect(calls).toBe(1);
+    expect(await mlxCost()).toBeCloseTo(0.9);
+    // The import uses this month's only Free studio photo: no further preview is generated.
+    await importPhoto(u.auth);
+    expect((await plan(u.auth)).usage.studioPhoto).toEqual({ used: 1, limit: 1 });
+    expect(await expressStudio(withAi(), u.id, photo, imageId)).toBeNull();
+    expect(calls).toBe(1);
   });
 });
