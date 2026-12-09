@@ -9,6 +9,7 @@ import type {
   UserDto,
 } from '@dressit/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as AppleAuthentication from 'expo-apple-authentication';
 
 import { api } from '../client';
 import { qk } from '../keys';
@@ -120,10 +121,40 @@ export function useExportData() {
   });
 }
 
-/** Supabase sessions confirm in the app (no password); local accounts confirm with their password. */
+/**
+ * A fresh Sign in with Apple authorization code, so the server can revoke the app's access to the Apple ID
+ * when the account is deleted (Apple requires it). Null when the account does not use Apple; 'cancelled'
+ * when the user closes Apple's sheet.
+ */
+async function appleCodeForDeletion(): Promise<string | null | 'cancelled'> {
+  const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+  const meta = data.session?.user.app_metadata as { provider?: string; providers?: string[] } | undefined;
+  if (!meta || !(meta.provider === 'apple' || meta.providers?.includes('apple'))) return null;
+  try {
+    const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
+    return credential.authorizationCode ?? null;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_REQUEST_CANCELED') return 'cancelled';
+    return null; // Apple unavailable: the account is still deleted; the server logs the missing revocation
+  }
+}
+
+/**
+ * Supabase sessions confirm in the app (no password; an Apple account confirms with Apple too); local
+ * accounts confirm with their password. Resolves false when the user cancelled at Apple's sheet.
+ */
 export function useDeleteAccount() {
   return useMutation({
-    mutationFn: (password?: string) => (supabase ? api.post<void>('/v1/me/delete', { confirm: true }) : api.del<void>('/v1/me', { password })),
+    mutationFn: async (password?: string): Promise<boolean> => {
+      if (!supabase) {
+        await api.del<void>('/v1/me', { password });
+        return true;
+      }
+      const code = await appleCodeForDeletion();
+      if (code === 'cancelled') return false;
+      await api.post<void>('/v1/me/delete', code ? { confirm: true, appleAuthorizationCode: code } : { confirm: true });
+      return true;
+    },
   });
 }
 

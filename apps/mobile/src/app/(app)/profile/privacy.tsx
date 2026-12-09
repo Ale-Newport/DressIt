@@ -44,7 +44,8 @@ export default function PrivacyScreen() {
 
   const runDelete = (password?: string) =>
     deleteAccount.mutate(password, {
-      onSuccess: async () => {
+      onSuccess: async (deleted) => {
+        if (!deleted) return; // closed Apple's confirmation: nothing was deleted
         setConfirmDelete(false);
         toast.show({ message: t('privacy.deleted'), tone: 'success' });
         await forgetDevice();
