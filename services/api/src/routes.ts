@@ -115,22 +115,26 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
 
   // --- Auth ------------------------------------------------------------------
   // With Supabase Auth the app signs in with Supabase; the API's own accounts stay for development servers.
+  // The local routes are not even registered then: a check on the raw URL missed percent-encoded paths
+  // (/v1/%61uth/login), which the router decodes before matching.
   if (ctx.supabase) {
-    app.addHook('onRequest', async (req) => {
-      if (req.url.startsWith('/v1/auth/')) throw new AppError(410, 'auth_moved', 'Actualiza DressIt para iniciar sesión.');
+    app.all('/v1/auth/*', async () => {
+      throw new AppError(410, 'auth_moved', 'Actualiza DressIt para iniciar sesión.');
+    });
+  } else localAuthRoutes();
+  function localAuthRoutes() {
+    app.post('/v1/auth/register', authLimit, async (req, reply) => {
+      const body = parse(z.object({ email, password, displayName: z.string().trim().min(1).max(80), acceptTerms: z.literal(true, { message: 'debes aceptar los términos y la política de privacidad' }) }), req.body);
+      reply.status(201);
+      return auth.register(ctx, body, req.headers['user-agent']);
+    });
+    app.post('/v1/auth/login', authLimit, async (req) => auth.login(ctx, parse(z.object({ email, password: z.string().min(1).max(200) }), req.body), req.headers['user-agent']));
+    app.post('/v1/auth/refresh', authLimit, async (req) => auth.refresh(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, req.headers['user-agent']));
+    app.post('/v1/auth/logout', async (req, reply) => {
+      await auth.logout(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken);
+      return reply.status(204).send();
     });
   }
-  app.post('/v1/auth/register', authLimit, async (req, reply) => {
-    const body = parse(z.object({ email, password, displayName: z.string().trim().min(1).max(80), acceptTerms: z.literal(true, { message: 'debes aceptar los términos y la política de privacidad' }) }), req.body);
-    reply.status(201);
-    return auth.register(ctx, body, req.headers['user-agent']);
-  });
-  app.post('/v1/auth/login', authLimit, async (req) => auth.login(ctx, parse(z.object({ email, password: z.string().min(1).max(200) }), req.body), req.headers['user-agent']));
-  app.post('/v1/auth/refresh', authLimit, async (req) => auth.refresh(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, req.headers['user-agent']));
-  app.post('/v1/auth/logout', async (req, reply) => {
-    await auth.logout(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken);
-    return reply.status(204).send();
-  });
 
   // --- Me / profile ------------------------------------------------------------
   app.get('/v1/me', authed, user((trx, req) => auth.loadUser(trx, req.userId)));
