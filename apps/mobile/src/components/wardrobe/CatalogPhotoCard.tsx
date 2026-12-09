@@ -2,13 +2,14 @@ import type { CatalogMatchDto, CatalogPhotoDto, CatalogPhotoRequest, GarmentDeta
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { useCatalogPhotoStatus, useChooseCatalogPhoto, useConsents, useGarmentCatalogPhoto, usePreferences, useSetConsent, useStartCatalogPhoto } from '@/api/hooks';
 import { Badge, Button, Card, CutoutImage, Icon, Text, useToast } from '@/components/ui';
 import { usePremiumGate } from '@/state/premium';
 import { radius, space, useTheme } from '@/theme';
+import { openWebLink } from '@/lib/urls';
 
 const ACTIVE = new Set(['queued', 'searching', 'generating']);
 type Choice = 'original' | 'official' | 'generated';
@@ -310,7 +311,7 @@ function MatchDetails({ m }: { m: CatalogMatchDto }) {
             ? 'Foto con licencia del catálogo de la tienda.'
             : 'La tienda no permite usar su foto.'}
       </Text>
-      {m.pageUrl ? <Button label="Ver en la tienda" size="sm" variant="ghost" icon="external-link" onPress={() => Linking.openURL(m.pageUrl!)} /> : null}
+      {m.pageUrl ? <Button label="Ver en la tienda" size="sm" variant="ghost" icon="external-link" onPress={() => void openWebLink(m.pageUrl).catch(() => {})} /> : null}
     </View>
   );
 }
@@ -334,7 +335,7 @@ function Alternative({ m, onPick }: { m: CatalogMatchDto; onPick: () => void }) 
         ))}
         <View style={styles.actions}>
           {m.usage !== 'reference_only' ? <Button label="Es mi prenda" size="sm" variant="ghost" icon="check" onPress={onPick} testID={`catalog-alt-${m.id}-pick`} /> : null}
-          {m.pageUrl ? <Button label="Ver" size="sm" variant="ghost" onPress={() => Linking.openURL(m.pageUrl!)} /> : null}
+          {m.pageUrl ? <Button label="Ver" size="sm" variant="ghost" onPress={() => void openWebLink(m.pageUrl).catch(() => {})} /> : null}
         </View>
       </View>
     </View>

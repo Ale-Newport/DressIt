@@ -1,10 +1,11 @@
-import { Linking } from 'react-native';
+
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
 import { type ProductRef, useOutboundLink } from '@/api/hooks';
 import { Button, type ButtonVariant, useToast } from '@/components/ui';
 import { confirmAction } from '@/lib/dialogs';
+import { openWebLink } from '@/lib/urls';
 
 export interface OutboundButtonProps {
   product: ProductRef;
@@ -28,7 +29,7 @@ export function OutboundButton({ product, storeName, label, variant = 'primary',
 
   const open = async (url: string) => {
     try {
-      await Linking.openURL(url);
+      if (!(await openWebLink(url))) throw new Error('not a web link');
     } catch {
       toast.show({ message: t('product.openFailed'), tone: 'error' });
     }

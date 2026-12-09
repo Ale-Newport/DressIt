@@ -2,6 +2,7 @@
  * URL helpers. Implemented with regexes on purpose: React Native's `URL`
  * polyfill historically does not implement `hostname`/`pathname`.
  */
+import { Linking } from 'react-native';
 
 const URL_RE = /^(https?):\/\/([^/?#\s:]+)(?::\d+)?([^?#\s]*)?(\?[^#\s]*)?(#\S*)?$/i;
 
@@ -27,6 +28,17 @@ export function extractUrl(text: string | null | undefined): string | null {
 
 export function isHttpUrl(s: string): boolean {
   return parseUrl(s) !== null;
+}
+
+/**
+ * Opens a web page in the browser. Links that come from servers, stores or search results are opened
+ * only when they are http(s): never another app's URL scheme, a phone number or a file. Throws when the
+ * system cannot open it; resolves false for a refused link.
+ */
+export async function openWebLink(url: string | null | undefined, open: (u: string) => Promise<unknown> = (u) => Linking.openURL(u)): Promise<boolean> {
+  if (!url || !isHttpUrl(url)) return false;
+  await open(url.trim());
+  return true;
 }
 
 /**

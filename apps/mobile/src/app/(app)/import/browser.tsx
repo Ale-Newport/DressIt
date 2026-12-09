@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import WebView, { type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
@@ -9,7 +9,7 @@ import { errorMessage } from '@/api/client';
 import { usePageCapture } from '@/api/hooks';
 import { Button, EmptyState, Icon, IconButton, OfflineBanner, ProgressBar, Text, useToast } from '@/components/ui';
 import { CAPTURE_SCRIPT, parseCaptureMessage, toPageCaptureRequest } from '@/lib/pageCapture';
-import { hostnameOf, isHttpUrl, parseUrl } from '@/lib/urls';
+import { hostnameOf, isHttpUrl, openWebLink, parseUrl } from '@/lib/urls';
 import { hairline, radius, space, useTheme } from '@/theme';
 
 const CAPTURE_TIMEOUT_MS = 8000;
@@ -172,7 +172,7 @@ export default function InAppBrowserScreen() {
                 webRef.current?.reload();
               }}
               secondaryLabel={t('browser.openExternal')}
-              onSecondary={() => Linking.openURL(nav.url || startUrl).catch(() => {})}
+              onSecondary={() => void openWebLink(nav.url || startUrl).catch(() => {})}
               testID="browser-error"
             />
           </View>

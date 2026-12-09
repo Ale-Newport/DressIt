@@ -1,7 +1,7 @@
 import type { GarmentDetailDto, GarmentStatus, GarmentWriteDto } from '@dressit/shared';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
@@ -49,6 +49,7 @@ import { useFormDraft } from '@/lib/drafts';
 import { capitalize, formatLongDate, formatMoney, formatShortDate } from '@/lib/format';
 import { options, statusLabel, subcategoryLabel } from '@/lib/vocab';
 import { hairline, radius, space, useTheme } from '@/theme';
+import { openWebLink } from '@/lib/urls';
 
 export default function GarmentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -324,7 +325,7 @@ function GarmentDetail({ garment: g, refreshing, onRefresh }: { garment: Garment
           {t('detail.addedOn', { date: formatShortDate(g.createdAt.slice(0, 10)) })}
         </Text>
         {g.sourceUrl ? (
-          <Button label={t('detail.sourceLink')} variant="ghost" icon="external-link" onPress={() => Linking.openURL(g.sourceUrl!)} />
+          <Button label={t('detail.sourceLink')} variant="ghost" icon="external-link" onPress={() => void openWebLink(g.sourceUrl).catch(() => {})} />
         ) : null}
       </View>
 
