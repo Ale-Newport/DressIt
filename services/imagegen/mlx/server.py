@@ -95,6 +95,13 @@ CACHE_LIMIT = int(float(os.environ.get("MLX_CACHE_GB", "2")) * 2**30)
 # out whichever had been idle, and the first VLM call after a studio photo took 10 s instead of 2 s (klein
 # after the VLM, +3 s). 0 = macOS decides (the earlier behaviour).
 WIRED_LIMIT = int(float(os.environ.get("MLX_WIRED_GB", "40")) * 2**30)
+# The wired limit alone keeps nothing wired for long: macOS drops a residency set's wiring ~2 s after the
+# GPU goes idle and never restores it (ml-explore/mlx#4609, a macOS bug), so after a few idle minutes the
+# compressor and swap took all ~25 GB and the first quick name took 20 s to > 60 s. MLX renews the
+# residency from a thread of its own when this variable is set (mlx#4633); MLX reads it when the GPU is
+# first used, so it is set here, before anything imports MLX. docs/foto-catalogo.md, "Cuello de botella".
+if WIRED_LIMIT:
+    os.environ.setdefault("MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS", "1000")
 
 IDENTIFY_PROMPT = (
     "This is a studio photo of one clothing item or accessory. Reply with JSON only: "
@@ -130,20 +137,37 @@ def _release() -> None:
     mx.clear_cache()
 
 
+_limits_set = False
+
+
+def _gpu_limits() -> None:
+    """Cache cap and wired limit, once per process, before whichever model loads first (the VLM loads first
+    when the quick name comes before any studio photo). Both outlive /v1/release: the models loaded again
+    are wired too."""
+    global _limits_set
+    if _limits_set:
+        return
+    _limits_set = True
+    import mlx.core as mx
+
+    mx.set_cache_limit(CACHE_LIMIT)
+    if WIRED_LIMIT:
+        try:
+            limit = min(WIRED_LIMIT, int(mx.device_info()["max_recommended_working_set_size"]))
+            mx.set_wired_limit(limit)
+            refresh = os.environ.get("MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS", "0")
+            print(f"[mlx] wired limit {limit / 2**30:.1f} GB, residency renewed every {refresh} ms", flush=True)
+        except Exception as e:  # older macOS / MLX: keep going without it
+            print(f"[mlx] no wired limit: {e}", flush=True)
+
+
 def model():
     global _model
     with _load_lock:
         if _model is None:
             import mlx.core as mx
 
-            mx.set_cache_limit(CACHE_LIMIT)
-            if WIRED_LIMIT:
-                try:
-                    limit = min(WIRED_LIMIT, int(mx.device_info()["max_recommended_working_set_size"]))
-                    mx.set_wired_limit(limit)
-                    print(f"[mlx] wired limit {limit / 2**30:.1f} GB", flush=True)
-                except Exception as e:  # older macOS / MLX: keep going without it
-                    print(f"[mlx] no wired limit: {e}", flush=True)
+            _gpu_limits()
             from mflux.models.common.config import ModelConfig
             from mflux.models.flux2.variants import Flux2KleinEdit
 
@@ -191,6 +215,7 @@ def vlm():
         if _vlm is None:
             from mlx_vlm import load
 
+            _gpu_limits()
             t0 = time.time()
             _vlm = load(VLM_ID)
             _release()

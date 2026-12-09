@@ -261,6 +261,36 @@ comprime los modelos del servidor MLX cuando pasa un rato sin usarse, aunque ten
 fija: el primer nombre tarda entonces de 10 s a más de 60 s, se agota su tiempo y esa importación no
 tiene vista previa (`no express preview` en `api.log`; la foto final llega igual, a ~125 s).
 
+**Los modelos del servidor MLX se comprimían aunque tuvieran memoria fija (8/12/2026).** `MLX_WIRED_GB=40`
+(`mx.set_wired_limit`) mete los búferes de MLX en *residency sets* de Metal y pide una sola vez que sean
+residentes. macOS retira esa fijación unos 2 s después de que la GPU se queda parada y no la devuelve
+([ml-explore/mlx#4609](https://github.com/ml-explore/mlx/issues/4609); para MLX, un fallo de macOS). Desde ese
+momento los ~25 GB de klein y el VLM son memoria corriente y, con el Mac sin memoria libre, el compresor y el
+swap se los llevan en menos de un minuto. Medido en el servidor real: la memoria fija del sistema bajó de
+32,4 GB a 6,1 GB en los 6 s siguientes a una llamada; a los 3 min parado, `vmmap` daba los 25,0 GB de búferes
+del proceso comprimidos o en swap, y tras 15 min parado el primer nombre tardó 30,0 s (19,7 s en otra prueba;
+1,2-1,8 s en caliente). No es el orden de carga: MLX fija también los búferes cargados antes de poner el límite y los que vuelven a
+cargarse tras `/v1/release` (el límite sigue puesto en el proceso), y los pierde igual.
+
+Arreglo: MLX 0.32.5 trae `MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS`
+([mlx#4633](https://github.com/ml-explore/mlx/pull/4633)), un hilo que renueva la petición de residencia. El
+servidor lo pone a 1000 ms cuando hay límite (antes de importar MLX, que lo lee la primera vez que usa la GPU)
+y pone el límite antes de cargar el primero de los dos modelos. Dos procesos de 4 GB a la vez, con la misma
+presión: sin renovar, los 4 GB en swap a los 43 s y el primer cálculo tras 15 min parado, 16,4 s; renovando,
+0 GB y 0,02 s (12 ms en caliente, los dos). Tras liberar y volver a cargar, lo mismo a los 2 min (1,61 s
+frente a 0,02 s). En el servidor real, con los dos modelos cargados y 15 min sin llamadas: antes, 25,0 GB
+comprimidos o en swap y 30,0 s el primer nombre; renovando, 640 KB, la memoria fija del sistema siempre
+entre 27 y 31 GB y 1,22 s el primer nombre (1,19 s el segundo). El hilo no gasta CPU medible.
+
+Contrapartida: los ~25 GB (hasta ~36 GB mientras genera) quedan fijados de verdad mientras el servidor tiene
+los modelos, así que son los demás procesos del Mac los que van al swap (con el servidor trabajando, la
+memoria fija del sistema llega a 43-46 GB). `/v1/release` los suelta para ComfyUI; `MLX_WIRED_GB=0` vuelve
+al comportamiento anterior. `sysctl iogpu.disable_wired_collector=1` pide root, afecta a todo el Mac y,
+según un informe en mlx#4609, no evita el problema en macOS 26.7. Para verlo, `top` no sirve (su columna
+CMPRS marcaba los 26 GB del proceso como comprimidos mientras estaban fijados): sí `vmmap --summary <pid>`
+(fila `IOAccelerator (graphics)`, columna SWAPPED) y `sysctl vm.page_wired_count`. `vmmap` detiene el
+proceso unos segundos y la fijación cae mientras: la memoria fija se mira antes, no justo después.
+
 ### Foto de estudio primero, recorte después (25/11/2026)
 
 Lo que hace Alta (según lo publicado; ver [research/competidores.md](research/competidores.md#cómo-convierte-alta-las-prendas-en-fotos-de-estudio-investigación-del-2026-11-25)),
