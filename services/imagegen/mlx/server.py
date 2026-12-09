@@ -52,10 +52,21 @@ import sys
 import tempfile
 import threading
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image, ImageOps
+
+# Request images come from the DressIt API, already re-encoded (JPEG, PNG or WebP, at most 60 MP). Anything
+# else, or a decompression bomb, is refused instead of decoded: Pillow only warns between 1x and 2x the limit.
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
+Image.MAX_IMAGE_PIXELS = 64_000_000
+warnings.simplefilter("error", Image.DecompressionBombWarning)
+
+
+def open_image(data: bytes) -> Image.Image:
+    return Image.open(io.BytesIO(data), formats=IMAGE_FORMATS)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from attrs import TARGET_MARKED, TARGET_PRODUCT, attributes_prompt, compare_attributes, fix_from, item_aspect, parse_attributes
@@ -283,7 +294,7 @@ def describe(body: dict) -> dict:
 
 
 def _vlm_image(image_b64: str, side: int) -> Image.Image:
-    img = Image.open(io.BytesIO(base64.b64decode(image_b64)))
+    img = open_image(base64.b64decode(image_b64))
     img = ImageOps.exif_transpose(img)
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
@@ -380,7 +391,7 @@ def _verify(body: dict) -> dict:
     original = {**original, "kind": str(original.get("kind") or name)[:60].lower()}
     text, _ = _ask_vlm(body["image"], attributes_prompt(TARGET_PRODUCT, original["kind"]), 300)
     shown = parse_attributes(text)
-    studio = ImageOps.exif_transpose(Image.open(io.BytesIO(base64.b64decode(body["image"]))))
+    studio = ImageOps.exif_transpose(open_image(base64.b64decode(body["image"])))
     problems = compare_attributes(
         original,
         shown,
@@ -427,7 +438,7 @@ def _restore(body: dict) -> tuple[bytes, float]:
 
     if CLOUD:  # image-to-image with a strength exists only in the local MLX editor
         raise UnusableCutout("restoring a cutout runs only on the local MLX server")
-    cut = Image.open(io.BytesIO(base64.b64decode(body["cutout"])))
+    cut = open_image(base64.b64decode(body["cutout"]))
     if not usable_cutout(cut):
         raise UnusableCutout("the cutout is in pieces: nothing to restore")
     start = on_grey(cut, (832, 1040))
@@ -486,7 +497,7 @@ def _garments(body: dict) -> dict:
 
 
 def reference(image_bytes: bytes, megapixels: float) -> Image.Image:
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+    img = ImageOps.exif_transpose(open_image(image_bytes)).convert("RGB")
     if img.width * img.height > MAX_PIXELS * 4:
         raise ValueError("image too large")
     area = img.width * img.height
@@ -749,8 +760,9 @@ def main() -> None:
         if os.environ.get("MLX_VLM", "") != "none":
             _worker.submit(vlm).result()
     # A container listens on every interface (MLX_HOST=0.0.0.0); on the Mac only on loopback.
-    server = ThreadingHTTPServer((os.environ.get("MLX_HOST", "127.0.0.1"), port), Handler)
-    print(f"[mlx] listening on http://127.0.0.1:{port}", flush=True)
+    host = os.environ.get("MLX_HOST", "127.0.0.1")
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"[mlx] listening on http://{host}:{port}", flush=True)
     server.serve_forever()
 
 
