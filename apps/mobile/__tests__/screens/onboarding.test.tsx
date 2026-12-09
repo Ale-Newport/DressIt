@@ -182,12 +182,15 @@ describe('onboarding flow', () => {
     expect(screen.getByTestId('budget-label')).toHaveTextContent('10 € – 400 €');
   });
 
-  it('the AI step grants the consents the main features need (external search stays off)', async () => {
+  it('the AI step starts with nothing selected; its main button grants what it names (external search stays off)', async () => {
     await saveStep('ai');
     await renderOnboarding();
     expect(await screen.findByTestId('onboarding-step-ai')).toBeOnTheScreen();
-    expect(screen.getByTestId('ai-consent-visual_search_external').props.value).toBe(false);
+    for (const kind of ['photo_processing', 'ai_image_generation', 'avatar', 'visual_search_external']) {
+      expect(screen.getByTestId(`ai-consent-${kind}`).props.value).toBe(false);
+    }
     expect(screen.queryByTestId('onboarding-next')).toBeNull();
+    expect(screen.getByTestId('onboarding-ai-accept')).toHaveTextContent('Activar reconocimiento, fotos de estudio y avatar');
 
     await fireEvent.press(screen.getByTestId('onboarding-ai-accept'));
     expect(await screen.findByTestId('onboarding-step-avatar')).toBeOnTheScreen();
@@ -199,13 +202,15 @@ describe('onboarding flow', () => {
     ]);
   });
 
-  it('a toggle turned off is not granted; "Ahora no" withdraws earlier grants', async () => {
+  it('only the switches the user turns on are granted; "Ahora no" withdraws earlier grants', async () => {
     await saveStep('ai');
     await renderOnboarding();
     await screen.findByTestId('onboarding-step-ai');
-    await fireEvent(screen.getByTestId('ai-consent-ai_image_generation'), 'valueChange', false);
+    await fireEvent(screen.getByTestId('ai-consent-photo_processing'), 'valueChange', true);
+    await fireEvent(screen.getByTestId('ai-consent-avatar'), 'valueChange', true);
     // Without image generation the try-on (avatar) can't work either.
     expect(screen.getByTestId('ai-consent-avatar').props.value).toBe(false);
+    expect(screen.getByTestId('onboarding-ai-accept')).toHaveTextContent('Sí, activar');
     await fireEvent.press(screen.getByTestId('onboarding-ai-accept'));
     await screen.findByTestId('onboarding-step-avatar');
     expect(calls.filter((c) => c.method === 'PUT' && c.path.startsWith('/v1/me/consents/')).map((c) => c.path.split('/').pop())).toEqual(['photo_processing']);

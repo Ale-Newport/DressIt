@@ -155,14 +155,14 @@ export default {
       privacy: { title: 'Política de privacidad', body: 'Aceptada al crear tu cuenta.' },
       photo_processing: {
         title: 'Procesamiento de fotos',
-        body: 'Recortar fondos y reconocer prendas, colores y materiales en las fotos que subes.',
+        body: 'Recortar fondos y reconocer prendas, colores y materiales en las fotos que subes, en nuestros servidores y con modelos de IA alojados en Cloudflare (Workers AI).',
       },
       location: { title: 'Ubicación aproximada', body: 'Solo para el tiempo de tu ciudad. Redondeada a unos 1 km.' },
       calendar: { title: 'Calendario', body: 'Leer título, hora y lugar de tus eventos para sugerirte qué ponerte.' },
       email_import: { title: 'Importar desde correos', body: 'Leer los textos de tickets o pedidos que compartas con DressIt.' },
       ai_assistant_external: {
         title: 'Asistente con IA externa',
-        body: 'Permitir que el asistente use un modelo de lenguaje externo. Si no lo activas, responde con reglas locales.',
+        body: 'Permitir que el asistente use un modelo de lenguaje externo (Claude, de Anthropic). Si no lo activas, responde con reglas locales.',
       },
       analytics: {
         title: 'Analítica de uso',

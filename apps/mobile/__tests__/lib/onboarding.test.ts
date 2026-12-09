@@ -1,6 +1,6 @@
 import type { ConsentDto } from '@dressit/shared';
 
-import { consentUpdates, declineUpdates, DEFAULT_AI_CHOICE, initialAiChoice, normalizeAiChoice } from '@/components/onboarding/aiConsents';
+import { consentUpdates, declineUpdates, DEFAULT_AI_CHOICE, initialAiChoice, normalizeAiChoice, RECOMMENDED_AI_CHOICE } from '@/components/onboarding/aiConsents';
 import { brandInitials, brandKey, BRANDS, brandLogoUrl, findBrand, searchBrands, toggleBrand } from '@/components/onboarding/brands';
 import { luminance, toggleColor } from '@/components/onboarding/ColorPicker';
 import { BUDGET_STOPS, budgetToRange, displayLevels, rangeToBudget } from '@/components/onboarding/PreferenceSteps';
@@ -62,29 +62,31 @@ describe('onboarding progress (local resume)', () => {
 });
 
 describe('AI consent mapping', () => {
-  it('defaults: recognition, studio photos and avatar on; external search off', () => {
-    expect(DEFAULT_AI_CHOICE).toEqual({ photo_processing: true, ai_image_generation: true, avatar: true, visual_search_external: false });
+  it('defaults: nothing pre-selected (consent needs the user\'s own act)', () => {
+    expect(DEFAULT_AI_CHOICE).toEqual({ photo_processing: false, ai_image_generation: false, avatar: false, visual_search_external: false });
+    expect(RECOMMENDED_AI_CHOICE).toEqual({ photo_processing: true, ai_image_generation: true, avatar: true, visual_search_external: false });
     expect(initialAiChoice(undefined)).toEqual(DEFAULT_AI_CHOICE);
   });
 
   it('respects decisions already made on the server, then the saved choice', () => {
     const consents = [consent('photo_processing', false), consent('visual_search_external', true), consent('avatar', false, false)];
-    expect(initialAiChoice(consents)).toEqual({ photo_processing: false, ai_image_generation: true, avatar: true, visual_search_external: true });
+    expect(initialAiChoice(consents)).toEqual({ photo_processing: false, ai_image_generation: false, avatar: false, visual_search_external: true });
     expect(initialAiChoice(consents, { photo_processing: true })).toMatchObject({ photo_processing: true });
   });
 
   it('the try-on (avatar) needs image generation', () => {
-    expect(normalizeAiChoice({ ...DEFAULT_AI_CHOICE, ai_image_generation: false }).avatar).toBe(false);
+    expect(normalizeAiChoice({ ...RECOMMENDED_AI_CHOICE, ai_image_generation: false }).avatar).toBe(false);
   });
 
   it('"Sí, activar" only sends the consents whose state changes', () => {
-    expect(consentUpdates(DEFAULT_AI_CHOICE, [])).toEqual([
+    expect(consentUpdates(DEFAULT_AI_CHOICE, [])).toEqual([]);
+    expect(consentUpdates(RECOMMENDED_AI_CHOICE, [])).toEqual([
       { kind: 'photo_processing', granted: true },
       { kind: 'ai_image_generation', granted: true },
       { kind: 'avatar', granted: true },
     ]);
     const current = [consent('photo_processing', true), consent('visual_search_external', true)];
-    expect(consentUpdates({ ...DEFAULT_AI_CHOICE, ai_image_generation: false }, current)).toEqual([{ kind: 'visual_search_external', granted: false }]);
+    expect(consentUpdates({ ...RECOMMENDED_AI_CHOICE, ai_image_generation: false }, current)).toEqual([{ kind: 'visual_search_external', granted: false }]);
   });
 
   it('"Ahora no" grants nothing and withdraws what was granted before', () => {

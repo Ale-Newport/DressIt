@@ -17,7 +17,7 @@ import {
   useUpdatePreferences,
 } from '@/api/hooks/me';
 import { AiConsentStep } from '@/components/onboarding/AiConsentStep';
-import { type AiChoice, type ConsentUpdate, consentUpdates, declineUpdates, initialAiChoice } from '@/components/onboarding/aiConsents';
+import { type AiChoice, type ConsentUpdate, consentUpdates, declineUpdates, initialAiChoice, RECOMMENDED_AI_CHOICE } from '@/components/onboarding/aiConsents';
 import { BrandPicker } from '@/components/onboarding/BrandPicker';
 import { ColorPicker } from '@/components/onboarding/ColorPicker';
 import { FinishStep } from '@/components/onboarding/FinishStep';
@@ -298,7 +298,13 @@ export default function OnboardingScreen() {
   const footer =
     step === 'ai' ? (
       <>
-        <Button label={anyAi ? t('steps.ai.accept') : t('steps.ai.continueWithout')} onPress={() => applyAi(consentUpdates(aiChoice, consents.data))} loading={savingAi} fullWidth testID="onboarding-ai-accept" />
+        <Button
+          label={anyAi ? t('steps.ai.accept') : t('steps.ai.acceptRecommended')}
+          onPress={() => applyAi(consentUpdates(anyAi ? aiChoice : RECOMMENDED_AI_CHOICE, consents.data))}
+          loading={savingAi}
+          fullWidth
+          testID="onboarding-ai-accept"
+        />
         <Button label={t('steps.ai.decline')} variant="ghost" onPress={() => applyAi(declineUpdates(consents.data))} disabled={savingAi} fullWidth testID="onboarding-skip" />
       </>
     ) : isDone ? (

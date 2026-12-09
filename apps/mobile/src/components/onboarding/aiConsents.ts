@@ -11,7 +11,16 @@ export const AI_CONSENTS = ['photo_processing', 'ai_image_generation', 'avatar',
 export type AiConsentKind = (typeof AI_CONSENTS)[number];
 export type AiChoice = Record<AiConsentKind, boolean>;
 
+/** Nothing pre-selected: consent needs the user's own act (GDPR art. 4(11); CJEU C-673/17 Planet49). */
 export const DEFAULT_AI_CHOICE: AiChoice = {
+  photo_processing: false,
+  ai_image_generation: false,
+  avatar: false,
+  visual_search_external: false,
+};
+
+/** What the main button grants when no switch is on; its label names these three. External search stays off. */
+export const RECOMMENDED_AI_CHOICE: AiChoice = {
   photo_processing: true,
   ai_image_generation: true,
   avatar: true,

@@ -85,11 +85,11 @@ export default {
       kinds: {
         photo_processing: {
           title: 'Reconocer tus prendas',
-          body: 'Las fotos de tus prendas se envían al servidor de DressIt para detectar cada prenda, su color y su material.',
+          body: 'Las fotos de tus prendas se envían a nuestros servidores, que usan modelos de IA alojados en Cloudflare (Workers AI), para detectar cada prenda, su color y su material.',
         },
         ai_image_generation: {
           title: 'Fotos de estudio con IA',
-          body: 'Creamos una foto de catálogo de cada prenda con un modelo de imagen, en el servidor de DressIt o en un proveedor externo que no guarda tus fotos. Siempre se marcan como generadas.',
+          body: 'Creamos una foto de catálogo de cada prenda con un modelo de imagen alojado en Cloudflare (Workers AI), que no usa tus fotos para entrenar modelos ni las conserva. Siempre se marcan como generadas.',
         },
         avatar: {
           title: 'Verte con tus looks',
@@ -103,6 +103,7 @@ export default {
       recommendations: 'Las recomendaciones de conjuntos se calculan con tus preferencias y tu armario en el servidor de DressIt.',
       revocable: 'Puedes cambiarlo cuando quieras en Perfil → Permisos y consentimientos.',
       accept: 'Sí, activar',
+      acceptRecommended: 'Activar reconocimiento, fotos de estudio y avatar',
       continueWithout: 'Continuar sin IA',
       decline: 'Ahora no',
       error: 'No hemos podido guardar tu elección. Inténtalo de nuevo.',
