@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from app.models.base import Detection
 from app.pipeline.analyze import Candidate, _layer
 from app.pipeline.masks import (
+    clean_mask,
     decontaminate_edges,
+    make_cutout,
     region_view,
     support_removal,
     thin_border_structures,
@@ -116,6 +119,60 @@ def test_clothesline_through_frame_removed_strap_kept():
 def test_thin_border_structures_noop_on_thick_object():
     fg = _box((100, 100), 0, 100, 30, 70)  # thick and touching the border
     assert not thin_border_structures(fg, radius=3).any()
+
+
+# ------------------------------------------------------------- studio cutout
+def _alpha(soft, *, solid):
+    """make_cutout's alpha (0-1) over the whole frame, as the studio preview calls it."""
+    h, w = soft.shape
+    rgb = np.full((h, w, 3), 200, np.uint8)
+    rgba = make_cutout(rgb, soft, clean_mask(soft, 0.5), (0, 0, w, h), padding=0.0, max_side=max(h, w), solid=solid)
+    return np.asarray(rgba)[:, :, 3] / 255.0
+
+
+def _studio_item():
+    """A body with an unsure band and a dropped white stripe inside it (as BiRefNet-lite scores them)."""
+    soft = np.zeros((240, 200), np.float32)
+    soft[40:220, 20:180] = 1.0
+    soft[40:220, 20] = 0.6  # the outer edge column: the matte's own soft edge
+    soft[100:110, 40:160] = 0.6  # an unsure band (a pale print the matte half-believes)
+    soft[150:190, 60:66] = 0.03  # a white side stripe the matte dropped: clean_mask fills it
+    return soft
+
+
+def test_studio_cutout_interior_is_opaque():
+    soft = _studio_item()
+    plain, solid = _alpha(soft, solid=False), _alpha(soft, solid=True)
+    assert plain[105, 100] == pytest.approx(0.6, abs=0.01)  # the plain floor keeps the band half see-through
+    assert plain[170, 63] == pytest.approx(0.5, abs=0.01)  # and the dropped stripe at 0.5
+    assert solid[105, 100] == 1.0 and solid[170, 63] == 1.0
+    assert solid[130, 100] == 1.0 and solid[0, 0] == 0.0
+
+
+def test_studio_cutout_keeps_the_soft_outer_edge():
+    solid = _alpha(_studio_item(), solid=True)
+    assert solid[120, 20] == pytest.approx(0.6, abs=0.01)  # the edge pixel keeps the matte's value
+    assert solid[120, 23] == 1.0  # three pixels in (images up to 720 px: a 3-px rim) it is opaque
+
+
+def test_studio_cutout_leaves_openwork_alone():
+    """Lace: many small holes the matte sees through. Solid they would all be studio grey."""
+    soft = _studio_item()
+    for y in range(60, 140, 8):
+        for x in range(40, 160, 8):
+            soft[y : y + 4, x : x + 4] = 0.05  # 150 holes of 16 px, each filled by clean_mask
+    hard = clean_mask(soft, 0.5)
+    assert hard[62, 42]
+    solid = _alpha(soft, solid=True)
+    assert solid[62, 42] == pytest.approx(0.5, abs=0.01) and solid[170, 63] == pytest.approx(0.5, abs=0.01)
+    assert np.allclose(solid, _alpha(soft, solid=False))
+
+
+def test_studio_cutout_off_keeps_the_plain_floor():
+    soft = _studio_item()
+    hard = clean_mask(soft, 0.5)
+    expected = np.where(hard, np.maximum(soft, 0.5), 0.0)
+    assert np.allclose(_alpha(soft, solid=False)[hard], expected[hard], atol=0.003)
 
 
 # ---------------------------------------------------------------- edge colour

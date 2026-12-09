@@ -311,6 +311,24 @@ contar las detecciones erróneas.
    la muñeca salvo que el nombre diga largos (klein los alargaba).
 4. **Recorte y color** en el control (`kind=studio` de `/v1/catalog/check`):
    - BiRefNet lite (MIT, en CPU, ~3,5 s) recorta la foto de estudio. IS-Net fallaba en 4 de 23.
+   - **Por dentro, opaco** (8/12/2026, [`solid_interior`](../services/vision/app/pipeline/masks.py)), en la
+     foto final y en la vista previa: solo un borde de 3 px (a 720 px; 4 a 1024) conserva la transparencia
+     suave del modelo. BiRefNet duda en partes blancas o crema sobre el gris (la franja lateral de unas
+     Vans, la cinturilla de unos calzoncillos, una etiqueta, el panel blanco tras un ojal de unas Nike),
+     les da ~0,05 y `clean_mask` rellena el hueco; con la regla anterior («al menos medio opaco») quedaban
+     medio transparentes, manchas grises en el tema oscuro. A ciegas (3 jueces, oscuro y claro con zoom),
+     en las 124 vistas previas el cambio toca 11 y gana en 9 (votos 24-7, gravedad media 0,45 frente a
+     1,24). Pierde en 2, y es el coste: un hueco real que `clean_mask` rellena (< 1 % de la prenda) sale
+     del gris del estudio, opaco en vez de medio transparente (la rendija entre la manga y el cuerpo de una
+     camisa, el gancho de una percha). En 7 fotos de prueba con huecos reales (sandalias de tiras,
+     bufandas con flecos, encaje, gorra) pierde 1-3 con 1 empate. Las sandalias de tiras y los flecos son
+     ese caso, y el encaje y el ganchillo (más de 16 huecos rellenados) conservan la regla anterior: los
+     jueces prefirieron sus agujeros medio transparentes a llenos de gris. Ninguna regla barata separa
+     los dos casos. Por color no: la franja blanca de las Vans está a ΔE 3 del fondo. Por geometría (un
+     hueco rodeado por una tira fina) tampoco: los ojales de las Nike y la etiqueta caen con los huecos
+     reales, y dejarlos como antes ganaba solo 4-1. IS-Net, como segunda opinión, ve opaco un hueco
+     real. Las fotos de casa no cambian: ahí un hueco puede ser fondo de verdad. Datos y jueces en
+     `bench-data/cutout-solid-2026-12-08/` (fuera de git).
    - El recorte se iguala en CIELAB a la prenda de la foto ([`match_garment_colour`](../services/vision/app/pipeline/catalog_check.py)).
      Se oscurece si el modelo la aclaró. Se aclara si es de color y el modelo la oscureció (los vaqueros
      azul medio salían negros). En prendas de color se recuperan el tono y la saturación, solo en las

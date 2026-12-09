@@ -758,6 +758,7 @@ def _check_studio(
             box,
             padding=settings.cutout_padding,
             max_side=settings.cutout_max_side,
+            solid=True,
         )
     )
     # Not for a garment seen only in part: its reference also holds skin and other clothes, and matching
