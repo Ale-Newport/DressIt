@@ -20,9 +20,13 @@ Cada punto dice qué se ha medido y qué falta por comprobar.
 
 - La foto de estudio tarda 7,5 s de mediana y 14,3 s en el p95 (generación). Si hay que probar una
   segunda semilla, unos 15 s.
-- **Medido en staging** (9 de diciembre de 2026, una foto de una chaqueta de punto): reconocer la prenda,
-  27–41 s; la foto de estudio lista (generación y comprobación de fidelidad), 89 s desde la importación con
-  los contenedores despiertos. La comprobación de fidelidad sola, unos 25 s en la CPU de la nube.
+- **Medido en staging** (9 de diciembre de 2026, una foto de una chaqueta de punto, contenedores despiertos):
+  reconocer la prenda, 27–46 s, y con ella aparece la vista previa exprés; la foto final se ve como vista
+  previa a los ~72 s y queda comprobada a los ~95 s (la comprobación de fidelidad, ~23 s en la CPU de la nube,
+  ya no se espera para verla). La generación sola, 7–13 s en Workers AI.
+- **El servicio de visión atiende una petición cada vez.** Con dos a la vez la memoria llegó a 11,0 GiB de 12 y
+  el análisis tardó ~100 s en vez de 7. Bajar más los tiempos pide más CPU (o GPU) para visión y para la API
+  (la API tiene media vCPU y pasa ~24 s de cada importación en trabajo propio, probablemente procesando imágenes).
 - **Arranque en frío**: tras 20 minutos sin uso, el contenedor de visión tarda unos **70 s** en tener sus
   modelos en memoria (medido en staging; pico de 5 GiB de sus 12). Las peticiones esperan a que termine. La
   API despierta en unos 7 s. La primera importación tras un rato sin uso tarda por tanto un minuto más.
