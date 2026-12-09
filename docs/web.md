@@ -1,6 +1,6 @@
 # Sitio web público (apps/web)
 
-La web de DressIt: la portada con el armario en 3D, soporte, preguntas frecuentes, suscripciones y las
+La web de DressIt: la portada con el perchero de ropa, soporte, preguntas frecuentes, suscripciones y las
 páginas legales que pide el App Store (privacidad, condiciones, eliminar la cuenta). Estática, varias
 páginas, en español. Lo que queda por cerrar con un abogado: [legal-pendiente.md](legal-pendiente.md).
 
@@ -12,7 +12,7 @@ páginas, en español. Lo que queda por cerrar con un abogado: [legal-pendiente.
 | `/privacy/` | Política de privacidad (URL de privacidad de App Store Connect) |
 | `/terms/` | Condiciones de uso (EULA propio, si se usa) |
 | `/delete-account/` | Cómo borrar la cuenta (lo exige Apple para apps con registro) |
-| `/credits/` | Autores y licencias de fotos, texturas y tipografías |
+| `/credits/` | Autores y licencias de fotos y tipografías |
 
 ## Ejecutar
 
@@ -25,11 +25,13 @@ pnpm --filter @dressit/web typecheck
 pnpm --filter @dressit/web test
 ```
 
-Vite + TypeScript + three.js, sin framework. Las cabeceras, el pie y los valores de `src/config.ts` se
-escriben en el HTML al construir (marcadores `<!-- @nombre -->`, `src/site.ts`), así que todo el texto se
-lee sin JavaScript. El único JavaScript es la portada: el armario 3D se descarga solo en ordenadores con
-WebGL2, más de 4 núcleos, una ventana de al menos 900×560 y sin «reducir movimiento». En móviles y en el
-resto se ve `public/hero-poster.webp`, una imagen fija de la misma escena.
+Vite + TypeScript, sin framework. Las cabeceras, el pie y los valores de `src/config.ts` se escriben en el
+HTML al construir (marcadores `<!-- @nombre -->`, `src/site.ts`), así que todo el texto se lee sin
+JavaScript. La portada abre con un perchero de fotos reales de ropa en percha, de perfil; al pasar el
+ratón (o tocar en el móvil) la prenda gira de frente y su percha se balancea. El perchero se escribe al
+construir (`src/hero/rail.ts`, datos en `src/home-data.ts`) y gira solo con CSS; `src/hero/rail-client.ts`
+añade el toque, las flechas y el pie con el nombre. Con «reducir movimiento» la prenda cambia sin giro ni
+balanceo.
 
 ## Desplegar
 
@@ -114,16 +116,25 @@ Las imágenes están en `apps/web/public/img/` en WebP y salen de `docs/evidence
 pruebas de generación). Solo se usan imágenes propias de la app; nunca fotos de tiendas.
 
 - Capturas (`screen-*.webp`): captura del simulador o del iPhone, 598×1300 o proporción 9:19,5, sin
-  barras de herramientas de desarrollo. `cwebp -q 80 captura.png -o apps/web/public/img/screen-inicio-tiempo.webp`.
+  barras de herramientas de desarrollo, con la cuenta de capturas (`SCREENS_ACCOUNT_*` en `.env`) y solo
+  prendas con su foto de estudio elegida: ningún recorte de la foto original en pantalla.
+  `sips -z 1300 598 captura.png --out c.png && cwebp -q 80 c.png -o apps/web/public/img/screen-inicio-tiempo.webp`.
+  Si cambian las prendas que se ven, actualiza su entrada en `/credits/`.
   El marco del iPhone se dibuja con CSS (`.phone`), no hay imágenes de dispositivos de Apple.
-- Antes y después, probador y armario (`cardigan-*`, `vaquero-*`, `probador-*`, `tile-*`): recortes de
-  `docs/evidence/generacion/`. Mantén las proporciones (las fichas del armario son 4:5).
+- Antes y después y probador (`cardigan-*`, `vaquero-*`, `probador-*`): recortes de
+  `docs/evidence/generacion/`.
+- Fotos de estudio de «Del perchero a tu bolsillo» (`img/studio/`): las fotos de estudio que la app hizo
+  para la cuenta de capturas, sin fondo, en WebP. Tamaños y nombres en `src/home-data.ts` (`STUDIO`).
+- Perchero (`img/rail/<prenda>-side.webp` y `-front.webp`): fotos de cada prenda en percha, de perfil y de
+  frente, hechas con el mismo generador de fotos de estudio (FLUX.2 klein 4B en el servidor MLX) a partir
+  de las fotos con licencia abierta del conjunto de pruebas, recortadas con el servicio de visión
+  (`/v1/matte` con `studio=true`, más el gancho recuperado del fondo) y a la misma altura las dos vistas.
+  Se guardan al doble de su tamaño en CSS; `RAIL` en `src/home-data.ts` lleva el tamaño y la posición
+  del gancho de cada vista.
 - Si una imagen nueva parte de una foto de terceros, añade su autor y licencia en `/credits/`.
-- La portada fija y la imagen para compartir se generan desde la propia escena: abre `/?still` (solo la
-  escena, sin texto, a 1600×1200 con `deviceScaleFactor` 2 y viewport 800×600) y captura el canvas para
-  `hero-poster.webp` (y su versión de 960 px), y la portada a 1440×756 reducida a 1200×630 para `og.jpg`.
+- La imagen para compartir (`og.jpg`, 1200×630) es un recorte del perchero en una captura de la portada a
+  1440×1000 con «reducir movimiento».
 
-Las texturas de tela son CC0 de ambientCG: [`public/textures/LICENSES.md`](../apps/web/public/textures/LICENSES.md).
 Las tipografías (Instrument Sans e Instrument Serif, OFL) se sirven desde el propio dominio.
 
 ## Sin cookies

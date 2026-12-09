@@ -1,6 +1,6 @@
 # @dressit/web
 
-DressIt's public website: the home page with the 3D wardrobe, support, FAQ, subscriptions, and the legal
+DressIt's public website: the home page with its clothes rail, support, FAQ, subscriptions, and the legal
 pages the App Store needs (privacy, terms, account deletion). Static, multi-page, Spanish.
 
 ```bash
@@ -35,9 +35,8 @@ When the app is published:
 - `index.html`, `<route>/index.html`, `404.html`: the pages. Shared parts and values are written in at
   build time from `<!-- @name -->` markers (`src/site.ts`, `src/partials/`), so every page reads without
   JavaScript.
-- `src/hero/`: the 3D rail. `cloth.ts` is the Verlet cloth, `garments.ts` the five patterns and their
-  painted details, `scene.ts` the three.js scene, pointer and scroll. It only loads on desktop-class
-  devices (`canRunLiveHero` in `src/main.ts`); everyone else gets `public/hero-poster*.webp`, a still of
-  the same scene.
+- `src/hero/`: the clothes rail on the home page. `rail.ts` writes its markup at build time from
+  `src/home-data.ts` (photos of garments on hangers, side and front, in `public/img/rail/`), so it shows and
+  turns with CSS alone; `rail-client.ts` adds touch, the arrows and the caption.
 - `public/img/`: app screenshots and evidence images, from `docs/evidence/`.
-- `public/textures/`: CC0 fabric textures, see `LICENSES.md` there.
+- `public/img/studio/`: studio photos made by the app, shown under the rail.
