@@ -47,4 +47,4 @@ example
 /.ios-dev.*
 
 # Simulator builds for checking the UI (Release, bundled JS)
-/build-sim
+/build-sim*
