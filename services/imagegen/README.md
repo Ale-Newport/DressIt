@@ -58,7 +58,11 @@ sin ComfyUI (~36 GB en total):
   VLM en ~5 s): la API lo pide antes de que ComfyUI haga una foto en máxima calidad, porque los dos servidores
   no caben a la vez en 64 GB.
 - `MLX_WIRED_GB` (40) deja klein y el VLM fijos en la memoria de la GPU: sin él, macOS sacaba el modelo
-  parado y la primera llamada tras cambiar de modelo tardaba 8 s más (0 = sin límite).
+  parado y la primera llamada tras cambiar de modelo tardaba 8 s más (0 = sin límite). macOS quita esa
+  fijación ~2 s después de que la GPU se para, así que el servidor pone
+  `MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS=1000` y MLX la renueva cada segundo; sin eso, con el Mac sin
+  memoria libre, los modelos acababan comprimidos o en swap al poco rato parados
+  ([docs/foto-catalogo.md](../../docs/foto-catalogo.md), «Cuello de botella»).
 - `MLX_VLM` elige el modelo de visión y lenguaje (`none` lo desactiva); `MLX_QUANTIZE=8` cuantiza klein.
 - `MLX_SMALL_DECODER=1` usa el decodificador pequeño de FLUX.2 y `MLX_LORA_PATHS` / `MLX_LORA_SCALES` cargan LoRAs en
   klein (rutas o repos de Hugging Face, separados por comas). Apagados: en este Mac no aceleraron sin perder
