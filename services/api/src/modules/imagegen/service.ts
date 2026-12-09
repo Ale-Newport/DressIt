@@ -21,6 +21,7 @@ import { ComfyError } from './generator.ts';
 import { checkWorn, createBase, failBase, listBases, runSequential, runViewJob, wornFidelity, type OutfitPiece } from './avatar.ts';
 import { buildTryonPrompt, tryonLabel } from './tryon-prompt.ts';
 import { localVlm } from '../catalog-photo/service.ts';
+import { requirePremium, requireQuota } from '../billing/service.ts';
 import { englishLabel } from '../catalog-photo/prompt.ts';
 
 /** Categories never rendered on a person (swimwear): avatars are always fully clothed. */
@@ -140,6 +141,10 @@ async function garmentCutout(trx: Tx, garmentId: string) {
 
 
 export async function createAvatarJob(ctx: AppContext, trx: Tx, userId: string, outfitId: string, opts: { baseId?: string; method?: 'fast' | 'sequential' | 'joint' } = {}): Promise<string> {
+  // Here, not in the route: every try-on (the button and the calendar's automatic ones) is Premium and
+  // counts against the month's allowance.
+  await requirePremium(ctx, trx, 'tryOn');
+  await requireQuota(ctx, trx, 'tryOn');
   await requireConsent(trx, 'ai_image_generation');
   await requireConsent(trx, 'avatar');
   const profile = await trx.selectFrom('avatar_profiles').selectAll().executeTakeFirst();

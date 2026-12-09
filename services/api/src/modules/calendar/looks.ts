@@ -28,6 +28,7 @@ import { badRequest, notFound } from '../../lib/errors.ts';
 import { localVlm } from '../catalog-photo/service.ts';
 import { dHash } from '../images/service.ts';
 import { createAvatarJob } from '../imagegen/service.ts';
+import { hasQuota, planStatus } from '../billing/service.ts';
 import { loadOutfitDtos, todayIn } from '../outfits/service.ts';
 import { garmentSelect } from '../wardrobe/service.ts';
 import { imageRef, toGarmentDto, type GarmentRow } from '../wardrobe/mappers.ts';
@@ -467,6 +468,8 @@ async function scheduleRender(ctx: AppContext, userId: string, candidates: Calen
         .executeTakeFirst();
       if (busy) return null;
       if ((await autoRendersToday(trx, Date.now())) >= DAILY_AUTO_RENDERS) return null;
+      // Try-on is Premium and metered: without it the calendar shows the looks without renders.
+      if (!(await planStatus(ctx, trx)).features.tryOn || !(await hasQuota(ctx, trx, 'tryOn')).ok) return null;
       try {
         const id = await createAvatarJob(ctx, trx, userId, next.outfitId, { method: 'fast' });
         await trx

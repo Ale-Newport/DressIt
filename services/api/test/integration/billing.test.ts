@@ -4,6 +4,7 @@ import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expressStudio } from '../../src/modules/catalog-photo/service.ts';
+import { addDays, drainCalendarWork, resetCalendarState } from '../../src/modules/calendar/looks.ts';
 import { catalogState, multipart, registerUser, setupApp, testImage, type TestApp } from './helpers.ts';
 
 /** DressIt Free and Premium as the cloud runs them: billing enforced, the plan set only by RevenueCat's webhook. */
@@ -162,5 +163,45 @@ describe('express studio preview (one paid AI call per import in the cloud)', ()
     expect((await plan(u.auth)).usage.studioPhoto).toEqual({ used: 1, limit: 1 });
     expect(await expressStudio(withAi(), u.id, photo, imageId)).toBeNull();
     expect(calls).toBe(1);
+  });
+});
+
+describe('calendar try-on renders', () => {
+  it('are Premium like the try-on button: a Free calendar queues none', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'avatar');
+    await consent(u.auth, 'ai_image_generation');
+    const up = async (kind: string, color: { r: number; g: number; b: number }) => {
+      const m = multipart(await testImage(color), { kind });
+      return (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...m.headers }, payload: m.payload })).json().imageId as string;
+    };
+    await t.app.inject({ method: 'PUT', url: '/v1/me/avatar', headers: u.auth, payload: { faceImageId: await up('self_face', { r: 200, g: 170, b: 150 }), bodyImageId: await up('self_body', { r: 235, g: 230, b: 225 }), attestedSelf: true, attestedAdult: true } });
+    const photo = multipart(await testImage({ r: 120, g: 120, b: 120 }), { kind: 'garment_photo' });
+    const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...photo.headers }, payload: photo.payload })).json();
+    const job = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: u.auth, payload: { imageIds: [img.imageId], mode: 'multi', source: 'camera' } })).json();
+    await t.queue.drain();
+    const done = (await t.app.inject({ method: 'GET', url: `/v1/imports/${job.id}`, headers: u.auth })).json();
+    const garments = [];
+    for (const d of done.detections) garments.push((await t.app.inject({ method: 'POST', url: `/v1/imports/${job.id}/detections/${d.id}/accept`, headers: u.auth, payload: {} })).json());
+    const outfit = (await t.app.inject({ method: 'POST', url: '/v1/outfits', headers: u.auth, payload: { items: [{ slot: 'base', garmentId: garments[0].id }] } })).json().id;
+    const looks = (today: string) => t.app.inject({ method: 'GET', url: `/v1/calendar/looks?from=${today}&to=${addDays(today, 6)}`, headers: u.auth });
+    const today = (await t.app.inject({ method: 'GET', url: '/v1/calendar/looks?from=2026-01-01&to=2026-01-01', headers: u.auth })).json().today as string;
+    await t.app.inject({ method: 'POST', url: '/v1/planner', headers: u.auth, payload: { date: today, outfitId: outfit } });
+    catalogState.mlxTryon = await sharp({ create: { width: 320, height: 480, channels: 3, background: { r: 60, g: 60, b: 60 } } }).png().toBuffer();
+    resetCalendarState();
+    const renders = async () => asAdmin(async (c) => (await c.query(`select count(*)::int as n from generation_jobs where user_id = $1 and kind = 'avatar'`, [u.id])).rows[0]!.n);
+    try {
+      expect((await looks(today)).statusCode).toBe(200);
+      await drainCalendarWork();
+      expect(await renders()).toBe(0);
+      // Premium: the same calendar renders today's look.
+      await hook({ id: `evt-${u.id}-cal`, type: 'INITIAL_PURCHASE', app_user_id: u.id, expiration_at_ms: Date.now() + 86_400_000, entitlement_ids: ['premium'], environment: 'PRODUCTION' });
+      resetCalendarState();
+      await looks(today);
+      await drainCalendarWork();
+      expect(await renders()).toBe(1);
+    } finally {
+      catalogState.mlxTryon = null;
+    }
   });
 });
