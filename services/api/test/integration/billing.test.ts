@@ -225,3 +225,20 @@ describe('monthly allowances under parallel requests', () => {
     expect((await plan(u.auth)).usage.studioPhoto).toEqual({ used: 1, limit: 1 });
   });
 });
+
+describe('RevenueCat events that are not purchases', () => {
+  it('grant nothing, and a transfer takes Premium from the account it left', async () => {
+    const u = await registerUser(t);
+    for (const type of ['EXPERIMENT_ENROLLMENT', 'INVOICE_ISSUANCE', 'VIRTUAL_CURRENCY_TRANSACTION', 'SUBSCRIBER_ALIAS']) {
+      expect((await hook({ id: `evt-${u.id}-${type}`, type, app_user_id: u.id, environment: 'PRODUCTION' })).json()).toEqual({ applied: false });
+    }
+    // A purchase whose product is not attached to the premium entitlement grants nothing either.
+    await hook({ id: `evt-${u.id}-noent`, type: 'INITIAL_PURCHASE', app_user_id: u.id, expiration_at_ms: Date.now() + 86_400_000, environment: 'PRODUCTION' });
+    expect((await plan(u.auth)).plan).toBe('free');
+    await hook({ id: `evt-${u.id}-buy`, type: 'INITIAL_PURCHASE', app_user_id: u.id, expiration_at_ms: Date.now() + 86_400_000, entitlement_ids: ['premium'], environment: 'PRODUCTION' });
+    expect((await plan(u.auth)).plan).toBe('premium');
+    const other = await registerUser(t);
+    expect((await hook({ id: `evt-${u.id}-tr`, type: 'TRANSFER', transferred_from: [u.id], transferred_to: [other.id], environment: 'PRODUCTION' })).json()).toEqual({ applied: true });
+    expect((await plan(u.auth)).plan).toBe('free');
+  });
+});

@@ -27,8 +27,12 @@ StoreKit a través de RevenueCat. Sin productos configurados no se ofrece ningun
 1. La app inicia sesión en RevenueCat con el id de la cuenta de DressIt (el de Supabase).
 2. Al comprar, renovar, cancelar, reembolsar o caducar, RevenueCat llama a `POST /v1/webhooks/revenuecat`
    con la cabecera Authorization configurada (`REVENUECAT_WEBHOOK_AUTH`, comparada en tiempo constante).
-3. Cada evento se aplica una sola vez (`billing_events`). Si está `REVENUECAT_SECRET_KEY`, el servidor
-   consulta a RevenueCat el estado del cliente, como recomienda su documentación; si no, lo deduce del evento.
+3. Cada evento se aplica una sola vez (`billing_events`) y solo cuentan los de suscripción (compra,
+   renovación, cancelación, caducidad, reembolso, transferencia…): un evento de experimento, factura o
+   moneda virtual no cambia nada. Si está `REVENUECAT_SECRET_KEY` (recomendado), el servidor consulta a
+   RevenueCat el estado del cliente, como aconseja su documentación; si no, lo deduce del evento y solo da
+   Premium si el evento nombra el entitlement `premium`. Una transferencia (restaurar en otra cuenta) quita
+   Premium a la cuenta de origen; sin la clave, la de destino lo recibe con el siguiente evento.
 4. `apply_subscription()` (SECURITY DEFINER) guarda el estado en `subscriptions` y `users.plan`. La API
    no tiene permiso para escribir en esas tablas de ninguna otra forma.
 5. `GET /v1/me/plan` devuelve el plan, el uso del mes y qué funciones están abiertas.

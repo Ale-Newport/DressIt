@@ -2,7 +2,7 @@ import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from 'jose';
 import { describe, expect, it } from 'vitest';
 import type { AppContext } from '../../src/context.ts';
 import { SupabaseAuth } from '../../src/lib/supabase-auth.ts';
-import { eventUserId, fetchSubscriber, handleRevenueCatWebhook, isActive, stateFromEvent } from '../../src/modules/billing/service.ts';
+import { eventUserId, eventUserIds, fetchSubscriber, handleRevenueCatWebhook, isActive, stateFromEvent } from '../../src/modules/billing/service.ts';
 
 const USER = '0b6c2a3e-6a43-4c55-9a5c-2f1d0c8b7e11';
 const NOW = Date.parse('2026-12-09T12:00:00Z');
@@ -21,6 +21,8 @@ describe('subscription state', () => {
     expect(eventUserId({ app_user_id: USER })).toBe(USER);
     expect(eventUserId({ app_user_id: '$RCAnonymousID:abc', aliases: ['$RCAnonymousID:abc', USER] })).toBe(USER);
     expect(eventUserId({ app_user_id: '$RCAnonymousID:abc' })).toBeNull();
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    expect(eventUserIds({ type: 'TRANSFER', transferred_from: [USER, '$RCAnonymousID:x'], transferred_to: [OTHER] })).toEqual([USER, OTHER]);
   });
 
   it('turns events into a state: purchase, cancellation, refund, expiration, other entitlement', () => {
@@ -30,6 +32,8 @@ describe('subscription state', () => {
     expect(stateFromEvent({ ...base, type: 'CANCELLATION', cancel_reason: 'CUSTOMER_SUPPORT' }, NOW)).toMatchObject({ active: false });
     expect(stateFromEvent({ ...base, type: 'EXPIRATION', expiration_at_ms: NOW - day }, NOW)).toMatchObject({ active: false, willRenew: false });
     expect(stateFromEvent({ ...base, type: 'INITIAL_PURCHASE', entitlement_ids: ['other'] }, NOW)).toMatchObject({ active: false });
+    // An event without the entitlement list (experiments, invoices, virtual currency…) grants nothing.
+    for (const entitlement_ids of [undefined, null, []]) expect(stateFromEvent({ ...base, type: 'INITIAL_PURCHASE', entitlement_ids }, NOW)).toMatchObject({ active: false });
   });
 
   it("acts on RevenueCat's own record of the customer", async () => {

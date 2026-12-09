@@ -104,7 +104,17 @@ interface RevenueCatEvent {
   environment?: string;
   cancel_reason?: string;
   entitlement_ids?: string[] | null;
+  /** TRANSFER: the App User IDs the purchases moved from and to (a restore on another account). */
+  transferred_from?: string[];
+  transferred_to?: string[];
 }
+
+/**
+ * Events that say something about a customer's subscription. The rest (TEST, experiment enrolments,
+ * invoices, virtual currency, aliases) change nothing: some carry no entitlement list at all.
+ */
+const SUBSCRIPTION_EVENTS = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'CANCELLATION', 'UNCANCELLATION', 'NON_RENEWING_PURCHASE', 'SUBSCRIPTION_PAUSED', 'EXPIRATION', 'BILLING_ISSUE', 'PRODUCT_CHANGE', 'SUBSCRIPTION_EXTENDED', 'TEMPORARY_ENTITLEMENT_GRANT', 'REFUND_REVERSED', 'TRANSFER']);
+const ENDED: SubscriptionState = { active: false, expiresAt: null, willRenew: false, productId: null, store: null };
 
 export interface SubscriptionState {
   active: boolean;
@@ -121,12 +131,20 @@ export function eventUserId(e: RevenueCatEvent): string | null {
   return [e.app_user_id, e.original_app_user_id, ...(e.aliases ?? [])].find((id): id is string => typeof id === 'string' && UUID.test(id)) ?? null;
 }
 
+/** Every DressIt account an event is about: the buyer, or for a TRANSFER both sides. */
+export function eventUserIds(e: RevenueCatEvent): string[] {
+  if (e.type === 'TRANSFER') return [...new Set([...(e.transferred_from ?? []), ...(e.transferred_to ?? [])].filter((id) => UUID.test(id)))];
+  const id = eventUserId(e);
+  return id ? [id] : [];
+}
+
 /** Premium as an event alone says it (used when the REST API is not configured). */
 export function stateFromEvent(e: RevenueCatEvent, now = Date.now()): SubscriptionState {
   const expiresAt = typeof e.expiration_at_ms === 'number' ? new Date(e.expiration_at_ms) : null;
   const refunded = e.type === 'CANCELLATION' && e.cancel_reason === 'CUSTOMER_SUPPORT';
   const ended = e.type === 'EXPIRATION' || refunded;
-  const premium = e.entitlement_ids == null || e.entitlement_ids.includes(PREMIUM_ENTITLEMENT);
+  // Only an event that names the premium entitlement grants it; one without the list grants nothing.
+  const premium = Array.isArray(e.entitlement_ids) && e.entitlement_ids.includes(PREMIUM_ENTITLEMENT);
   return {
     active: premium && !ended && (expiresAt === null || expiresAt.getTime() > now),
     expiresAt,
@@ -175,16 +193,26 @@ export async function handleRevenueCatWebhook(ctx: AppContext, authorization: st
   const e = ((body ?? {}) as { event?: RevenueCatEvent }).event;
   if (!e?.id || !e.type) throw new AppError(400, 'bad_request', 'Evento no válido.');
   if (e.environment === 'SANDBOX' && !ctx.cfg.REVENUECAT_ACCEPT_SANDBOX) return { applied: false };
-  const userId = eventUserId(e);
+  const users = SUBSCRIPTION_EVENTS.has(e.type) ? eventUserIds(e) : [];
   // Each delivery is applied once (RevenueCat retries until it gets a 200). RevenueCat is asked before the
   // transaction; the event is recorded in the same transaction as its effect, so a failure is retried.
   const seen = await ctx.db.selectFrom('billing_events').select('id').where('id', '=', e.id).executeTakeFirst();
   if (seen) return { applied: false };
-  const s = userId && e.type !== 'TEST' ? (ctx.cfg.REVENUECAT_SECRET_KEY ? await fetchSubscriber(ctx.cfg.REVENUECAT_SECRET_KEY, userId, fetcher) : stateFromEvent(e)) : null;
+  const key = ctx.cfg.REVENUECAT_SECRET_KEY;
+  const states: Array<[string, SubscriptionState]> = [];
+  for (const id of users) {
+    if (key) states.push([id, await fetchSubscriber(key, id, fetcher)]);
+    // Without the REST API a transfer is only safe one way: the accounts it left lose Premium.
+    else if (e.type === 'TRANSFER') {
+      if (e.transferred_from?.includes(id)) states.push([id, ENDED]);
+    } else states.push([id, stateFromEvent(e)]);
+  }
   const applied = await ctx.db.transaction().execute(async (trx) => {
-    const fresh = await trx.insertInto('billing_events').values({ id: e.id!, user_id: userId, type: e.type! }).onConflict((oc) => oc.column('id').doNothing()).returning('id').executeTakeFirst();
-    if (!fresh || !userId || !s) return false;
-    await sql`select apply_subscription(${userId}::uuid, ${s.active}, ${s.expiresAt}, ${s.willRenew}, ${s.productId}, ${s.store}, ${e.environment === 'SANDBOX' ? 'SANDBOX' : 'PRODUCTION'})`.execute(trx);
+    const fresh = await trx.insertInto('billing_events').values({ id: e.id!, user_id: users[0] ?? null, type: e.type! }).onConflict((oc) => oc.column('id').doNothing()).returning('id').executeTakeFirst();
+    if (!fresh || !states.length) return false;
+    for (const [id, s] of states) {
+      await sql`select apply_subscription(${id}::uuid, ${s.active}, ${s.expiresAt}, ${s.willRenew}, ${s.productId}, ${s.store}, ${e.environment === 'SANDBOX' ? 'SANDBOX' : 'PRODUCTION'})`.execute(trx);
+    }
     return true;
   });
   return { applied };
