@@ -1243,6 +1243,31 @@ async function settleGarmentPhoto(ctx: AppContext, userId: string, jobId: string
   });
 }
 
+/**
+ * A studio photo just drawn, shown at once as the job's preview while it is checked (~25 s on the cloud's
+ * CPU, where the user used to wait for it): on its studio grey, uncut, as the app already shows a preview it
+ * could not cut, and labelled a preview there. It replaces the express one, on the garment too when the
+ * garment shows it (quick import). The checked photo, cut out and colour-matched, takes its place when it
+ * passes; otherwise settleGarmentPhoto puts the user's photo back, as for any preview.
+ */
+async function showUnchecked(ctx: AppContext, userId: string, jobId: string, image: Buffer, model: string, previous: StoredPreview | null, info: Pick<StoredPreview, 'ms' | 'generationMs' | 'name'>): Promise<StoredPreview | null> {
+  return withUser(ctx.db, userId, async (trx) => {
+    const job = await trx.selectFrom('catalog_photo_jobs').select(['garment_id', 'source_image_id']).where('id', '=', jobId).where('status', 'in', [...ACTIVE]).executeTakeFirst();
+    if (!job) return previous; // cancelled meanwhile: nothing to show
+    const imageId = await storeGenerated(ctx, trx, userId, image, 'studio', { model, garmentId: null, parentImageId: job.source_image_id });
+    const next: StoredPreview = { imageId, model, ...info };
+    await trx
+      .updateTable('catalog_photo_jobs')
+      .set({ generation: sql`coalesce(generation, '{}'::jsonb) || ${JSON.stringify({ preview: next })}::jsonb` })
+      .where('id', '=', jobId)
+      .execute();
+    if (job.garment_id && previous) {
+      await trx.updateTable('garments').set({ primary_image_id: imageId }).where('id', '=', job.garment_id).where('primary_image_id', '=', previous.imageId).execute();
+    }
+    return next;
+  });
+}
+
 async function storePackshot(ctx: AppContext, userId: string, jobId: string, m: Material, image: Buffer, model: string): Promise<string> {
   return withUser(ctx.db, userId, async (trx) => {
     const fresh = await trx.selectFrom('catalog_photo_jobs').select('garment_id').where('id', '=', jobId).executeTakeFirst();
@@ -1349,7 +1374,8 @@ async function nameGarment(ctx: AppContext, m: Material): Promise<GarmentName | 
 
 async function generate(ctx: AppContext, userId: string, m: Material, recognised: Recognised, matches: StoredMatch[], official: StoredMatch | null) {
   const id = m.job.id;
-  const preview = ((m.job.generation as GenerationState) ?? {}).preview ?? null;
+  // The express preview, then each photo drawn here while it is checked (showUnchecked).
+  let preview = ((m.job.generation as GenerationState) ?? {}).preview ?? null;
   const finish = async (status: 'ready' | 'needs_user', message: string, generation: GenerationState) => {
     if (!(await update(ctx, userId, id, { status, stage: null, message, generation: { ...generation, preview }, finished_at: new Date() }))) return;
     businessEvents.inc({ event: 'catalog_photo', outcome: status });
@@ -1501,6 +1527,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
     const tone = ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio' ? null : await fixDarkGarmentTone(m.cutout, out.image).catch(() => null);
     if (tone) out = { ...out, image: tone.image };
     const timings: NonNullable<StoredAttempt['timings']> = { generateMs: Date.now() - t0, ...(out.seconds ? { generatorMs: Math.round(out.seconds * 1000) } : {}) };
+    if (studio) preview = await showUnchecked(ctx, userId, id, out.image, out.model, preview, { ms: Date.now() - t0, generationMs: timings.generatorMs ?? null, name: name?.name ?? preview?.name ?? '' }).catch(() => preview);
     await update(ctx, userId, id, { stage: { step: 3, total: 3, label: 'Comprobando que es fiel a tu prenda…' } });
     let check: CatalogCheckResult;
     const tCheck = Date.now();

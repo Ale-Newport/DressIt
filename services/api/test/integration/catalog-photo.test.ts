@@ -21,7 +21,7 @@ afterAll(async () => {
   await t?.close();
 });
 beforeEach(() => {
-  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [], studioMattes: 0, studioMatteDown: false });
+  Object.assign(catalogState, { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, presentationCode: undefined, fidelityCode: undefined, ocr: '', generatorAvailable: true, vlm: null, mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [], studioMattes: 0, studioMatteDown: false, onCheck: undefined });
 });
 
 type Auth = Record<string, string>;
@@ -399,6 +399,29 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     expect(g.image.id).toBe(cp.generated.id);
     expect(g.studio ?? null).toBeNull();
     expect((await getJob(u.auth, det.catalogPhoto.id)).choice).toBe('generated');
+  });
+
+  it('shows the final photo as soon as it is drawn, as a preview while it is checked (2026-12-09)', async () => {
+    // The check takes ~25 s on the cloud's CPU: the user should not wait for it to see the photo.
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.mlxEdit = await ovalStudioPhoto();
+    catalogState.outputs = [await packshot()];
+    const seen: Array<{ status: string; previewBy: string | null }> = [];
+    catalogState.onCheck = async (kind) => {
+      if (kind !== 'studio') return;
+      const row = await asAdmin(async (c) => (await c.query<{ status: string; preview: string | null }>(`select status, generation->'preview'->>'imageId' as preview from catalog_photo_jobs where user_id = $1`, [u.id])).rows[0]!);
+      const by = row.preview ? await asAdmin(async (c) => (await c.query<{ generated_by: string }>(`select generated_by from garment_images where id = $1`, [row.preview])).rows[0]?.generated_by ?? null) : null;
+      seen.push({ status: row.status, previewBy: by });
+    };
+    const imp = await importPhoto(u.auth);
+    // While the final photo was checked, the job showed that photo (not the express one), still as a preview.
+    expect(seen).toEqual([{ status: 'generating', previewBy: 'fake-packshot' }]);
+    // Once it passed, everything ends as before: the checked photo, no preview left.
+    const cp = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+    expect(cp).toMatchObject({ status: 'ready', preview: null });
+    expect(cp.generated.generatedBy).toBe('fake-packshot');
   });
 
   it('shows the preview uncut, on its grey, when the vision service cannot cut it out', async () => {

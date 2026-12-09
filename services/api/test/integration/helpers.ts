@@ -238,6 +238,7 @@ export function fakeVision(): VisionClient {
      */
     async catalogCheck(reference: Buffer, candidate: Buffer, opts: { kind: 'generated' | 'studio' | 'official'; category?: string | null }) {
       catalogState.checks.push(opts.kind === 'studio' ? 'generated' : opts.kind);
+      await catalogState.onCheck?.(opts.kind);
       const generated = opts.kind !== 'official';
       const mean = async (b: Buffer) => (await sharp(b).flatten({ background: '#ffffff' }).stats()).channels.slice(0, 3).map((c) => c.mean);
       const [a, b] = await Promise.all([mean(reference), mean(candidate)]);
@@ -337,6 +338,8 @@ export const catalogState: {
   /** Studio photos the vision service cut out (`/v1/matte` studio), and whether it fails to. */
   studioMattes?: number;
   studioMatteDown?: boolean;
+  /** Called as each catalogue check starts, to look at what the user sees while it runs. */
+  onCheck?: (kind: string) => Promise<void>;
 } = { results: [], searches: [], outputs: [], prompts: [], checks: [], failPresentation: 0, failFidelity: 0, ocr: '', generatorAvailable: true, vlm: null, mlxTryon: null, mlxTryonCalls: [], mlxEdit: null, mlxEditPrompts: [], maxAvailable: true, maxOutputs: [], maxPrompts: [], gpuEvents: [] };
 
 /** The MLX server's HTTP contract, answered from `catalogState.vlm` (503 while it is null). */
