@@ -114,8 +114,14 @@ Supabase.
   los 35 días. La clave privada de `age` la guardas tú fuera de línea; sin ella nadie puede leer las copias.
 - **Imágenes**: R2 replica los datos dentro de la jurisdicción UE. Para una copia en otro sitio, ejecuta
   `scripts/cloud/backup.sh` contra una sincronización local.
-- **Restaurar**: `age -d -i clave.txt copia.dump.age > copia.dump && pg_restore --no-owner -d <url> copia.dump`.
-  `backup.sh` comprueba cada copia local restaurándola en una base temporal.
+- **Cada noche se guardan dos archivos**: `dressit-<fecha>.dump.age` (los datos de la app) y
+  `auth-dressit-<fecha>.dump.age` (las cuentas de Supabase Auth: `auth.users` y `auth.identities`). Sin el
+  segundo, un proyecto restaurado daría a cada usuario una cuenta nueva y vacía.
+- **Restaurar** en un proyecto nuevo: primero las cuentas, después los datos.
+  `age -d -i clave.txt auth-….dump.age > auth.dump && pg_restore --data-only --no-owner -d <url> auth.dump`, y
+  `age -d -i clave.txt dressit-….dump.age > copia.dump && pg_restore --no-owner -d <url> copia.dump`.
+  **Sin probar contra Supabase**: haz una restauración de prueba en un proyecto de staging antes de depender
+  de ella. `backup.sh` comprueba cada copia local restaurándola en una base temporal.
 
 ## 7. Observabilidad
 

@@ -2,7 +2,8 @@
 # "Copias de seguridad"). Independent of Supabase's own backups, so a deleted project can be restored.
 #
 # Secrets (environment `backup`):
-#   BACKUP_DB_URL          Supabase session pooler (port 5432) as postgres, read-only use
+#   BACKUP_DB_URL          Supabase session pooler (port 5432) as postgres: pg_dump must read every row past
+#                          RLS (FORCE on every user table); the job only reads
 #   R2_BACKUP_ACCESS_KEY_ID / R2_BACKUP_SECRET_ACCESS_KEY   R2 token limited to the dressit-backups bucket
 # Variables:
 #   BACKUP_AGE_RECIPIENT   age public key (age1…); its private key stays offline with the owner
@@ -46,9 +47,16 @@ jobs:
           # A readable archive with every table in it, or no upload.
           tables=$(/usr/lib/postgresql/17/bin/pg_restore -l "$name" | grep -c ' TABLE DATA public ')
           [ "$tables" -ge 40 ] || { echo "only $tables tables in the dump"; exit 1; }
-          age -r "$RECIPIENT" -o "$name.age" "$name"
-          shred -u "$name"
-          sha256sum "$name.age" > "$name.age.sha256"
-          aws s3 cp --endpoint-url "$ENDPOINT" "$name.age" "s3://dressit-backups/db/$name.age"
-          aws s3 cp --endpoint-url "$ENDPOINT" "$name.age.sha256" "s3://dressit-backups/db/$name.age.sha256"
-          echo "$tables tables → dressit-backups/db/$name.age"
+          # The accounts too: users.id is the Supabase Auth user id, so without auth.users and auth.identities
+          # (Apple sign-ins) a restored project would give returning users new, empty accounts.
+          auth="auth-$name"
+          /usr/lib/postgresql/17/bin/pg_dump -Fc --data-only --table auth.users --table auth.identities --file "$auth" "$BACKUP_DB_URL"
+          [ "$(/usr/lib/postgresql/17/bin/pg_restore -l "$auth" | grep -c ' TABLE DATA auth ')" -eq 2 ] || { echo "auth tables missing from the dump"; exit 1; }
+          for f in "$name" "$auth"; do
+            age -r "$RECIPIENT" -o "$f.age" "$f"
+            shred -u "$f"
+            sha256sum "$f.age" > "$f.age.sha256"
+            aws s3 cp --endpoint-url "$ENDPOINT" "$f.age" "s3://dressit-backups/db/$f.age"
+            aws s3 cp --endpoint-url "$ENDPOINT" "$f.age.sha256" "s3://dressit-backups/db/$f.age.sha256"
+          done
+          echo "$tables tables + accounts → dressit-backups/db/$name.age, $auth.age"
