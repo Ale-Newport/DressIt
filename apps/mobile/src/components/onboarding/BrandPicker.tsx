@@ -5,7 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Button, Icon, Text, TextField } from '@/components/ui';
 import { radius, space, useTheme } from '@/theme';
 
-import { brandInitials, brandKey, brandLogoUrl, findBrand, searchBrands, toggleBrand } from './brands';
+import { brandInitials, brandKey, findBrand, searchBrands, toggleBrand } from './brands';
 import { PopPressable } from './Pop';
 
 export interface BrandPickerProps {
@@ -15,36 +15,17 @@ export interface BrandPickerProps {
 }
 
 /**
- * Brand logo from the favicon service, cached in memory and on disk. Falls back to the brand's
- * initials in bold type when it fails to load or the service only has a tiny icon.
+ * The brand as a typographic tile (its initials in bold type). No remote logo: fetching one from a favicon
+ * service would send the user's IP address and the brands they browse to a third party (Google).
  */
-export function BrandLogo({ name, domain, size = 40 }: { name: string; domain?: string | null; size?: number }) {
+export function BrandLogo({ name, size = 40 }: { name: string; domain?: string | null; size?: number }) {
   const { colors } = useTheme();
-  const [failed, setFailed] = useState(!domain);
-  if (failed || !domain) {
-    return (
-      <View style={[styles.fallback, { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceAlt }]} testID={`brand-fallback-${brandKey(name)}`}>
-        <Text variant="smallStrong" style={{ fontSize: size * 0.36, lineHeight: size * 0.44, letterSpacing: -0.4 }} numberOfLines={1}>
-          {brandInitials(name)}
-        </Text>
-      </View>
-    );
-  }
   return (
-    <Image
-      source={{ uri: brandLogoUrl(domain) }}
-      style={{ width: size, height: size, borderRadius: size * 0.18 }}
-      contentFit="contain"
-      cachePolicy="memory-disk"
-      recyclingKey={domain}
-      transition={120}
-      onError={() => setFailed(true)}
-      onLoad={(e) => {
-        // The service answers with a 16 px generic icon for unknown sites: prefer the typographic tile.
-        if (e.source.width > 0 && e.source.width < 32) setFailed(true);
-      }}
-      accessible={false}
-    />
+    <View style={[styles.fallback, { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceAlt }]} testID={`brand-fallback-${brandKey(name)}`}>
+      <Text variant="smallStrong" style={{ fontSize: size * 0.36, lineHeight: size * 0.44, letterSpacing: -0.4 }} numberOfLines={1}>
+        {brandInitials(name)}
+      </Text>
+    </View>
   );
 }
 

@@ -1,6 +1,6 @@
 /**
- * Popular fashion brands in Spain for the "favourite brands" picker, with the domain used to load
- * their logo at runtime (favicon service). The value stored in `favoriteBrands` is the brand name.
+ * Popular fashion brands in Spain for the "favourite brands" picker, with their web domain (no logo is
+ * fetched: see BrandLogo). The value stored in `favoriteBrands` is the brand name.
  */
 export interface BrandDef {
   name: string;
@@ -46,11 +46,6 @@ export const BRANDS: readonly BrandDef[] = [
   { name: 'Lacoste', domain: 'lacoste.com' },
   { name: 'Calvin Klein', domain: 'calvinklein.com' },
 ];
-
-/** Logo URL (128 px favicon). Fetched by expo-image and cached in memory and on disk. */
-export function brandLogoUrl(domain: string): string {
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
-}
 
 /** Case- and accent-insensitive key ("Sézane" = "sezane", "H & M" = "h&m"). */
 export function brandKey(name: string): string {

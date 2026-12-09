@@ -1,7 +1,7 @@
 import type { ConsentDto } from '@dressit/shared';
 
 import { consentUpdates, declineUpdates, DEFAULT_AI_CHOICE, initialAiChoice, normalizeAiChoice, RECOMMENDED_AI_CHOICE } from '@/components/onboarding/aiConsents';
-import { brandInitials, brandKey, BRANDS, brandLogoUrl, findBrand, searchBrands, toggleBrand } from '@/components/onboarding/brands';
+import { brandInitials, brandKey, BRANDS, findBrand, searchBrands, toggleBrand } from '@/components/onboarding/brands';
 import { luminance, toggleColor } from '@/components/onboarding/ColorPicker';
 import { BUDGET_STOPS, budgetToRange, displayLevels, rangeToBudget } from '@/components/onboarding/PreferenceSteps';
 import { emptyProgress, markDirty, parseProgress, pickDirty } from '@/components/onboarding/progress';
@@ -101,7 +101,6 @@ describe('brands', () => {
       expect(findBrand(name)?.domain).toBeTruthy();
     }
     expect(new Set(BRANDS.map((b) => brandKey(b.name))).size).toBe(BRANDS.length);
-    expect(brandLogoUrl('zara.com')).toBe('https://www.google.com/s2/favicons?domain=zara.com&sz=128');
   });
 
   it('matches loosely, toggles and keeps free-text brands', () => {
