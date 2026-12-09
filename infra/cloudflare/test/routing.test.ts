@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, withinBudget } from '../src/routing.ts';
+import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget } from '../src/routing.ts';
 
 const env = {
   AI: {},
@@ -37,6 +37,11 @@ describe('containerEnv', () => {
     expect(v).not.toHaveProperty('JWT_SECRET');
     expect(v.VISION_STUDIO_MATTE_APPLE).toBe('0');
     expect(v.VISION_DEVICE).toBe('cpu');
+  });
+  it('keeps the vision service from looking for its models on the Internet it does not have', () => {
+    // Without it every model load asks huggingface.co first: with connections that hang, CLIP alone took
+    // 589 s and then failed; offline, all three load in 18 s from the weights baked into the image.
+    expect(containerEnv('vision', env).HF_HUB_OFFLINE).toBe('1');
   });
   it('gives the AI server only its model names and the internal Workers AI host', () => {
     const a = containerEnv('ai', env);
@@ -103,5 +108,55 @@ describe('containerRequest', () => {
   it('leaves an http request (the daily check, the health probe) as it is', () => {
     const req = new Request('http://dressit.internal/ready');
     expect(containerRequest(req)).toBe(req);
+  });
+});
+
+describe('Slots', () => {
+  it('lets in at most `max` at once, the rest in arrival order', async () => {
+    const slots = new Slots(1);
+    const order: string[] = [];
+    const run = async (name: string, ms: number) => {
+      await slots.acquire();
+      order.push(`${name} in`);
+      await new Promise((r) => setTimeout(r, ms));
+      order.push(`${name} out`);
+      slots.release();
+    };
+    await Promise.all([run('analyze', 20), run('matte', 1), run('check', 1)]);
+    expect(order).toEqual(['analyze in', 'analyze out', 'matte in', 'matte out', 'check in', 'check out']);
+  });
+
+  it('never goes over `max` when a slot is handed over and a newcomer arrives at the same moment', async () => {
+    const slots = new Slots(2);
+    let inside = 0;
+    let most = 0;
+    const run = async () => {
+      await slots.acquire();
+      most = Math.max(most, ++inside);
+      await new Promise((r) => setTimeout(r, Math.random() * 5));
+      inside--;
+      slots.release();
+    };
+    await Promise.all(Array.from({ length: 20 }, run));
+    expect(most).toBe(2);
+  });
+
+  it('without a limit nobody waits', async () => {
+    const slots = new Slots(Infinity);
+    await Promise.all(Array.from({ length: 50 }, () => slots.acquire()));
+  });
+});
+
+describe('visionModelsLoaded', () => {
+  const models = { 'Marqo/marqo-fashionSigLIP': true, 'rembg:isnet-general-use': true, 'rembg:birefnet-general-lite': true, 'IDEA-Research/grounding-dino-tiny': true, 'facebook/sam2.1-hiera-small': true, easyocr: false };
+  it('is ready once every preloaded model is in memory (OCR loads on first use)', () => {
+    expect(visionModelsLoaded({ status: 'ok', models })).toBe(true);
+  });
+  it('waits while any of them is still loading', () => {
+    expect(visionModelsLoaded({ status: 'ok', models: { ...models, 'rembg:birefnet-general-lite': false } })).toBe(false);
+  });
+  it('waits on a health answer without models', () => {
+    expect(visionModelsLoaded({ status: 'ok' })).toBe(false);
+    expect(visionModelsLoaded(null)).toBe(false);
   });
 });

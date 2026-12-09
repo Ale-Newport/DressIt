@@ -46,7 +46,15 @@ const AI_ONLY = new Set(['CF_EDIT_MODEL', 'CF_VLM_MODEL', 'CF_EXTRA_MODELS', 'AI
 export function containerEnv(service: ServiceName, env: Record<string, unknown>): Record<string, string> {
   const vars = Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && NAME.test(e[0]));
   if (service === 'vision') {
-    return { ...Object.fromEntries(vars.filter(([k]) => k.startsWith('VISION_'))), VISION_PORT: '8001', VISION_DEVICE: 'cpu' };
+    return {
+      ...Object.fromEntries(vars.filter(([k]) => k.startsWith('VISION_'))),
+      VISION_PORT: '8001',
+      VISION_DEVICE: 'cpu',
+      // It has no Internet and its models are baked into the image. Without this every model load first asks
+      // huggingface.co for updates: with connections that hang, CLIP alone took 589 s and then failed, which
+      // is how the first request after each cold start died. Offline, the three models load in 18 s.
+      HF_HUB_OFFLINE: '1',
+    };
   }
   if (service === 'ai') {
     return {
@@ -107,4 +115,39 @@ export function ipKey(ip: string): string {
     .slice(0, 4)
     .map((g) => (Number.parseInt(g, 16) || 0).toString(16))
     .join(':')}::/64`;
+}
+
+/**
+ * At most `max` requests at once; the rest wait in arrival order. A freed slot is handed straight to the next
+ * waiter, so a request arriving at that moment cannot slip in ahead of it and go over the limit.
+ */
+export class Slots {
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
+  constructor(private readonly max: number) {}
+
+  async acquire(): Promise<void> {
+    if (this.active < this.max) {
+      this.active++;
+      return;
+    }
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
+  }
+
+  release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.active--;
+  }
+}
+
+/**
+ * Whether the vision service has its models in memory, from its /health answer. It starts with VISION_PRELOAD=all,
+ * which loads all of them but OCR in the background; a request sent before that would load them itself and, in
+ * the cloud, the vision container died doing so on its first request after every cold start.
+ */
+export function visionModelsLoaded(health: unknown): boolean {
+  const models = (health as { models?: Record<string, boolean> } | null)?.models;
+  if (!models) return false;
+  return Object.entries(models).every(([name, loaded]) => loaded || name === 'easyocr');
 }
