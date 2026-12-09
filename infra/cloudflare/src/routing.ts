@@ -124,7 +124,10 @@ export function ipKey(ip: string): string {
 export class Slots {
   private active = 0;
   private readonly waiting: Array<() => void> = [];
-  constructor(private readonly max: number) {}
+  private readonly max: number;
+  constructor(max: number) {
+    this.max = max;
+  }
 
   async acquire(): Promise<void> {
     if (this.active < this.max) {

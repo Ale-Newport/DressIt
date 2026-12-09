@@ -106,6 +106,10 @@ RevenueCat, la clave de proyecto de PostHog y el DSN de Sentry (`apps/mobile/.en
   ```
 
   En GitHub Actions no se ha probado: si falla igual, el mismo paso sirve en el workflow.
+- **No borres las imágenes locales que construye wrangler** (`dressit-api-staging-*-base:wrangler-…`): con ellas
+  se va la caché de Docker, el siguiente `wrangler deploy` vuelve a descargar los modelos (~8 min), la capa
+  sale distinta y su `docker push` falla. Si pasa, para el despliegue, sube esa imagen con `regctl image
+  import` como arriba (`docker save` de la imagen `wrangler-…`) y vuelve a desplegar.
 - **Lo que el contenedor de visión necesita en la nube** (lo pone el Worker): `HF_HUB_OFFLINE=1`, porque no
   tiene Internet y, sin esa variable, cada carga de modelo pregunta antes a huggingface.co; con conexiones que
   se quedan colgadas, CLIP tardó 589 s y falló, y así moría la primera petición tras cada arranque en frío.
