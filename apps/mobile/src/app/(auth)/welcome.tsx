@@ -9,6 +9,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } fro
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorMessage } from '@/api/client';
+import { LegalLinks } from '@/components/legal/LegalLinks';
 import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
 import { STYLE_IMAGES } from '@/components/onboarding/styleImages';
 import { Badge, Button, Text } from '@/components/ui';
@@ -146,6 +147,7 @@ function AppleSignIn({ onStart }: { onStart: () => void }) {
       <Text variant="caption" tone="muted" align="center">
         {t('welcome.appleTerms')}
       </Text>
+      <LegalLinks testID="welcome-legal" />
     </View>
   );
 }

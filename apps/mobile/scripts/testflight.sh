@@ -45,6 +45,10 @@ if [[ "$EXPO_PUBLIC_API_URL" != https://* ]]; then
   echo "EXPO_PUBLIC_API_URL debe ser https://" >&2
   exit 1
 fi
+# The privacy and terms links (Apple 3.1.2, 5.1.1) need the website's address in the build.
+if [ -z "${EXPO_PUBLIC_SITE_URL:-}" ] && ! grep -qsE '^[[:space:]]*EXPO_PUBLIC_SITE_URL=https://' "$(dirname "$0")"/../.env*; then
+  echo "AVISO: sin EXPO_PUBLIC_SITE_URL la app no enlaza la privacidad ni las condiciones. Vale para TestFlight; no envíes esta build a revisión." >&2
+fi
 echo "Bundle id: $DRESSIT_BUNDLE_ID · equipo $TEAM_ID · build $DRESSIT_BUILD_NUMBER"
 echo "API: $EXPO_PUBLIC_API_URL · entorno $EXPO_PUBLIC_APP_ENV"
 

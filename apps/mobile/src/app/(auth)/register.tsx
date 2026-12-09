@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { errorMessage } from '@/api/client';
 import { useRegister } from '@/api/hooks/auth';
 import { AuthTopBar } from '@/components/onboarding/AuthTopBar';
+import { LegalLinks } from '@/components/legal/LegalLinks';
 import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
 import { KeyboardScreen, useKeyboardScreen, useKeyboardVisible } from '@/components/onboarding/KeyboardScreen';
 import { Button, Icon, OfflineBanner, Sheet, Text, TextField } from '@/components/ui';
@@ -126,6 +127,7 @@ export default function RegisterScreen() {
             </Text>
           </Pressable>
         </View>
+        <LegalLinks align="flex-start" testID="register-legal" />
         {touched && errors.terms ? (
           <Text variant="small" tone="danger">
             {errors.terms}
@@ -145,6 +147,7 @@ export default function RegisterScreen() {
             </Text>
           </View>
         ))}
+        <LegalLinks align="flex-start" testID="terms-sheet-links" />
         <Button
           label={t('register.terms')}
           onPress={() => {

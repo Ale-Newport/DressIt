@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useCatalogPhotoStatus } from '@/api/hooks/catalog-photo';
 import { refreshPlanUntilPremium, usePlan } from '@/api/hooks/me';
+import { LegalLinks } from '@/components/legal/LegalLinks';
 import { Badge, Button, Card, ErrorState, Icon, OfflineBanner, ProgressBar, Screen, Skeleton, Text, useToast } from '@/components/ui';
 import { formatLongDate } from '@/lib/format';
 import { manageSubscriptions, paywallAvailable, PURCHASES_ENABLED, restorePurchases } from '@/lib/purchases';
@@ -107,6 +108,7 @@ export default function PremiumScreen() {
         ) : null}
         {PURCHASES_ENABLED ? <Button label={t('premium.restore')} variant="secondary" fullWidth loading={restoring} onPress={restore} testID="premium-restore" /> : null}
         <Button label={t('premium.manage')} variant="ghost" fullWidth onPress={() => void manageSubscriptions()} testID="premium-manage" />
+        <LegalLinks pages={['terms', 'privacy', 'subscriptions']} testID="premium-legal" />
       </View>
     </Screen>
   );

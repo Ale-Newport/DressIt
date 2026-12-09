@@ -64,7 +64,7 @@ export default {
     },
     termsSheet: {
       title: 'Condiciones y privacidad',
-      intro: 'Resumen en lenguaje claro de cómo funciona DressIt. El texto legal completo lo publica el responsable del servicio.',
+      intro: 'Resumen en lenguaje claro de cómo funciona DressIt. El texto completo está en la política de privacidad y las condiciones de uso.',
       items: [
         'Usamos tus datos solo para darte el servicio: armario, conjuntos, planificación y recomendaciones de compra.',
         'Las fotos se procesan para recortar y reconocer prendas solo si das tu consentimiento de procesamiento de fotos.',

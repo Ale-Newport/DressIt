@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { errorMessage } from '@/api/client';
 import { SUPABASE_AUTH } from '@/api/hooks/auth';
 import { useDeleteAccount, useExportData } from '@/api/hooks/me';
+import { LegalLinks } from '@/components/legal/LegalLinks';
 import { Button, Card, ConfirmDialog, ListRow, OfflineBanner, Screen, Text, useIsOnline, useToast } from '@/components/ui';
 import { today } from '@/lib/dates';
 import { confirmAction, promptText, SYSTEM_PROMPT } from '@/lib/dialogs';
@@ -83,6 +84,7 @@ export default function PrivacyScreen() {
         {t('privacy.intro')}
       </Text>
 
+      <LegalLinks align="flex-start" testID="privacy-legal" />
       <Card>
         <View style={{ gap: space.sm }}>
           <Text variant="heading">{t('privacy.exportTitle')}</Text>

@@ -170,4 +170,9 @@ export default {
     error: 'No se ha podido completar',
   },
   demoNotice: 'Algunas prendas son de demostración y están marcadas como «Demo».',
+  legal: {
+    privacy: 'Política de privacidad',
+    terms: 'Condiciones de uso',
+    subscriptions: 'Condiciones de la suscripción',
+  },
 };
