@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
 
 import { ProductCard } from '@/components/ui';
+import { track } from '@/lib/analytics';
 import { space } from '@/theme';
 
 export interface RailItem {
@@ -28,7 +29,10 @@ export function ProductRail({ items, testID }: { items: RailItem[]; testID?: str
             product={item.product}
             highlight={item.highlight}
             testID={`product-card-${item.product.id}`}
-            onPress={() => openProduct(router, item.product)}
+            onPress={() => {
+              track('shop_recommendation_opened');
+              openProduct(router, item.product);
+            }}
           />
         </View>
       )}

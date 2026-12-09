@@ -3,14 +3,16 @@ import type {
   ConsentKind,
   GeoSearchResult,
   LocationDto,
+  PlanStatusDto,
   PreferencesDto,
   StyleProfileDto,
   UserDto,
 } from '@dressit/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../client';
 import { qk } from '../keys';
+import { supabase } from '../supabase';
 
 export function useMe(enabled = true) {
   return useQuery({ queryKey: qk.me, queryFn: () => api.get<UserDto>('/v1/me'), enabled, staleTime: 5 * 60_000 });
@@ -118,10 +120,31 @@ export function useExportData() {
   });
 }
 
+/** Supabase sessions confirm in the app (no password); local accounts confirm with their password. */
 export function useDeleteAccount() {
   return useMutation({
-    mutationFn: (password: string) => api.del<void>('/v1/me', { password }),
+    mutationFn: (password?: string) => (supabase ? api.post<void>('/v1/me/delete', { confirm: true }) : api.del<void>('/v1/me', { password })),
   });
+}
+
+/** Free or Premium, this month's usage and the renewal date: always the server's answer. */
+export function usePlan(enabled = true) {
+  return useQuery({ queryKey: qk.plan, queryFn: () => api.get<PlanStatusDto>('/v1/me/plan'), enabled, staleTime: 60_000 });
+}
+
+/** After a purchase or restore the server learns it from RevenueCat's webhook: ask again for up to ~10 s. */
+export async function refreshPlanUntilPremium(qc: QueryClient): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const plan = await api.get<PlanStatusDto>('/v1/me/plan');
+      qc.setQueryData(qk.plan, plan);
+      if (plan.plan === 'premium') break;
+    } catch {
+      // Offline for a moment: try again.
+    }
+  }
+  void qc.invalidateQueries({ queryKey: qk.me, exact: true });
 }
 
 export function useGeoSearch(q: string) {

@@ -5,6 +5,7 @@ export const qk = {
   me: ['me'] as const,
   preferences: ['me', 'preferences'] as const,
   consents: ['me', 'consents'] as const,
+  plan: ['me', 'plan'] as const,
   styleProfile: ['me', 'style-profile'] as const,
   geo: (q: string) => ['geo', q] as const,
   home: ['home'] as const,

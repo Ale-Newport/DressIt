@@ -9,6 +9,8 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * - Location is approximate only (coarse on Android, reduced accuracy by default
  *   on iOS) and never in background.
  * - Calendar is read-only. On Android the app requests READ_CALENDAR only.
+ * - Sentry uploads dSYMs and source maps only when SENTRY_AUTH_TOKEN is set at prebuild/build time
+ *   (with SENTRY_ORG and SENTRY_PROJECT); otherwise builds skip the upload (README).
  */
 const BUNDLE_ID = process.env.DRESSIT_BUNDLE_ID ?? 'com.dressit.app';
 /** Store builds need a new, higher build number for every upload (scripts/testflight.sh sets it). */
@@ -55,6 +57,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: BUNDLE_ID,
     buildNumber: BUILD_NUMBER,
     supportsTablet: false,
+    usesAppleSignIn: true,
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleDevelopmentRegion: 'es',
@@ -128,6 +131,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // No biometrics: drop the default (English) Face ID string.
     ['expo-secure-store', { faceIDPermission: false }],
     'expo-web-browser',
+    'expo-apple-authentication',
+    [
+      '@sentry/react-native/expo',
+      {
+        organization: process.env.SENTRY_ORG,
+        project: process.env.SENTRY_PROJECT,
+        disableAutoUpload: !process.env.SENTRY_AUTH_TOKEN,
+      },
+    ],
     [
       'expo-camera',
       {

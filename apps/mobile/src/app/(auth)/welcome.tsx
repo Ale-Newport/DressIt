@@ -1,18 +1,18 @@
 import type { StyleId } from '@dressit/shared';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api } from '@/api/client';
-import { SERVER_SWITCH } from '@/api/config';
+import { errorMessage } from '@/api/client';
 import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
 import { STYLE_IMAGES } from '@/components/onboarding/styleImages';
 import { Badge, Button, Text } from '@/components/ui';
-import { useLogin } from '@/api/hooks/auth';
+import { SUPABASE_AUTH, useAppleSignIn, useLogin } from '@/api/hooks/auth';
 import { useSession } from '@/state/session';
 import { fonts, motion, radius, space, useTheme } from '@/theme';
 
@@ -83,6 +83,7 @@ export default function WelcomeScreen() {
         ) : null}
 
         <View style={styles.actions}>
+          {SUPABASE_AUTH && Platform.OS === 'ios' ? <AppleSignIn onStart={dismissExpiredNotice} /> : null}
           <Button
             label={t('welcome.register')}
             fullWidth
@@ -106,15 +107,44 @@ export default function WelcomeScreen() {
             {t('welcome.privacy')}
           </Text>
           {DEV_LOGIN ? <DevLogin /> : null}
-          {SERVER_SWITCH ? (
-            <Pressable accessibilityRole="button" onPress={() => router.push('/server')} hitSlop={8} testID="welcome-server">
-              <Text variant="caption" tone="subtle" align="center">
-                {t('server.link', { host: api.baseUrl().replace(/^https?:\/\//, '') })}
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
       </ScrollView>
+    </View>
+  );
+}
+
+/** Apple's own button (HIG): black on light, white on dark, same height and corners as ours. */
+function AppleSignIn({ onStart }: { onStart: () => void }) {
+  const { t } = useTranslation('auth');
+  const { scheme } = useTheme();
+  const apple = useAppleSignIn();
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    AppleAuthentication.isAvailableAsync().then(setAvailable, () => setAvailable(false));
+  }, []);
+  if (!available) return null;
+  return (
+    <View style={{ gap: space.sm }}>
+      <AppleAuthentication.AppleAuthenticationButton
+        buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+        buttonStyle={scheme === 'dark' ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+        cornerRadius={25}
+        style={[styles.apple, apple.isPending ? { opacity: 0.6 } : null]}
+        onPress={() => {
+          if (apple.isPending) return;
+          onStart();
+          apple.mutate();
+        }}
+        testID="welcome-apple"
+      />
+      {apple.isError ? (
+        <Text variant="small" tone="danger" align="center" accessibilityRole="alert" testID="welcome-apple-error">
+          {errorMessage(apple.error)}
+        </Text>
+      ) : null}
+      <Text variant="caption" tone="muted" align="center">
+        {t('welcome.appleTerms')}
+      </Text>
     </View>
   );
 }
@@ -145,4 +175,5 @@ const styles = StyleSheet.create({
   card: { position: 'absolute', borderRadius: radius.lg, overflow: 'hidden', borderWidth: 3 },
   hero: { gap: space.md },
   actions: { gap: space.md },
+  apple: { height: 50, width: '100%' },
 });

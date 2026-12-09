@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
 import { useCatalogPhotoStatus } from '@/api/hooks/catalog-photo';
-import { useMe, usePreferences, useRestartOnboarding, useUpdatePreferences } from '@/api/hooks/me';
+import { useMe, usePlan, usePreferences, useRestartOnboarding, useUpdatePreferences } from '@/api/hooks/me';
 import {
   Badge,
   Card,
@@ -23,6 +23,7 @@ import {
   Text,
   useToast,
 } from '@/components/ui';
+import { usePremiumGate } from '@/state/premium';
 import { useSession } from '@/state/session';
 import { space, type ThemePreference, useTheme } from '@/theme';
 
@@ -31,12 +32,14 @@ export default function PerfilScreen() {
   const { t: tc } = useTranslation();
   const router = useRouter();
   const me = useMe();
+  const plan = usePlan();
   const { signOut } = useSession();
   const { preference, setPreference } = useTheme();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const restart = useRestartOnboarding();
   const toast = useToast();
+  const gate = usePremiumGate();
   // The max-quality studio photo (Qwen-Image-Edit) only exists on servers that host it.
   const photoStatus = useCatalogPhotoStatus();
   const maxQuality = photoStatus.data?.maxQuality;
@@ -45,7 +48,8 @@ export default function PerfilScreen() {
   const quality: StudioPhotoQuality = prefs.data?.studioPhotoQuality ?? 'standard';
   const setQuality = (v: StudioPhotoQuality) => {
     if (v === quality || !prefs.data) return;
-    updatePrefs.mutate({ studioPhotoQuality: v }, { onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }) });
+    if (v === 'max' && !gate.allow('maxQualityPhoto', 'photo_quality')) return;
+    updatePrefs.mutate({ studioPhotoQuality: v }, { onError: (e) => gate.handleError(e, 'photo_quality') || toast.show({ message: errorMessage(e), tone: 'error' }) });
   };
 
   return (
@@ -92,6 +96,8 @@ export default function PerfilScreen() {
         <Text variant="overline" tone="muted">
           {t('sections.account')}
         </Text>
+        <ListRow icon="star" title={t('rows.premium')} value={plan.data ? t(`plan.${plan.data.plan}`) : null} onPress={() => router.push('/profile/premium')} testID="perfil-premium" />
+        <Divider inset={48} />
         <ListRow icon="check-square" title={t('rows.consents')} onPress={() => router.push('/profile/consents')} testID="perfil-consents" />
         <Divider inset={48} />
         <ListRow icon="shield" title={t('rows.privacy')} subtitle={t('rows.privacySub')} onPress={() => router.push('/profile/privacy')} testID="perfil-privacy" />

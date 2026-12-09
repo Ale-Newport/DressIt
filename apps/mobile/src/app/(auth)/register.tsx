@@ -25,6 +25,7 @@ export default function RegisterScreen() {
   const [accepted, setAccepted] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
 
   const errors = {
     name: !name.trim() ? t('register.errors.name') : null,
@@ -37,8 +38,27 @@ export default function RegisterScreen() {
   const submit = () => {
     setTouched(true);
     if (!valid) return;
-    register.mutate({ displayName: name.trim(), email: email.trim().toLowerCase(), password, acceptTerms: true });
+    const address = email.trim().toLowerCase();
+    register.mutate({ displayName: name.trim(), email: address, password, acceptTerms: true }, { onSuccess: (r) => r.confirmEmail && setConfirmEmail(address) });
   };
+
+  if (confirmEmail) {
+    return (
+      <KeyboardScreen
+        testID="register-confirm-email"
+        backdrop={<GlowBackdrop height={0.5} intensity={0.8} />}
+        header={<AuthTopBar />}
+        footer={<Button label={t('confirmEmail.login')} onPress={() => router.replace('/login')} fullWidth testID="register-confirm-login" />}
+      >
+        <View style={styles.hero}>
+          <Text variant="display">{t('confirmEmail.title')}</Text>
+          <Text variant="body" tone="muted">
+            {t('confirmEmail.body', { email: confirmEmail })}
+          </Text>
+        </View>
+      </KeyboardScreen>
+    );
+  }
 
   return (
     <>

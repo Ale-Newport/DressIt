@@ -9,7 +9,7 @@ export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 
 interface SessionContextValue {
   status: SessionStatus;
-  /** Set when the session ended because the refresh token was rejected. */
+  /** Set when the session ended because the refresh token was rejected (here or by Supabase). */
   expiredNotice: string | null;
   dismissExpiredNotice: () => void;
   signOut: () => Promise<void>;
@@ -38,8 +38,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
     api
-      .getStoredTokens()
-      .then((t) => mounted && setStatus(t ? 'signedIn' : 'signedOut'))
+      .hasSession()
+      .then((signedIn) => mounted && setStatus(signedIn ? 'signedIn' : 'signedOut'))
       .catch(() => mounted && setStatus('signedOut'));
     const off = api.onSessionChange((event) => {
       if (event === 'started') {

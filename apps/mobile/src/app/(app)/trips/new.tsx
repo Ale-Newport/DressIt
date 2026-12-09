@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import { today } from '@/lib/dates';
 import { options } from '@/lib/vocab';
+import { usePremiumGate } from '@/state/premium';
 import { space, useTheme } from '@/theme';
 
 const LUGGAGE: TripRequest['luggage'][] = ['mochila', 'cabina', 'mediana', 'grande'];
@@ -30,6 +31,7 @@ export default function NewTripScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const create = useCreateTrip();
+  const gate = usePremiumGate();
 
   const [search, setSearch] = useState('');
   const [destination, setDestination] = useState<GeoSearchResult | null>(null);
@@ -65,7 +67,10 @@ export default function NewTripScreen() {
         activities: [...activities, ...custom],
         luggage,
       },
-      { onSuccess: (trip) => router.replace({ pathname: '/trips/[id]', params: { id: trip.id } }) },
+      {
+        onSuccess: (trip) => router.replace({ pathname: '/trips/[id]', params: { id: trip.id } }),
+        onError: (e) => gate.handleError(e, 'trips') && create.reset(),
+      },
     );
   };
 

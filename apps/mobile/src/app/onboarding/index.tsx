@@ -32,7 +32,8 @@ import { StylePicker } from '@/components/onboarding/StylePicker';
 import { AvatarSetup } from '@/components/profile/AvatarSetup';
 import { CityPicker } from '@/components/profile/CityPicker';
 import type { PrefsDraft } from '@/components/profile/PreferenceSections';
-import { Button, IconButton, OfflineBanner, Text, useToast } from '@/components/ui';
+import { Button, IconButton, ListRow, OfflineBanner, Text, useToast } from '@/components/ui';
+import { setAnalyticsConsent, track } from '@/lib/analytics';
 import { space, useTheme } from '@/theme';
 
 /** Steps without a "Saltar" in the top bar: the AI step has its own yes/no, the finish screen ends. */
@@ -66,6 +67,7 @@ export default function OnboardingScreen() {
   const [ai, setAi] = useState<AiChoice | null>(null);
   const [savingAi, setSavingAi] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [shareUsage, setShareUsage] = useState<boolean | null>(null);
 
   const draftRef = useRef(draft);
   const dirtyRef = useRef(dirty);
@@ -73,6 +75,10 @@ export default function OnboardingScreen() {
   dirtyRef.current = dirty;
   const errorShown = useRef(false);
   const finished = useRef(false);
+
+  useEffect(() => {
+    track('onboarding_started');
+  }, []);
 
   // Resume where the user left off (step + local answers).
   useEffect(() => {
@@ -171,12 +177,23 @@ export default function OnboardingScreen() {
     }
   };
 
+  const usageGranted = isConsentGranted(consents.data, 'analytics');
   const finish = async () => {
     setFinishing(true);
     await flush();
+    // The one analytics question: off unless the user switches it on (Perfil can change it later).
+    if (shareUsage !== null && shareUsage !== usageGranted) {
+      try {
+        await setConsent.mutateAsync({ kind: 'analytics', granted: shareUsage });
+        await setAnalyticsConsent(shareUsage);
+      } catch {
+        // Not recorded: analytics stay off, the safe default.
+      }
+    }
     complete.mutate(undefined, {
       // On success `me.onboardingCompleted` flips and the root navigator shows the app.
       onSuccess: () => {
+        track('onboarding_completed');
         finished.current = true;
         if (userId) void clearProgress(userId);
       },
@@ -257,13 +274,22 @@ export default function OnboardingScreen() {
         );
       case 'done':
         return (
-          <FinishStep
-            title={name ? t('steps.done.titleName', { name }) : t('steps.done.title')}
-            body={t('steps.done.body')}
-            styles={value.preferredStyles ?? []}
-            summary={summary}
-            later={t('steps.done.later')}
-          />
+          <>
+            <FinishStep
+              title={name ? t('steps.done.titleName', { name }) : t('steps.done.title')}
+              body={t('steps.done.body')}
+              styles={value.preferredStyles ?? []}
+              summary={summary}
+              later={t('steps.done.later')}
+            />
+            <ListRow
+              title={t('steps.done.analyticsTitle')}
+              subtitle={t('steps.done.analyticsBody')}
+              switchValue={shareUsage ?? usageGranted}
+              onSwitchChange={setShareUsage}
+              testID="onboarding-analytics"
+            />
+          </>
         );
     }
   })();

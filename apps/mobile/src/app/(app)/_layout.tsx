@@ -70,6 +70,7 @@ export default function AppLayout() {
       <Stack.Screen name="profile/consents" options={{ title: 'Permisos y consentimientos' }} />
       <Stack.Screen name="profile/avatar" options={{ title: 'Tu avatar' }} />
       <Stack.Screen name="profile/privacy" options={{ title: 'Privacidad y datos' }} />
+      <Stack.Screen name="profile/premium" options={{ title: 'DressIt Premium' }} />
       <Stack.Screen name="profile/location" options={{ title: 'Tu ciudad', presentation: 'modal' }} />
       <Stack.Screen name="profile/calendar" options={{ title: 'Calendario' }} />
       <Stack.Screen name="profile/about" options={{ title: 'Acerca de' }} />

@@ -6,7 +6,9 @@ import { StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/api/client';
 import { useAvatarJobs, useAvatarProfile, useCreateAvatarRender, useGenerationStatus } from '@/api/hooks';
 import { Button, Card, ChipGroup, CutoutImage, Icon, OutfitCanvas, ProgressBar, Text, useToast } from '@/components/ui';
+import { track } from '@/lib/analytics';
 import { baseLabel, METHOD_LABEL, progressText, progressValue } from '@/lib/avatar';
+import { usePremiumGate } from '@/state/premium';
 import { radius, space, useTheme } from '@/theme';
 
 const ACTIVE = new Set(['queued', 'running']);
@@ -29,6 +31,7 @@ export function AvatarRenderCard({ outfit }: { outfit: OutfitDto }) {
   const { colors } = useTheme();
   const toast = useToast();
   const router = useRouter();
+  const gate = usePremiumGate();
   const status = useGenerationStatus();
   const profile = useAvatarProfile();
   const jobs = useAvatarJobs(outfit.id, !!status.data?.avatar);
@@ -46,11 +49,13 @@ export function AvatarRenderCard({ outfit }: { outfit: OutfitDto }) {
   const usesBase = chosenMethod !== 'joint';
   const bodyReady = !!(profile.data?.body && profile.data.attestedSelf && profile.data.attestedAdult);
 
-  const start = () =>
+  const start = () => {
+    if (!gate.allow('tryOn', 'tryon')) return;
     create.mutate(
       { method: chosenMethod, ...(usesBase && baseId ? { baseId } : {}) },
-      { onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }) },
+      { onSuccess: () => track('tryon_used'), onError: (e) => gate.handleError(e, 'tryon') || toast.show({ message: errorMessage(e), tone: 'error' }) },
     );
+  };
 
   return (
     <Card testID="avatar-render-card">

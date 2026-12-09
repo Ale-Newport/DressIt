@@ -6,10 +6,12 @@ import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
+import { SUPABASE_AUTH } from '@/api/hooks/auth';
 import { useDeleteAccount, useExportData } from '@/api/hooks/me';
 import { Button, Card, ConfirmDialog, ListRow, OfflineBanner, Screen, Text, useIsOnline, useToast } from '@/components/ui';
 import { today } from '@/lib/dates';
 import { intelligenceStatus, onDeviceAIEnabled, setOnDeviceAIEnabled, unavailableReason } from '@/lib/intelligence';
+import { manageSubscriptions } from '@/lib/purchases';
 import { useSession } from '@/state/session';
 import { space } from '@/theme';
 
@@ -100,6 +102,11 @@ export default function PrivacyScreen() {
           <Text variant="body" tone="muted">
             {t('privacy.deleteBody')}
           </Text>
+          {/* Apple: deleting the account does not cancel an App Store subscription; say so before confirming. */}
+          <Text variant="body" tone="warning" testID="privacy-delete-subscription">
+            {t('privacy.deleteSubscription')}
+          </Text>
+          <Button label={t('privacy.deleteManage')} variant="ghost" icon="external-link" onPress={() => void manageSubscriptions()} testID="privacy-manage-subscription" />
           <Button label={t('privacy.deleteAction')} variant="danger" icon="trash-2" onPress={() => setConfirmDelete(true)} disabled={!online} testID="privacy-delete" />
         </View>
       </Card>
@@ -107,10 +114,10 @@ export default function PrivacyScreen() {
       <ConfirmDialog
         visible={confirmDelete}
         title={t('privacy.deleteConfirmTitle')}
-        message={t('privacy.deleteConfirmMessage')}
+        message={`${t(SUPABASE_AUTH ? 'privacy.deleteConfirmMessageNoPassword' : 'privacy.deleteConfirmMessage')}\n\n${t('privacy.deleteSubscription')}`}
         confirmLabel={t('privacy.deleteConfirm')}
         destructive
-        input={{ label: t('privacy.deleteConfirmLabel'), secure: true, required: true }}
+        input={SUPABASE_AUTH ? undefined : { label: t('privacy.deleteConfirmLabel'), secure: true, required: true }}
         loading={deleteAccount.isPending}
         error={deleteAccount.isError ? errorMessage(deleteAccount.error) : null}
         onCancel={() => {
@@ -118,7 +125,7 @@ export default function PrivacyScreen() {
           setConfirmDelete(false);
         }}
         onConfirm={(password) =>
-          deleteAccount.mutate(password ?? '', {
+          deleteAccount.mutate(password, {
             onSuccess: async () => {
               setConfirmDelete(false);
               toast.show({ message: t('privacy.deleted'), tone: 'success' });

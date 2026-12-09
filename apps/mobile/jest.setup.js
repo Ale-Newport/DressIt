@@ -23,4 +23,15 @@ jest.mock('@expo/vector-icons/Feather', () => {
   return { __esModule: true, default: Icon };
 });
 
+// RevenueCat is native-only (its JS ships as ESM); tests never configure it (no key), so inert stubs do.
+jest.mock('react-native-purchases', () => ({
+  __esModule: true,
+  default: { configure: jest.fn(), logIn: jest.fn(), logOut: jest.fn(), getOfferings: jest.fn(async () => ({ current: null })), restorePurchases: jest.fn(), showManageSubscriptions: jest.fn() },
+}));
+jest.mock('react-native-purchases-ui', () => ({
+  __esModule: true,
+  default: { presentPaywall: jest.fn() },
+  PAYWALL_RESULT: { NOT_PRESENTED: 'NOT_PRESENTED', ERROR: 'ERROR', CANCELLED: 'CANCELLED', PURCHASED: 'PURCHASED', RESTORED: 'RESTORED' },
+}));
+
 require('./src/i18n');

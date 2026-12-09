@@ -6,6 +6,7 @@ import { errorMessage } from '@/api/client';
 import { useCreateAvatarBase, useGenerationStatus } from '@/api/hooks';
 import { Button, ChipGroup, CutoutImage, Text, useToast } from '@/components/ui';
 import { BACKGROUND_LABEL, BACKGROUND_SWATCH, baseLabel, VIEW_LABEL } from '@/lib/avatar';
+import { usePremiumGate } from '@/state/premium';
 import { radius, space, useTheme } from '@/theme';
 
 const BACKGROUNDS: AvatarBackground[] = ['estudio_gris', 'blanco', 'beige', 'original'];
@@ -21,6 +22,7 @@ export function AvatarBases({ profile }: { profile: AvatarProfileDto }) {
   const toast = useToast();
   const status = useGenerationStatus();
   const create = useCreateAvatarBase();
+  const gate = usePremiumGate();
   const [background, setBackground] = useState<AvatarBackground>('estudio_gris');
   const [view, setView] = useState<AvatarView>('frontal');
   const views = status.data?.available ? VIEWS : (['frontal'] as AvatarView[]);
@@ -99,7 +101,7 @@ export function AvatarBases({ profile }: { profile: AvatarProfileDto }) {
             { view, background },
             {
               onSuccess: (r) => toast.show({ message: r.job ? 'Generando la vista: tarda 1–3 minutos.' : 'Imagen guardada.', tone: 'success' }),
-              onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+              onError: (e) => gate.handleError(e, 'avatar') || toast.show({ message: errorMessage(e), tone: 'error' }),
             },
           )
         }

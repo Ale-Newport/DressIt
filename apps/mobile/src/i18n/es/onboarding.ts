@@ -125,6 +125,8 @@ export default {
       summarySizes: 'Tallas',
       summaryAi: 'IA activada',
       later: 'Puedes cambiarlo todo en Perfil.',
+      analyticsTitle: '¿Nos ayudas a mejorar DressIt?',
+      analyticsBody: 'Comparte qué pantallas y funciones usas, sin tu nombre, tu correo ni tus fotos. Puedes cambiarlo cuando quieras en Perfil.',
       enter: 'Entrar en DressIt',
     },
   },

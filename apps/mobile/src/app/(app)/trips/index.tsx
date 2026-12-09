@@ -21,6 +21,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { formatShortDate } from '@/lib/format';
+import { usePremiumGate } from '@/state/premium';
 import { space } from '@/theme';
 
 export default function TripsScreen() {
@@ -30,13 +31,15 @@ export default function TripsScreen() {
   const query = useTrips();
   const del = useDeleteTrip();
   const [toDelete, setToDelete] = useState<TripDto | null>(null);
+  const gate = usePremiumGate();
+  const newTrip = () => gate.allow('tripCapsules', 'trips') && router.push('/trips/new');
 
   return (
     <Screen
       refreshing={query.isRefetching}
       onRefresh={() => query.refetch()}
       testID="trips-screen"
-      footer={<Button label={t('trips.new')} icon="plus" fullWidth onPress={() => router.push('/trips/new')} testID="trips-new" />}
+      footer={<Button label={t('trips.new')} icon="plus" fullWidth onPress={newTrip} testID="trips-new" />}
     >
       <Stack.Screen options={{ title: t('trips.title') }} />
       <OfflineBanner />
@@ -52,7 +55,7 @@ export default function TripsScreen() {
           title={t('trips.emptyTitle')}
           body={t('trips.emptyBody')}
           actionLabel={t('trips.new')}
-          onAction={() => router.push('/trips/new')}
+          onAction={newTrip}
           testID="trips-empty"
         />
       ) : (

@@ -7,6 +7,7 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-n
 import { errorMessage } from '@/api/client';
 import { useCatalogPhotoStatus, useChooseCatalogPhoto, useConsents, useGarmentCatalogPhoto, usePreferences, useSetConsent, useStartCatalogPhoto } from '@/api/hooks';
 import { Badge, Button, Card, CutoutImage, Icon, Text, useToast } from '@/components/ui';
+import { usePremiumGate } from '@/state/premium';
 import { radius, space, useTheme } from '@/theme';
 
 const ACTIVE = new Set(['queued', 'searching', 'generating']);
@@ -34,6 +35,7 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
   const { colors } = useTheme();
   const toast = useToast();
   const router = useRouter();
+  const gate = usePremiumGate();
   const consents = useConsents();
   const setConsent = useSetConsent();
   const job = useGarmentCatalogPhoto(garment.id, !garment.isDemo);
@@ -49,7 +51,10 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
   const j = job.data ?? null;
   const running = !!j && ACTIVE.has(j.status);
   const onError = (e: unknown) => toast.show({ message: errorMessage(e), tone: 'error' });
-  const run = (body: CatalogPhotoRequest = {}) => start.mutate(body, { onError });
+  const run = (body: CatalogPhotoRequest = {}) => {
+    if (body.quality === 'max' && !gate.allow('maxQualityPhoto', 'catalog_photo')) return;
+    start.mutate(body, { onError: (e) => gate.handleError(e, 'catalog_photo') || onError(e) });
+  };
   const maxQuality = status.data?.maxQuality;
   const offerMax = !!maxQuality?.available && prefs.data?.studioPhotoQuality !== 'max';
   const maxLabel = `Máxima calidad (≈${maxQuality?.minutes ?? 5} min)`;
