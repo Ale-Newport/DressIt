@@ -14,7 +14,7 @@ export const APP_STORE_URL = '';
 export const APP_STORE_BADGE = '/badges/download-on-the-app-store-es.svg';
 
 /** Canonical origin, used for canonical links, share tags and the sitemap. */
-export const SITE_URL = 'https://dressit-web.pages.dev';
+export const SITE_URL = 'https://ale-newport.github.io/DressIt';
 
 /** Support and privacy address. Empty renders a visible placeholder on every page that names it. */
 export const CONTACT_EMAIL = '';

@@ -33,31 +33,44 @@ resto se ve `public/hero-poster.webp`, una imagen fija de la misma escena.
 
 ## Desplegar
 
-Cloudflare Pages, proyecto `dressit-web`, con [`.github/workflows/web.yml`](../.github/workflows/web.yml):
+GitHub Pages, en https://ale-newport.github.io/DressIt/, con
+[`.github/workflows/web.yml`](../.github/workflows/web.yml):
 
-- Un pull request que toca `apps/web/**` comprueba tipos, pasa las pruebas y construye. No despliega.
-- Un push a `main` que toca `apps/web/**` hace lo mismo y publica `apps/web/dist` en producción con
-  `wrangler pages deploy`.
+- Un pull request que toca `apps/web/**` comprueba tipos, pasa las pruebas y construye. No publica.
+- Un push a `main` que toca `apps/web/**` hace lo mismo y publica `apps/web/dist` en Pages. No usa
+  secretos: el trabajo de publicar tiene solo los permisos `pages: write` e `id-token: write`.
+- También se puede lanzar a mano (*Actions → Website → Run workflow* sobre `main`).
 
-Una sola vez (requiere tu cuenta de Cloudflare):
+La web vive bajo `/DressIt/`, no en la raíz del dominio. El workflow construye con `SITE_BASE=/DressIt/`
+(Vite antepone esa ruta a imágenes, tipografías y scripts; `renderPage` a los enlaces entre páginas) y
+`SITE_URL=https://ale-newport.github.io/DressIt` (URL canónicas, `sitemap.xml`, imagen para compartir). En
+local, `pnpm --filter @dressit/web dev` sigue sirviendo en `/`.
 
-1. Crea el proyecto: `npx wrangler pages project create dressit-web --production-branch main`.
-2. Crea un token de API con el permiso *Account → Cloudflare Pages → Edit*.
-3. En GitHub, *Settings → Secrets and variables → Actions*, añade `CLOUDFLARE_API_TOKEN` y
-   `CLOUDFLARE_ACCOUNT_ID`.
-4. Dominio propio (opcional): en el proyecto de Pages, *Custom domains*. Después cambia `SITE_URL` en
-   `src/config.ts`, que se usa en las URL canónicas, el `sitemap.xml` y la imagen para compartir.
+Lo que GitHub Pages no hace y Cloudflare Pages sí:
 
-`public/_headers` añade las cabeceras de seguridad y la caché larga de `/assets/*`:
+- **No envía cabeceras propias.** `public/_headers` (CSP estricta, HSTS, caché larga de `/assets/*`,
+  `X-Robots-Tag`) se copia pero no se aplica. HTTPS sí lo pone GitHub.
+- **`robots.txt` no cuenta bajo `/DressIt/`**: los buscadores solo lo leen en la raíz del dominio. Por eso,
+  mientras `SEARCH_INDEXING` sea `false`, cada página lleva `<meta name="robots" content="noindex">`.
 
-- CSP estricta: solo recursos del propio dominio; los estilos solo en archivos `.css`
-  (`style-src 'self'`), con los atributos `style="--w: …"` de las capturas permitidos
-  (`style-src-attr 'unsafe-inline'`). Un `<style>` en línea quedaría bloqueado.
-- HSTS de un año con `includeSubDomains` (sin `preload`). Con un dominio propio, todos sus subdominios
-  tienen que servir HTTPS.
-- `X-Robots-Tag: noindex` mientras la web sea un borrador (abajo, «Antes de quitar el noindex»).
+Dominio propio (opcional): *Settings → Pages → Custom domain* en GitHub. Después construye con
+`SITE_BASE=/` y el nuevo `SITE_URL` (en el workflow y en `src/config.ts`).
 
-Despliegue manual, si hace falta: `pnpm --filter @dressit/web build && npx wrangler pages deploy apps/web/dist --project-name dressit-web --branch main`.
+## Alojamiento: GitHub Pages y la alternativa
+
+La web se publica en GitHub Pages por decisión del propietario (9/12/2026). Las Políticas de uso aceptable
+de GitHub, §10 «Advertising on GitHub», piden que el foco principal de lo publicado, Pages incluido, no sea
+la publicidad (https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies).
+Como página del proyecto de código abierto que enlaza su repositorio encaja; si la web pasa a ser sobre todo
+promoción de la app de pago, conviene moverla a Cloudflare Pages (el resto de DressIt ya corre en
+Cloudflare, aplica `_headers` y tiene un plan gratuito suficiente):
+
+1. `npx wrangler pages project create dressit-web --production-branch main`.
+2. Un token de API con *Account → Cloudflare Pages → Edit*, guardado en GitHub como `CLOUDFLARE_API_TOKEN`
+   y `CLOUDFLARE_ACCOUNT_ID`.
+3. En `web.yml`, construir sin `SITE_BASE` y cambiar el trabajo `deploy` por
+   `wrangler pages deploy apps/web/dist --project-name dressit-web --branch main`
+   (`cloudflare/wrangler-action`).
 
 ## Antes de quitar el noindex
 
@@ -119,14 +132,3 @@ La web no instala cookies, no usa analítica ni publicidad y no carga nada de ot
 imágenes y scripts se sirven desde el propio sitio. Por eso no necesita aviso de cookies (art. 22.2 LSSI:
 solo exige consentimiento para cookies no exentas). Si algún día se añade analítica (incluida Cloudflare
 Web Analytics), hay que revisar la política de privacidad y, si usa cookies o identificadores, el aviso.
-
-## Por qué Cloudflare Pages y no GitHub Pages
-
-La web es sobre todo promoción de la app. Las Políticas de uso aceptable de GitHub, §10 «Advertising on
-GitHub», dicen que *«the primary focus of the Content posted in or through your Account to the Service
-should not be advertising or promotional marketing. This includes Content posted in or through Pages,
-Packages, repositories, and all other parts of the Service»*
-(https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies). Una web
-comercial cuyo fin principal es promocionar una app de pago no encaja ahí. El resto de DressIt ya corre en
-Cloudflare (Workers, R2), así que Pages añade un proveedor menos, tiene CDN, HTTPS, cabeceras propias con
-`_headers`, previsualizaciones por rama y un plan gratuito suficiente para un sitio estático.

@@ -28,6 +28,15 @@ describe('renderPage', () => {
     expect(out).toContain('<a href="/faq/" aria-current="page">');
     expect(out).not.toMatch(/<!-- @/);
   });
+  it('writes page links under the base path, leaving external and protocol-relative links alone', () => {
+    const html = '<a href="/">Inicio</a> <a class="x" href="/faq/">FAQ</a> <a href="//cdn.test/a">c</a> <a href="https://x.test/">x</a>';
+    const out = renderPage(html, { ...base, base: '/DressIt/' }, partial, '/faq/');
+    expect(out).toBe('<a href="/DressIt/">Inicio</a> <a class="x" href="/DressIt/faq/" aria-current="page">FAQ</a> <a href="//cdn.test/a">c</a> <a href="https://x.test/">x</a>');
+  });
+  it('asks search engines not to index the page until indexing is switched on', () => {
+    expect(renderPage('<!-- @robots -->', base, partial, '/')).toBe('<meta name="robots" content="noindex">');
+    expect(renderPage('<!-- @robots -->', { ...base, indexing: true }, partial, '/')).toBe('');
+  });
   it('links the contact email once it is set', () => {
     expect(renderPage('<!-- @email -->', { ...base, email: 'hola@example.test' }, partial, '/')).toBe('<a href="mailto:hola@example.test">hola@example.test</a>');
   });

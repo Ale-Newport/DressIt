@@ -1,9 +1,6 @@
-# Public website (apps/web) on Cloudflare Pages, project `dressit-web` (docs/web.md).
-# Pull requests only build and test it; a push to main also deploys it to production.
-#
-# Secrets:
-#   CLOUDFLARE_API_TOKEN   API token with Account → Cloudflare Pages → Edit
-#   CLOUDFLARE_ACCOUNT_ID  the Cloudflare account that owns the Pages project
+# Public website (apps/web) on GitHub Pages: https://ale-newport.github.io/DressIt/ (docs/web.md).
+# Pull requests only build and test it; a push to main also publishes it. No secrets: the deploy job uses
+# the workflow's own token, with only the Pages permissions it needs.
 name: Website
 
 on:
@@ -23,7 +20,8 @@ permissions:
 
 concurrency:
   group: web-${{ github.ref }}
-  cancel-in-progress: true
+  # A publish in progress is let finish; a newer push queues behind it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -43,9 +41,12 @@ jobs:
         run: pnpm --filter @dressit/web typecheck && pnpm --filter @dressit/web test
       - name: Build
         run: pnpm --filter @dressit/web build
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        env:
+          # Served under the repository's path, not at the domain root.
+          SITE_BASE: /DressIt/
+          SITE_URL: https://ale-newport.github.io/DressIt
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          name: web-dist
           path: apps/web/dist
           retention-days: 7
 
@@ -54,17 +55,13 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
-      name: web
-      url: https://dressit-web.pages.dev
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: web-dist
-          path: apps/web/dist
-      - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy apps/web/dist --project-name dressit-web --branch main
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

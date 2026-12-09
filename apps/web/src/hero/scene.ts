@@ -105,7 +105,7 @@ function hangerGroup(kind: 'wood' | 'clip', wood: Material, metal: Material, cli
 async function fabricMaps(loader: TextureLoader) {
   const names = ['denim', 'twill', 'knit', 'rib', 'cotton'] as const;
   const load = (u: string) => loader.loadAsync(u);
-  const pairs = await Promise.all(names.map(async (n) => [n, await load(`/textures/${n}-albedo.webp`), await load(`/textures/${n}-normal.webp`)] as const));
+  const pairs = await Promise.all(names.map(async (n) => [n, await load(`${import.meta.env.BASE_URL}textures/${n}-albedo.webp`), await load(`${import.meta.env.BASE_URL}textures/${n}-normal.webp`)] as const));
   return Object.fromEntries(pairs.map(([n, albedo, normal]) => [n, { albedo, normal }])) as Record<(typeof names)[number], { albedo: Texture; normal: Texture }>;
 }
 

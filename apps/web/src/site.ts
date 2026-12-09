@@ -10,8 +10,13 @@ export interface SiteConfig {
   email: string;
   updated: string;
   siteUrl: string;
-  /** false: robots.txt disallows everything (pre-launch). */
+  /** false: robots.txt disallows everything and every page carries a noindex meta tag (pre-launch). */
   indexing: boolean;
+  /**
+   * Path the site is served under, with slashes at both ends: `/` on its own domain, `/DressIt/` on GitHub
+   * Pages. Page links are written with it; Vite's `base` does the same for assets.
+   */
+  base?: string;
 }
 
 export const siteConfig: SiteConfig = {
@@ -56,6 +61,7 @@ export function renderPage(html: string, c: SiteConfig, partial: (name: string) 
     updated: () => esc(c.updated),
     site: () => c.siteUrl,
     canonical: () => `${c.siteUrl}${path}`,
+    robots: () => (c.indexing ? '' : '<meta name="robots" content="noindex">'),
     yes: () => '<svg class="yes" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Incluido</span>',
     no: () => '<span class="no" aria-hidden="true">—</span><span class="sr-only">No incluido</span>',
   };
@@ -65,5 +71,8 @@ export function renderPage(html: string, c: SiteConfig, partial: (name: string) 
     out = out.replace(/<!-- @([a-z-]+) -->/g, (_m, name: string) => (values[name] ? values[name]() : partial(name)));
   }
   // Mark the current page in the navigation.
-  return out.replace(new RegExp(`(<a [^>]*href="${path.replace(/[/]/g, '\\/')}")`, 'g'), '$1 aria-current="page"');
+  out = out.replace(new RegExp(`(<a [^>]*href="${path.replace(/[/]/g, '\\/')}")`, 'g'), '$1 aria-current="page"');
+  // Page links under the base path (assets are Vite's job).
+  const base = c.base ?? '/';
+  return base === '/' ? out : out.replace(/(<a\b[^>]*?\shref=")\/(?!\/)/g, `$1${base}`);
 }

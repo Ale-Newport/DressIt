@@ -13,7 +13,7 @@ pnpm --filter @dressit/web test
 
 Everything you are likely to change is in [`src/config.ts`](src/config.ts): the App Store URL, the
 contact email, the site URL, the date on the legal pages and `SEARCH_INDEXING` (off before launch, together
-with `X-Robots-Tag: noindex` in `public/_headers`; see "Antes de quitar el noindex" in docs/web.md).
+with the `noindex` meta tag on every page; see "Antes de quitar el noindex" in docs/web.md).
 Full guide (deploying, screenshots, the hosting decision): [`docs/web.md`](../../docs/web.md).
 
 ## The App Store badge

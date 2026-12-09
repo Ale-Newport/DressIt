@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "DressIt public website: landing page, legal and support pages (static, Cloudflare Pages)",
+  "description": "DressIt public website: landing page, legal and support pages (static, GitHub Pages)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
