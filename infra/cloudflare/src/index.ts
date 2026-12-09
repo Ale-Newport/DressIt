@@ -39,9 +39,9 @@ interface Spec {
 
 const SPECS: Record<ServiceName, Spec> = {
   api: { port: 3000, instance: 'standard-1', internet: true, idleMs: 30 * 60_000, bootMs: 60_000 },
-  // One request at a time: that is how it was proven in staging (peak 5 GiB of its 12, no out-of-memory kill;
-  // the analysis and the studio cut-out together peaked at ~9 GB on a Mac), and on 4 vCPUs running them side
-  // by side gains little. It waits for its models (`ready`): loading them inside a request is slow.
+  // One request at a time. With two (an import's analysis beside its express photo's cut-out) staging peaked at
+  // 11.0 GiB of the container's 12 and the analysis took ~100 s instead of 7; one at a time, 5 GiB. The memory
+  // peak is logged (reportMemory). It waits for its models (`ready`): loading them inside a request is slow.
   vision: { port: 8001, instance: 'standard-4', internet: false, idleMs: 20 * 60_000, bootMs: 360_000, concurrency: 1, ready: visionModelsLoaded },
   ai: { port: 8189, instance: 'basic', internet: false, idleMs: 20 * 60_000, bootMs: 60_000 },
 };
@@ -51,6 +51,7 @@ abstract class Service extends DurableObject<Env> {
   protected abstract readonly name: ServiceName;
   private booting: Promise<void> | null = null;
   private slots: Slots | null = null;
+  private memoryReportedAt = 0;
 
   override async fetch(request: Request): Promise<Response> {
     // The body is read before waiting for a cold start (minutes for the vision container): a request stream
@@ -70,7 +71,9 @@ abstract class Service extends DurableObject<Env> {
     await this.ready();
     const port = this.ctx.container!.getTcpPort(SPECS[this.name].port);
     try {
-      return await port.fetch(forContainer());
+      const res = await port.fetch(forContainer());
+      this.ctx.waitUntil(this.reportMemory(port));
+      return res;
     } catch (e) {
       // The process died or restarted under us: wait until it answers its health check again (it may be running
       // and not listening yet), then retry once.
@@ -79,6 +82,18 @@ abstract class Service extends DurableObject<Env> {
       await this.ready(true);
       return port.fetch(forContainer());
     }
+  }
+
+  /** The vision service's memory peak, at most once a minute while it is used (its /health has it). */
+  private async reportMemory(port: Fetcher): Promise<void> {
+    if (!SPECS[this.name].ready || Date.now() - this.memoryReportedAt < 60_000) return;
+    this.memoryReportedAt = Date.now();
+    const health = await port
+      .fetch('http://container/health')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    const memory = (health as { memory?: unknown } | null)?.memory;
+    if (memory) console.log(`${this.name}: memory ${JSON.stringify(memory)}`);
   }
 
   /** `recheck`: wait for the health check even if the container is running (after a failed request). */
