@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiCallCostCents, containerEnv, isAllowedModel, publicRoute, withinBudget } from '../src/routing.ts';
+import { aiCallCostCents, containerEnv, ipKey, isAllowedModel, publicRoute, withinBudget } from '../src/routing.ts';
 
 const env = {
   AI: {},
@@ -74,5 +74,13 @@ describe('Workers AI monthly cap', () => {
     expect(withinBudget(7499.9, 0.1, 7500)).toBe(true);
     expect(withinBudget(7499.9, 0.19, 7500)).toBe(false);
     expect(withinBudget(1e9, 0.19, 0)).toBe(true);
+  });
+});
+
+describe('per-IP limit key', () => {
+  it('groups IPv6 by /64', () => {
+    expect(ipKey('2001:db8:1:2:aaaa::1')).toBe(ipKey('2001:db8:1:2:bbbb::2'));
+    expect(ipKey('2001:db8:1:3::1')).not.toBe(ipKey('2001:db8:1:2::1'));
+    expect(ipKey('198.51.100.4')).toBe('198.51.100.4');
   });
 });

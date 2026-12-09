@@ -11,7 +11,7 @@
  * binding. Only the Api container reaches the Internet (Supabase, R2, weather, stores).
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { aiCallCostCents, containerEnv, isAllowedModel, publicRoute, withinBudget, type ServiceName } from './routing.ts';
+import { aiCallCostCents, containerEnv, ipKey, isAllowedModel, publicRoute, withinBudget, type ServiceName } from './routing.ts';
 
 export interface Env {
   AI: Ai;
@@ -171,8 +171,7 @@ export default {
     const route = publicRoute(new URL(request.url).pathname);
     if (route === 'health') return Response.json({ status: 'ok', edge: true, time: new Date().toISOString() });
     if (route === 'blocked') return Response.json({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }, { status: 404 });
-    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-    const { success } = await env.PUBLIC_LIMIT.limit({ key: ip });
+    const { success } = await env.PUBLIC_LIMIT.limit({ key: ipKey(request.headers.get('cf-connecting-ip') ?? 'unknown') });
     if (!success) return Response.json({ error: { code: 'rate_limited', message: 'Demasiadas peticiones. Espera un momento.' } }, { status: 429, headers: { 'retry-after': '60' } });
     try {
       return await env.API.getByName('main').fetch(request);

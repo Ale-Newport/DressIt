@@ -2,6 +2,7 @@ import { flushSentry, initSentry, reportError } from './lib/sentry.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { SupabaseAuth } from './lib/supabase-auth.ts';
+import { rateLimitKey } from './lib/client-key.ts';
 import { ensureAccount } from './modules/auth/service.ts';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -79,7 +80,8 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   const app = Fastify({
     logger: cfg.NODE_ENV === 'test' ? false : { level: cfg.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie', 'body.password', 'body.refreshToken'] },
     bodyLimit: 2 * 1024 * 1024,
-    trustProxy: true,
+    // The client address comes from Cloudflare's cf-connecting-ip (lib/client-key.ts), never X-Forwarded-For.
+    trustProxy: false,
     genReqId: () => crypto.randomUUID(),
   });
 
@@ -98,7 +100,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   await app.register(helmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } });
   await app.register(cors, { origin: cfg.NODE_ENV === 'production' ? false : true });
   // Rate limiting is always on outside the automated test suite (which creates many users per minute).
-  if (cfg.NODE_ENV !== 'test') await app.register(rateLimit, { max: 300, timeWindow: '1 minute', keyGenerator: (req) => req.headers.authorization?.slice(-24) ?? req.ip });
+  if (cfg.NODE_ENV !== 'test') await app.register(rateLimit, { max: 300, timeWindow: '1 minute', keyGenerator: rateLimitKey(ctx) });
   await app.register(multipart, { limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 10 } });
   await app.register(swagger, {
     openapi: {

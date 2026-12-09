@@ -81,3 +81,18 @@ export function aiCallCostCents(model: string, env: Record<string, unknown>): nu
 export function withinBudget(spentCents: number, cents: number, budgetCents: number): boolean {
   return !(budgetCents > 0) || spentCents + cents <= budgetCents;
 }
+
+/** The per-IP limit's key: IPv4 as is, IPv6 by its /64 (a subscriber gets a whole prefix). Same rule as the API's. */
+export function ipKey(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  if (!ip.includes(':')) return ip;
+  const [head = '', tail] = ip.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail === undefined ? [] : tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (Number.parseInt(g, 16) || 0).toString(16))
+    .join(':')}::/64`;
+}
