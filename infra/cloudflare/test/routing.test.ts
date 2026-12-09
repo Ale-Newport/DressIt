@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { containerEnv, isAllowedModel, publicRoute } from '../src/routing.ts';
+
+const env = {
+  AI: {},
+  DATABASE_URL: 'postgres://secret',
+  JWT_SECRET: 'x'.repeat(40),
+  VISION_TIMEOUT_MS: '120000',
+  VISION_STUDIO_MATTE_APPLE: '0',
+  CF_EDIT_MODEL: '@cf/black-forest-labs/flux-2-klein-4b',
+  CF_VLM_MODEL: '@cf/qwen/qwen3.8-27b',
+  lowercase_binding: 'ignored',
+};
+
+describe('publicRoute', () => {
+  it('keeps operator endpoints private', () => {
+    expect(publicRoute('/metrics')).toBe('blocked');
+    expect(publicRoute('/docs/json')).toBe('blocked');
+    expect(publicRoute('/internal/anything')).toBe('blocked');
+  });
+  it('answers its own health check and passes the rest to the API', () => {
+    expect(publicRoute('/_edge/health')).toBe('health');
+    expect(publicRoute('/health')).toBe('api');
+    expect(publicRoute('/v1/garments')).toBe('api');
+  });
+});
+
+describe('containerEnv', () => {
+  it('gives the vision service only its own settings, never the API secrets', () => {
+    const v = containerEnv('vision', env);
+    expect(v).not.toHaveProperty('DATABASE_URL');
+    expect(v).not.toHaveProperty('JWT_SECRET');
+    expect(v.VISION_STUDIO_MATTE_APPLE).toBe('0');
+    expect(v.VISION_DEVICE).toBe('cpu');
+  });
+  it('gives the AI server only its model names and the internal Workers AI host', () => {
+    const a = containerEnv('ai', env);
+    expect(Object.keys(a).sort()).toEqual(['AI_BACKEND', 'AI_RUN_TOKEN', 'AI_RUN_URL', 'CF_EDIT_MODEL', 'CF_VLM_MODEL', 'MLX_HOST', 'MLX_PORT']);
+    expect(a.AI_RUN_URL).toBe('http://workers-ai.internal');
+  });
+  it('wires the API to the other containers and runs jobs inline', () => {
+    const a = containerEnv('api', env);
+    expect(a.DATABASE_URL).toBe('postgres://secret');
+    expect(a.VISION_SERVICE_URL).toBe('http://vision.internal');
+    expect(a.IMAGEGEN_MLX_URL).toBe('http://ai.internal');
+    expect(a.WORKER_MODE).toBe('inline');
+    expect(a).not.toHaveProperty('CF_EDIT_MODEL');
+    expect(a).not.toHaveProperty('lowercase_binding');
+  });
+});
+
+describe('isAllowedModel', () => {
+  it('runs only the configured models', () => {
+    expect(isAllowedModel('@cf/qwen/qwen3.8-27b', env)).toBe(true);
+    expect(isAllowedModel('@cf/meta/llama-4-scout-17b-16e-instruct', env)).toBe(false);
+    expect(isAllowedModel('@cf/meta/llama-4-scout-17b-16e-instruct', { ...env, CF_EXTRA_MODELS: ' @cf/meta/llama-4-scout-17b-16e-instruct ' })).toBe(true);
+  });
+});

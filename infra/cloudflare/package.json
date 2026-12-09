@@ -1,0 +1,21 @@
+{
+  "name": "@dressit/cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DressIt on Cloudflare: the public Worker and the API, vision and AI containers",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:staging": "wrangler deploy --env staging",
+    "types": "wrangler types --env-interface CloudflareEnv",
+    "typecheck": "wrangler types --env-interface CloudflareEnv >/dev/null && tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "wrangler": "4.172.1"
+  }
+}

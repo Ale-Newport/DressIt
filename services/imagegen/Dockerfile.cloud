@@ -1,0 +1,21 @@
+# DressIt AI server for the cloud: the studio-photo server's prompts, parsing and checks (mlx/server.py)
+# with its two model calls on Cloudflare Workers AI (mlx/cloud.py), no GPU and no model weights here.
+#   docker build -f services/imagegen/Dockerfile.cloud -t dressit-ai services/imagegen
+# In production the DressIt Worker starts it as a container and answers its calls to
+# http://workers-ai.internal with its own Workers AI binding (infra/cloudflare).
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    AI_BACKEND=workers-ai \
+    MLX_HOST=0.0.0.0 \
+    MLX_PORT=8189
+
+RUN pip install --no-cache-dir "pillow==12.0.0"
+
+WORKDIR /srv
+COPY mlx/server.py mlx/cloud.py mlx/garments.py mlx/attrs.py mlx/restore.py ./
+
+USER nobody
+EXPOSE 8189
+CMD ["python", "server.py"]

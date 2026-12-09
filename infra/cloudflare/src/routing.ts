@@ -1,0 +1,54 @@
+/** The Worker's decisions that need no Cloudflare runtime (unit-tested in test/routing.test.ts). */
+
+export type ServiceName = 'api' | 'vision' | 'ai';
+
+/** What the public Worker does with a path: its own health check, refuse it, or pass it to the API. */
+export function publicRoute(pathname: string): 'health' | 'blocked' | 'api' {
+  if (pathname === '/_edge/health') return 'health';
+  // Operator-only endpoints of the API never leave Cloudflare.
+  if (pathname === '/metrics' || pathname.startsWith('/docs') || pathname.startsWith('/internal')) return 'blocked';
+  return 'api';
+}
+
+const NAME = /^[A-Z][A-Z0-9_]*$/;
+/** Variables only the AI server needs (the API never sees them). */
+const AI_ONLY = new Set(['CF_EDIT_MODEL', 'CF_VLM_MODEL', 'CF_EXTRA_MODELS', 'AI_CONCURRENCY']);
+
+/**
+ * Environment of each container, built from the Worker's variables and secrets. Least privilege: the API
+ * gets the application's configuration and secrets; the vision service only its VISION_* settings; the AI
+ * server only its model names. Fixed values wire the services together through the `.internal` hosts.
+ */
+export function containerEnv(service: ServiceName, env: Record<string, unknown>): Record<string, string> {
+  const vars = Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && NAME.test(e[0]));
+  if (service === 'vision') {
+    return { ...Object.fromEntries(vars.filter(([k]) => k.startsWith('VISION_'))), VISION_PORT: '8001', VISION_DEVICE: 'cpu' };
+  }
+  if (service === 'ai') {
+    return {
+      ...Object.fromEntries(vars.filter(([k]) => AI_ONLY.has(k))),
+      AI_BACKEND: 'workers-ai',
+      AI_RUN_URL: 'http://workers-ai.internal',
+      AI_RUN_TOKEN: 'binding', // the intercept is the authentication: nothing else reaches that host
+      MLX_HOST: '0.0.0.0',
+      MLX_PORT: '8189',
+    };
+  }
+  return {
+    ...Object.fromEntries(vars.filter(([k]) => !AI_ONLY.has(k))),
+    API_PORT: '3000',
+    VISION_SERVICE_URL: 'http://vision.internal',
+    IMAGEGEN_MLX_URL: 'http://ai.internal',
+    // Jobs run inside the API process (no Redis): interrupted ones are recovered when it starts again.
+    WORKER_MODE: 'inline',
+  };
+}
+
+/** Only the models the AI server is configured for can be run through the Worker's binding. */
+export function isAllowedModel(model: string, env: Record<string, unknown>): boolean {
+  const allowed = [env.CF_EDIT_MODEL, env.CF_VLM_MODEL, ...String(env.CF_EXTRA_MODELS ?? '').split(',')]
+    .filter((m): m is string => typeof m === 'string')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return allowed.includes(model);
+}

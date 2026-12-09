@@ -61,7 +61,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from attrs import TARGET_MARKED, TARGET_PRODUCT, attributes_prompt, compare_attributes, fix_from, item_aspect, parse_attributes
 from garments import FAST_GARMENTS_PROMPT, GARMENTS_PROMPT, TRANSLATE_PROMPT, TRYON_CHECK_PROMPT, clean_garments, looks_spanish, parse_worn
 
-MODEL_NAME = "FLUX.2 klein 4B (MLX)"
+# AI_BACKEND=workers-ai: the same klein 4B and a Qwen vision-language model on Cloudflare Workers AI
+# (cloud.py) instead of this Mac's GPU; prompts, parsing and checks below are shared by both backends.
+CLOUD = os.environ.get("AI_BACKEND", "mlx") == "workers-ai"
+if CLOUD:
+    import cloud
+MODEL_NAME = "FLUX.2 klein 4B (Workers AI)" if CLOUD else "FLUX.2 klein 4B (MLX)"
 QUANTIZE = int(os.environ.get("MLX_QUANTIZE", "0")) or None  # fp16, unquantised: fastest and best (14 s vs 16 s q8)
 SMALL_TEXT_ENCODER = os.environ.get("MLX_SMALL_TEXT_ENCODER", "0") == "1"
 # FLUX.2 small decoder (Apache-2.0, black-forest-labs/FLUX.2-small-decoder). Off: on the M2 Max it decoded
@@ -76,7 +81,7 @@ MAX_TRYON_GARMENTS = 4
 # Qwen3.5-35B-A3B (4-bit, 20 GB, Apache-2.0): a mixture of experts with 3B active parameters, as fast as
 # the 4B (4–14 s per photo) and far better at finding and describing garments: the 4B wrote English
 # fields in Spanish, missed lengths ("very short shorts") and listed hangers and reflections.
-VLM_ID = os.environ.get("MLX_VLM", "mlx-community/Qwen3.5-35B-A3B-4bit")
+VLM_ID = cloud.VLM_MODEL if CLOUD else os.environ.get("MLX_VLM", "mlx-community/Qwen3.5-35B-A3B-4bit")
 DESCRIBE_PROMPT = (
     "Look only at the item inside the red rectangle. If the rectangle holds several clothes, choose the single "
     "item that fills most of the rectangle. Ignore everything else, including people. Describe ONLY that one item "
@@ -100,7 +105,7 @@ WIRED_LIMIT = int(float(os.environ.get("MLX_WIRED_GB", "40")) * 2**30)
 # compressor and swap took all ~25 GB and the first quick name took 20 s to > 60 s. MLX renews the
 # residency from a thread of its own when this variable is set (mlx#4633); MLX reads it when the GPU is
 # first used, so it is set here, before anything imports MLX. docs/foto-catalogo.md, "Cuello de botella".
-if WIRED_LIMIT:
+if WIRED_LIMIT and not CLOUD:
     os.environ.setdefault("MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS", "1000")
 
 IDENTIFY_PROMPT = (
@@ -128,10 +133,13 @@ _vlm = None
 _load_lock = threading.Lock()
 # MLX streams belong to the thread that created them: the model is loaded and every image generated
 # on this one worker thread, which also makes generations run one at a time (one GPU).
-_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
+# In the cloud there is no local GPU to share: requests run side by side (AI_CONCURRENCY at a time).
+_worker = ThreadPoolExecutor(max_workers=int(os.environ.get("AI_CONCURRENCY", "8")) if CLOUD else 1, thread_name_prefix="mlx")
 
 
 def _release() -> None:
+    if CLOUD:
+        return
     import mlx.core as mx
 
     mx.clear_cache()
@@ -227,6 +235,8 @@ def release_models() -> dict:
     """Frees the editor and the VLM (~36 GB) so ComfyUI can hold Qwen-Image-Edit (~22 GB): on this 64 GB Mac
     the two do not fit together. Runs on the worker thread, after whatever is generating; the next request
     loads them again (klein in < 1 s plus its first use, the VLM in ~5 s)."""
+    if CLOUD:
+        return {"released": False, "active_gb": 0.0, "seconds": 0.0}
     return _worker.submit(_release_models).result()
 
 
@@ -288,13 +298,17 @@ def _vlm_image(image_b64: str, side: int) -> Image.Image:
 def _ask_vlm(image_b64: str | list[str], question: str, max_tokens: int, side: int | None = None) -> tuple[str, float]:
     """One deterministic answer of the VLM about one or more images (runs on the worker thread). ``side``:
     longest side the photo is shrunk to (1024 by default; the fast detection uses 768)."""
-    from mlx_vlm import generate as vlm_generate
-    from mlx_vlm.prompt_utils import apply_chat_template
-
     if VLM_ID == "none":
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
     images = [image_b64] if isinstance(image_b64, str) else image_b64
     imgs = [_vlm_image(b, side or (1024 if len(images) == 1 else 768)) for b in images]
+    if CLOUD:
+        t0 = time.time()
+        text = cloud.ask_vlm(imgs, question, max_tokens)
+        return text, round(time.time() - t0, 2)
+    from mlx_vlm import generate as vlm_generate
+    from mlx_vlm.prompt_utils import apply_chat_template
+
     m, processor = vlm()
     # Qwen3.5 reasons aloud before answering unless thinking is off; the answer must be JSON only.
     extra = {"enable_thinking": False} if "qwen" in VLM_ID.lower() else {}
@@ -411,6 +425,8 @@ def _restore(body: dict) -> tuple[bytes, float]:
     shape, so it cannot become another item (klein drew a tailcoat as a suit however it was described)."""
     from restore import on_grey, restore_prompt, usable_cutout
 
+    if CLOUD:  # image-to-image with a strength exists only in the local MLX editor
+        raise UnusableCutout("restoring a cutout runs only on the local MLX server")
     cut = Image.open(io.BytesIO(base64.b64decode(body["cutout"])))
     if not usable_cutout(cut):
         raise UnusableCutout("the cutout is in pieces: nothing to restore")
@@ -568,6 +584,12 @@ def _edit(body: dict, refs: list[Image.Image], width: int, height: int) -> tuple
     steps = int(body.get("steps", 4))
     if width * height > MAX_PIXELS or not (1 <= steps <= 12):
         raise ValueError("bad size or steps")
+    if CLOUD:
+        t0 = time.time()
+        image = cloud.edit(prompt, refs, width, height, steps, seed)
+        dt = time.time() - t0
+        body["_timings"] = {"remote": round(dt, 3)}
+        return image, dt
     m = model()
     if _timer not in m.callbacks.in_loop:
         m.callbacks.register(_timer)
@@ -632,7 +654,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path == "/health":
+        if self.path == "/health" and CLOUD:
+            body = {"ok": True, "model": MODEL_NAME, "loaded": True, "vlm": VLM_ID, "vlm_loaded": True, "backend": "workers-ai"}
+            self._send(200, json.dumps(body).encode(), "application/json")
+        elif self.path == "/health":
             import mlx.core as mx
 
             body = {
@@ -697,7 +722,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(
                 200,
                 png,
-                "image/png",
+                "image/jpeg" if png[:3] == b"\xff\xd8\xff" else "image/png",
                 {"x-generation-seconds": f"{dt:.2f}", "x-model": MODEL_NAME, **extra},
             )
         except UnusableCutout as e:
@@ -706,8 +731,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
         except Exception as e:  # noqa: BLE001 — report, keep serving
             print(f"[mlx] error: {e!r}", file=sys.stderr, flush=True)
+            # A provider that is busy or filtered the output: 503, so the API tries again later.
             self._send(
-                500,
+                503 if CLOUD and isinstance(e, cloud.CloudError) and (e.status == 429 or e.status >= 500) else 500,
                 json.dumps({"error": type(e).__name__}).encode(),
                 "application/json",
             )
@@ -718,11 +744,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     port = int(os.environ.get("MLX_PORT", "8189"))
-    if os.environ.get("MLX_PRELOAD", "1") == "1":
+    if os.environ.get("MLX_PRELOAD", "1") == "1" and not CLOUD:
         _worker.submit(model).result()
         if os.environ.get("MLX_VLM", "") != "none":
             _worker.submit(vlm).result()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # A container listens on every interface (MLX_HOST=0.0.0.0); on the Mac only on loopback.
+    server = ThreadingHTTPServer((os.environ.get("MLX_HOST", "127.0.0.1"), port), Handler)
     print(f"[mlx] listening on http://127.0.0.1:{port}", flush=True)
     server.serve_forever()
 

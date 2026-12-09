@@ -1,0 +1,174 @@
+/**
+ * DressIt on Cloudflare: the public HTTPS front door and the three services, each in its own container.
+ *
+ *   app ──HTTPS──▶ Worker (this file) ──▶ Api container (services/api, Fastify)
+ *                                           │ http://vision.internal ──▶ Vision container (services/vision, CPU)
+ *                                           │ http://ai.internal ──────▶ AiServer container (services/imagegen, cloud mode)
+ *                                                                          │ http://workers-ai.internal ──▶ Workers AI binding
+ *
+ * The containers never hold a Cloudflare token: their calls to the `.internal` hosts are intercepted by
+ * this Worker (interceptOutboundHttp), which forwards them to the other container or to its own AI
+ * binding. Only the Api container reaches the Internet (Supabase, R2, weather, stores).
+ */
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { containerEnv, isAllowedModel, publicRoute, type ServiceName } from './routing.ts';
+
+export interface Env {
+  AI: Ai;
+  API: DurableObjectNamespace<Api>;
+  VISION: DurableObjectNamespace<Vision>;
+  AI_SERVER: DurableObjectNamespace<AiServer>;
+  PUBLIC_LIMIT: RateLimit;
+  /** Every other variable and secret (strings) is configuration handed to the containers by containerEnv(). */
+  [key: string]: unknown;
+}
+
+interface Spec {
+  port: number;
+  instance: 'lite' | 'basic' | 'standard-1' | 'standard-2' | 'standard-3' | 'standard-4';
+  internet: boolean;
+  /** How long the container keeps running after its last request (background jobs included). */
+  idleMs: number;
+  /** How long a cold start may take before the request fails (the vision service loads ~2 GB of models). */
+  bootMs: number;
+}
+
+const SPECS: Record<ServiceName, Spec> = {
+  api: { port: 3000, instance: 'standard-1', internet: true, idleMs: 30 * 60_000, bootMs: 60_000 },
+  vision: { port: 8001, instance: 'standard-4', internet: false, idleMs: 20 * 60_000, bootMs: 180_000 },
+  ai: { port: 8189, instance: 'basic', internet: false, idleMs: 20 * 60_000, bootMs: 60_000 },
+};
+
+/** One service container behind a Durable Object: started on the first request, health-checked, kept warm while used. */
+abstract class Service extends DurableObject<Env> {
+  protected abstract readonly name: ServiceName;
+  private booting: Promise<void> | null = null;
+
+  override async fetch(request: Request): Promise<Response> {
+    await this.ready();
+    const port = this.ctx.container!.getTcpPort(SPECS[this.name].port);
+    try {
+      return await port.fetch(request);
+    } catch {
+      // The process restarted under us: boot once more and retry the request.
+      this.booting = null;
+      await this.ready();
+      return port.fetch(request);
+    }
+  }
+
+  private ready(): Promise<void> {
+    const c = this.ctx.container;
+    if (!c) throw new Error(`no container configured for ${this.name}`);
+    if (c.running && !this.booting) return Promise.resolve();
+    this.booting ??= this.boot().finally(() => {
+      this.booting = null;
+    });
+    return this.booting;
+  }
+
+  private async boot(): Promise<void> {
+    const c = this.ctx.container!;
+    const spec = SPECS[this.name];
+    if (!c.running) {
+      c.start({ image: c.images.base, instance: spec.instance, enableInternet: spec.internet, env: containerEnv(this.name, this.env) });
+      await this.intercepts();
+    }
+    await c.setInactivityTimeout(spec.idleMs);
+    const port = c.getTcpPort(spec.port);
+    const deadline = Date.now() + spec.bootMs;
+    for (let wait = 250; Date.now() < deadline; wait = Math.min(wait * 2, 3000)) {
+      try {
+        const res = await port.fetch('http://container/health');
+        if (res.ok) return;
+      } catch {
+        // not listening yet
+      }
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    throw new Error(`${this.name} did not become healthy in ${spec.bootMs / 1000} s`);
+  }
+
+  /** Where this container's calls to the `.internal` hosts go. */
+  protected async intercepts(): Promise<void> {}
+}
+
+export class Api extends Service {
+  protected readonly name = 'api';
+  protected override async intercepts() {
+    const c = this.ctx.container!;
+    await c.interceptOutboundHttp('vision.internal', this.ctx.exports.Internal({ props: { target: 'vision' } }));
+    await c.interceptOutboundHttp('ai.internal', this.ctx.exports.Internal({ props: { target: 'ai' } }));
+  }
+}
+
+export class Vision extends Service {
+  protected readonly name = 'vision';
+}
+
+export class AiServer extends Service {
+  protected readonly name = 'ai';
+  protected override async intercepts() {
+    await this.ctx.container!.interceptOutboundHttp('workers-ai.internal', this.ctx.exports.Internal({ props: { target: 'workers-ai' } }));
+  }
+}
+
+/** Handles the containers' calls to the `.internal` hosts (never reachable from the Internet). */
+export class Internal extends WorkerEntrypoint<Env, { target: 'vision' | 'ai' | 'workers-ai' }> {
+  override async fetch(request: Request): Promise<Response> {
+    switch (this.ctx.props.target) {
+      case 'vision':
+        return this.env.VISION.getByName('main').fetch(request);
+      case 'ai':
+        return this.env.AI_SERVER.getByName('main').fetch(request);
+      case 'workers-ai':
+        return runModel(this.env, request);
+    }
+  }
+}
+
+/**
+ * POST http://workers-ai.internal/<model id> → the REST API's envelope {success, result | errors}, so the
+ * AI server talks to this binding exactly as it talks to api.cloudflare.com when run on a laptop.
+ */
+async function runModel(env: Env, request: Request): Promise<Response> {
+  const model = decodeURIComponent(new URL(request.url).pathname.slice(1));
+  if (request.method !== 'POST' || !isAllowedModel(model, env)) return Response.json({ success: false, errors: [{ message: 'model not allowed' }] }, { status: 403 });
+  const type = request.headers.get('content-type') ?? '';
+  try {
+    const input = type.startsWith('multipart/form-data') ? { multipart: { body: request.body, contentType: type } } : await request.json();
+    const result = await env.AI.run(model as Parameters<Ai['run']>[0], input as never);
+    return Response.json({ success: true, result });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    // Same codes as the REST API: a filtered output is the caller's to retry with another seed (400).
+    const status = /flagged|3030/i.test(message) ? 400 : /capacity|rate|429|3040/i.test(message) ? 429 : 502;
+    return Response.json({ success: false, errors: [{ message }] }, { status });
+  }
+}
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const route = publicRoute(new URL(request.url).pathname);
+    if (route === 'health') return Response.json({ status: 'ok', edge: true, time: new Date().toISOString() });
+    if (route === 'blocked') return Response.json({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }, { status: 404 });
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    const { success } = await env.PUBLIC_LIMIT.limit({ key: ip });
+    if (!success) return Response.json({ error: { code: 'rate_limited', message: 'Demasiadas peticiones. Espera un momento.' } }, { status: 429, headers: { 'retry-after': '60' } });
+    try {
+      return await env.API.getByName('main').fetch(request);
+    } catch (e) {
+      console.error('api container unavailable', e);
+      return Response.json({ error: { code: 'unavailable', message: 'DressIt se está iniciando. Inténtalo de nuevo en unos segundos.' } }, { status: 503, headers: { 'retry-after': '5' } });
+    }
+  },
+
+  /**
+   * Daily: wakes the API once (its start-up recovers interrupted jobs and its health check touches the
+   * database, which also keeps a Supabase Free project from pausing after 7 idle days).
+   */
+  async scheduled(_event, env): Promise<void> {
+    const res = await env.API.getByName('main').fetch('https://dressit.internal/ready');
+    if (!res.ok) throw new Error(`daily check: /ready answered ${res.status}`);
+  },
+} satisfies ExportedHandler<Env>;
