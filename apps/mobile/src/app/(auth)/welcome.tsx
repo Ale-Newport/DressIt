@@ -27,7 +27,8 @@ const COLLAGE: Array<{ id: StyleId; rotate: number; x: number; y: number }> = [
  * account, set inline when building for the simulator against a local API) add a one-tap sign-in, since
  * the simulator cannot paste text. Never set for store builds (apps/mobile/scripts/testflight.sh).
  */
-const DEV_LOGIN = process.env.EXPO_PUBLIC_DEV_EMAIL && process.env.EXPO_PUBLIC_DEV_PASSWORD ? { email: process.env.EXPO_PUBLIC_DEV_EMAIL, password: process.env.EXPO_PUBLIC_DEV_PASSWORD } : null;
+// __DEV__ first: a release bundle drops the whole expression, so the values never ship even if set.
+const DEV_LOGIN = __DEV__ && process.env.EXPO_PUBLIC_DEV_EMAIL && process.env.EXPO_PUBLIC_DEV_PASSWORD ? { email: process.env.EXPO_PUBLIC_DEV_EMAIL, password: process.env.EXPO_PUBLIC_DEV_PASSWORD } : null;
 
 function DevLogin() {
   const login = useLogin();

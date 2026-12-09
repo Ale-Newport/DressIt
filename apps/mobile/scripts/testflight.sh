@@ -30,8 +30,16 @@ export EXPO_PUBLIC_APP_ENV="${EXPO_PUBLIC_APP_ENV:-production}"
 # yyDDDHHMM: grows with every build and fits Android's versionCode limit too.
 export DRESSIT_BUILD_NUMBER="${DRESSIT_BUILD_NUMBER:-$(date -u +%y%j%H%M | sed 's/^0*//')}"
 export NODE_ENV=production
-# Simulator-only shortcuts must never reach a store build.
-unset EXPO_PUBLIC_DEV_EMAIL EXPO_PUBLIC_DEV_PASSWORD
+# Simulator-only shortcuts must never reach a store build. Expo loads apps/mobile/.env* itself after this
+# script, filling any variable the shell does not define: refuse to build while one of them sets them.
+export EXPO_PUBLIC_DEV_EMAIL= EXPO_PUBLIC_DEV_PASSWORD=
+for f in "$(dirname "$0")"/../.env*; do
+  [ -f "$f" ] && [ "$(basename "$f")" != ".env.example" ] || continue
+  if grep -qE '^[[:space:]]*EXPO_PUBLIC_DEV_(EMAIL|PASSWORD)=[^[:space:]]' "$f"; then
+    echo "$(basename "$f") define EXPO_PUBLIC_DEV_*: quítalo antes de una build para TestFlight." >&2
+    exit 1
+  fi
+done
 
 if [[ "$EXPO_PUBLIC_API_URL" != https://* ]]; then
   echo "EXPO_PUBLIC_API_URL debe ser https://" >&2
