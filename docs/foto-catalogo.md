@@ -232,9 +232,10 @@ foto final, [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-
    el recorte rápido del servicio (0,4 s), las desvanece. Si el servicio no puede recortarla, se muestra
    sobre su gris. A ciegas, en esas 124 vistas previas (las 29 prendas del propietario a 4 tamaños y 8 de
    las chanclas), 8 jueces prefirieron este recorte en 123 frente a una versión mejorada del recorte por
-   color, y lo vieron limpio en 121. Los 2 defectos visibles son manchas medio transparentes dentro de la
+   color, y lo vieron limpio en 121. Los 2 defectos visibles eran manchas medio transparentes dentro de la
    prenda (la cinturilla blanca de unos calzoncillos, la franja blanca de unas zapatillas negras): la regla
-   «dentro de la máscara, al menos medio opaco» de `make_cutout`, que la foto final comparte (7 de 124).
+   «dentro de la máscara, al menos medio opaco» de `make_cutout`, que la foto final compartía (7 de 124).
+   Desde el 8/12/2026 las dos recortan por dentro opaco (`solid`, ver «Recorte y color» más abajo).
 3. **La vista previa nunca es la foto final.** En la 0.2.0 sí lo era cuando pasaba las comprobaciones, y
    la calidad cayó: con 2 pasos y una referencia de 0,2 MP klein emborrona las letras pequeñas, aplana el
    punto y cambia los tonos. El trabajo de la foto de catálogo describe la prenda entera con el VLM y
@@ -256,10 +257,15 @@ camisa vaquera, sombrero y zapatillas). Con el nombre corto basta para colocar c
 visión (MPS), y macOS la usa a ratos (`mediaanalysisd`, Spotlight). Con la GPU libre, la foto exprés
 tarda ~8 s en el servidor (1,2 s nombre + ~6 s klein + guardar); con esa competencia, 10-17 s. Con el
 recorte de BiRefNet (8/12/2026), ~15 s en el servidor (2-3 s nombre + 7-8 s klein + 5 s recorte) y 16 s
-de principio a fin. Con el Mac sin memoria libre (swap lleno: otros procesos ocupan ~30 GB), macOS
-comprime los modelos del servidor MLX cuando pasa un rato sin usarse, aunque tengan el límite de memoria
-fija: el primer nombre tarda entonces de 10 s a más de 60 s, se agota su tiempo y esa importación no
-tiene vista previa (`no express preview` en `api.log`; la foto final llega igual, a ~125 s).
+de principio a fin; el 9/12/2026, ya con el interior opaco, 13,1 s en el servidor (1,2 s nombre + 7,1 s
+klein + 4,5 s recorte) y 13,6 s de principio a fin, y 24,5 s justo tras reiniciar el servidor MLX (9,3 s
+el primer nombre, cargando el VLM). Con el Mac sin memoria libre (swap lleno: otros procesos ocupan
+~30 GB), macOS comprimía los modelos del servidor MLX cuando pasaba un rato sin usarse, aunque tuvieran el
+límite de memoria fija: el primer nombre tardaba entonces de 10 s a más de 60 s, se agotaba su tiempo y
+esa importación no tenía vista previa (`no express preview` en `api.log`; la foto final llegaba igual, a
+~125 s). Arreglado en el apartado siguiente; el coste es que ahora se comprime lo demás, también el
+servicio de visión: tras un rato parado, el primer recorte de la vista previa tardó 13,5 s (3,7 s en
+caliente; 8/12/2026, con el swap casi lleno).
 
 **Los modelos del servidor MLX se comprimían aunque tuvieran memoria fija (8/12/2026).** `MLX_WIRED_GB=40`
 (`mx.set_wired_limit`) mete los búferes de MLX en *residency sets* de Metal y pide una sola vez que sean

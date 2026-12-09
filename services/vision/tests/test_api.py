@@ -359,7 +359,14 @@ def test_studio_matte_cuts_a_studio_photo_with_the_studio_model_uncropped_withou
     img[20:26, 20:26] = (90, 90, 90)  # a speck in a corner
     stub_matte = backend.remove_background  # the stub's studio model is its only one
     used: list[str] = []
-    monkeypatch.setattr(backend, "matte_studio", lambda im: used.append("studio") or stub_matte(im))
+
+    def studio_matte(im):
+        used.append("studio")
+        prob = np.array(stub_matte(im), dtype=np.float32)
+        prob[400:420, 230:250] = 0.05  # a white stripe the model drops: clean_mask fills the hole
+        return prob
+
+    monkeypatch.setattr(backend, "matte_studio", studio_matte)
     monkeypatch.setattr(backend, "remove_background", lambda im: pytest.fail("salient-subject model used"))
     r = client.post(
         "/v1/matte",
@@ -373,4 +380,5 @@ def test_studio_matte_cuts_a_studio_photo_with_the_studio_model_uncropped_withou
     rgba = np.asarray(Image.open(io.BytesIO(base64.b64decode(body["png_base64"]))))
     assert rgba.shape == (640, 480, 4)
     assert rgba[300, 240, 3] == 255  # the garment
+    assert rgba[410, 240, 3] == 255  # the stripe: opaque, not half see-through (make_cutout solid)
     assert rgba[23, 23, 3] == 0 and rgba[5, 5, 3] == 0  # the speck, the background

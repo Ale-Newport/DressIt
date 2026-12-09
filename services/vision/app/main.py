@@ -218,7 +218,8 @@ def matte(file: UploadFile = File(...), studio: bool = Form(False)) -> JSONRespo
 
     ``studio``: a generated studio photo (one item on plain light grey) cut out as the catalogue check
     cuts the final one, uncropped: the studio matting model, which keeps the white and cream garments
-    the salient-subject model fades into the grey, without specks or the contact shadow."""
+    the salient-subject model fades into the grey, without specks or the contact shadow, and opaque inside
+    (a white stripe the model is unsure of is not left half see-through)."""
     data = _read_upload(file)
     decoded = decode_image(data)
     settings = get_settings()
@@ -228,7 +229,7 @@ def matte(file: UploadFile = File(...), studio: bool = Form(False)) -> JSONRespo
     rgb = np.asarray(decoded.rgb)
     if studio:
         h, w = prob.shape
-        rgba = make_cutout(rgb, prob, clean_mask(prob, 0.5), (0, 0, w, h), padding=0.0, max_side=max(w, h))
+        rgba = make_cutout(rgb, prob, clean_mask(prob, 0.5), (0, 0, w, h), padding=0.0, max_side=max(w, h), solid=True)
         alpha = np.asarray(rgba)[:, :, 3]
     else:
         alpha = (prob * 255).round().astype(np.uint8)
