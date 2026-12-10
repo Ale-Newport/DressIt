@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRunLiveHero } from './main.ts';
+import { railHtml } from './hero/rail.ts';
 import { robots, renderPage, sitemap, storeCta, type SiteConfig } from './site.ts';
 
 const base: SiteConfig = { appStoreUrl: '', badge: '/badges/b.svg', email: '', updated: '1 de enero', siteUrl: 'https://example.test', indexing: false };
@@ -62,14 +62,23 @@ describe('robots.txt', () => {
   });
 });
 
-describe('canRunLiveHero', () => {
-  const laptop = { reducedMotion: false, cores: 10, width: 1440, height: 900, webgl2: true, saveData: false };
-  it('runs on a laptop', () => expect(canRunLiveHero(laptop)).toBe(true));
-  it.each([
-    ['reduced motion', { reducedMotion: true }],
-    ['a phone-sized viewport', { width: 390, height: 844 }],
-    ['four cores or fewer', { cores: 4 }],
-    ['no WebGL2', { webgl2: false }],
-    ['data saver', { saveData: true }],
-  ])('shows the poster with %s', (_name, over) => expect(canRunLiveHero({ ...laptop, ...over })).toBe(false));
+describe('rail', () => {
+  const g = { id: 'x', name: 'Cárdigan "camel" & co', side: { w: 60, h: 300, hook: 30 }, front: { w: 200, h: 300, hook: 100 } };
+  it('writes both views of each garment, side first, with their sizes and hook for CSS', () => {
+    const html = railHtml([g]);
+    expect(html).toContain('src="/img/rail/x-side.webp"');
+    expect(html).toContain('src="/img/rail/x-front.webp"');
+    expect(html.indexOf('x-side')).toBeLessThan(html.indexOf('x-front'));
+    expect(html).toContain('--sw:60;--sh:300;--sk:30;--fw:200;--fh:300;--fk:100');
+    expect(html).toContain('aria-pressed="false"');
+  });
+  it('escapes the name it shows', () => {
+    expect(railHtml([g])).toContain('Cárdigan &quot;camel&quot; &amp; co');
+  });
+  it('loads the front views of garments off screen lazily', () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ ...g, id: `g${i}` }));
+    const html = railHtml(many);
+    expect(html).not.toMatch(/g0-front\.webp"[^>]*loading="lazy"/);
+    expect(html).toMatch(/g7-front\.webp"[^>]*loading="lazy"/);
+  });
 });

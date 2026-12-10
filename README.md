@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/readme/pantallas.png" alt="Three DressIt screens on an iPhone: Home with the day's forecast for Madrid and an outfit for university; reviewing a new garment with its AI studio photo and the attributes it detected; Discover with the wardrobe gap that would add the most outfits" width="760">
+<img src="docs/readme/pantallas.png" alt="Three DressIt screens on an iPhone, every garment shown as its AI studio photo: Today with the forecast for Madrid and the look for a casual day; the wardrobe grid with boots, trousers, jackets, a jumper, a beanie, a scarf, jeans and a cardigan; an outfit with the reasons it was chosen for the day's temperature" width="760">
 
 # DressIt
 
@@ -70,7 +70,7 @@ offered. Your own photo is always kept, and the generated one is labelled as AI-
 </p>
 
 <p align="center">
-  <img src="docs/readme/prendas-estudio.png" alt="Five studio photos made by DressIt: light-wash jeans, a camel cable-knit cardigan, a navy and cream patterned jumper, a navy and red tartan pleated skirt and a camel cardigan" width="760">
+  <img src="docs/readme/prendas-estudio.png" alt="Six studio photos made by DressIt, all on the same light grey: an olive padded jacket, a navy and cream Fair Isle jumper, light-wash straight jeans, a yellow jacket, a grey cable-knit cardigan and a white V-neck T-shirt" width="760">
 </p>
 
 ---
@@ -269,7 +269,7 @@ weights are downloaded at runtime under their own licences, listed in
 sources with the credits in `services/vision/eval/manifest.csv`.
 
 The garment images and app screens in this README were made by DressIt from openly licensed photos on
-Flickr and Wikimedia Commons (CC BY 2.0, CC BY-SA 2.0 and CC BY-SA 4.0). Author, source and licence for
+Flickr and Wikimedia Commons (CC BY 2.0, CC BY 4.0, CC BY-SA 2.0 and CC BY-SA 4.0). Author, source and licence for
 each one: [website credits](https://ale-newport.github.io/DressIt/credits/)
 ([source](apps/web/credits/index.html)). Images derived from CC BY-SA photos are shared under the same
 licence.

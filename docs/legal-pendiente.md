@@ -119,8 +119,7 @@ Créditos e imágenes (`/credits/`):
     sacaron de `docs/evidence/` y de comparar las imágenes; la camiseta blanca se atribuye a
     `ov_white_t_shirt_00` por descarte (es la única camiseta blanca lisa con cuello de pico del conjunto):
     confírmalo. Como título se usa el id del conjunto, no el título original de Flickr o Commons (CC BY 2.0
-    pide el título «si se facilita»). `public/img/screen-armario*.webp` se publican pero ninguna página
-    los usa: bórralos o atribúyelos. Revisar: (a) si una foto de estudio generada a partir de una foto
+    pide el título «si se facilita»). Revisar: (a) si una foto de estudio generada a partir de una foto
     CC BY-SA es una obra derivada que obliga a compartirla con la misma licencia (la web dice que sí se
     comparte así), y si en una captura de pantalla basta con licenciar así la prenda; (b) si su uso en una
     web comercial respeta las licencias; (c) si conviene sustituirlas por fotos propias de la ropa del

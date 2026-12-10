@@ -7,45 +7,48 @@
     <meta property="og:type" content="website">
     <meta property="og:title" content="DressIt · Tu armario. Tu estilo. Tu inteligencia artificial.">
     <meta property="og:description" content="Armario digital, estilista diario con el tiempo de todo tu día y fotos de estudio de tu ropa. Para iPhone, en español.">
-    <link rel="preload" as="image" href="/hero-poster.webp" imagesrcset="/hero-poster-960.webp 960w, /hero-poster.webp 1600w" imagesizes="(min-width: 900px) 64vw, 100vw" fetchpriority="high">
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body class="home">
     <!-- @header -->
     <main id="contenido">
       <section class="hero" aria-labelledby="hero-title">
-        <div class="hero__stage">
-          <img class="hero__poster" src="/hero-poster.webp" srcset="/hero-poster-960.webp 960w, /hero-poster.webp 1600w" sizes="(min-width: 900px) 64vw, 100vw" width="1600" height="1200" fetchpriority="high" alt="Un perchero con prendas colgadas: una cazadora vaquera amarilla, una camiseta blanca, un vaquero, un cárdigan de punto camel y un jersey azul marino.">
-          <canvas class="hero__canvas" aria-hidden="true"></canvas>
-          <div class="wrap hero__layer">
-            <div class="hero__intro" data-enter>
-              <h1 id="hero-title"><span>Tu armario.</span> <span>Tu estilo.</span> <span>Tu inteligencia artificial.</span></h1>
-              <p class="hero__lede">Fotografía tu ropa una vez. DressIt la recorta, la reconoce y cada mañana te propone conjuntos con lo que ya tienes, pensados para el tiempo de todo tu día.</p>
-              <div class="hero__actions">
-                <!-- @store -->
-                <a class="btn-link" href="#armario">Ver cómo funciona <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-              </div>
-              <p class="hero__fact">Para iPhone con iOS 16.4 o posterior. En español.</p>
-            </div>
-            <p class="hero__hint" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.8-2.4L3.4 15a1.5 1.5 0 0 1 2.3-1.9L8 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              Arrastra una prenda. Baja para digitalizarlas.
-            </p>
-            <div class="hero__digital">
-              <div class="hero__digital-text">
-                <h2>Del perchero a tu bolsillo</h2>
-                <p>Cada prenda queda recortada, con su nombre, su tipo y sus colores. Así se ve tu armario en DressIt: estas son prendas reales digitalizadas por la app.</p>
-              </div>
-              <ul class="hero__grid" aria-label="Prendas digitalizadas por DressIt">
-                <li data-garment="cazadora"><span class="tile"><img src="/img/tile-cazadora.webp" alt="" width="240" height="300" loading="lazy"></span><span class="tile__name">Cazadora vaquera en amarillo</span></li>
-                <li data-garment="camiseta"><span class="tile"><img src="/img/tile-camiseta.webp" alt="" width="146" height="182" loading="lazy"></span><span class="tile__name">Camiseta en blanco</span></li>
-                <li data-garment="vaquero"><span class="tile"><img src="/img/tile-vaquero.webp" alt="" width="223" height="279" loading="lazy"></span><span class="tile__name">Vaquero</span></li>
-                <li data-garment="cardigan"><span class="tile"><img src="/img/tile-cardigan.webp" alt="" width="309" height="386" loading="lazy"></span><span class="tile__name">Jersey grueso en camel</span></li>
-                <li data-garment="jersey"><span class="tile"><img src="/img/tile-jersey.webp" alt="" width="220" height="275" loading="lazy"></span><span class="tile__name">Jersey en azul marino</span></li>
-                <li><span class="tile"><img src="/img/tile-bufanda.webp" alt="" width="147" height="184" loading="lazy"></span><span class="tile__name">Bufanda en negro</span></li>
-              </ul>
+        <div class="rail" data-rail>
+          <div class="rail__viewport">
+            <ul class="rail__track" style="--rh:<!-- @rail-height -->" aria-label="Un perchero con ropa: toca una prenda para verla de frente">
+              <!-- @rail -->
+            </ul>
+          </div>
+          <div class="wrap rail__bar">
+            <p class="rail__caption" aria-hidden="true"><!-- @rail-count --> prendas en el perchero</p>
+            <div class="rail__arrows">
+              <button type="button" data-rail-prev aria-label="Prendas anteriores"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8H3m4-4L3 8l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <button type="button" data-rail-next aria-label="Más prendas"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
           </div>
+        </div>
+        <div class="wrap hero__intro" data-enter>
+          <h1 id="hero-title"><span>Tu armario.</span> <span>Tu estilo.</span> <span>Tu inteligencia artificial.</span></h1>
+          <div>
+            <p class="hero__lede">Fotografía tu ropa una vez. DressIt la convierte en fotos de estudio, la reconoce y cada mañana te propone conjuntos con lo que ya tienes, pensados para el tiempo de todo tu día.</p>
+            <div class="hero__actions">
+              <!-- @store -->
+              <a class="btn-link" href="#armario">Ver cómo funciona <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+            </div>
+            <p class="hero__fact">Para iPhone con iOS 16.4 o posterior. En español.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="digital" aria-labelledby="digital-title">
+        <div class="wrap digital__grid">
+          <div class="digital__text">
+            <h2 id="digital-title">Del perchero a tu bolsillo</h2>
+            <p>Cada prenda pasa a ser una foto de estudio, con su nombre, su tipo y sus colores. Así se ve tu armario en DressIt: estas fotos las ha hecho la app a partir de fotos reales de cada prenda.</p>
+          </div>
+          <ul class="studio-grid" aria-label="Prendas en foto de estudio hechas por DressIt">
+            <!-- @studio-grid -->
+          </ul>
         </div>
       </section>
 
@@ -83,7 +86,7 @@
               </div>
             </div>
             <figure class="phone phone--tilt-none" style="--w: 270px">
-              <img src="/img/screen-revision-foto-catalogo-lista.webp" width="598" height="1300" loading="lazy" alt="Pantalla de revisión de DressIt: un chaleco de punto recortado, la foto de catálogo lista para comparar y lo detectado con su confianza: partes de arriba 98 %, chaleco de punto 86 %, estampado geométrico 94 %.">
+              <img src="/img/screen-ficha-prenda.webp" width="598" height="1300" loading="lazy" alt="Ficha de una prenda en DressIt: una chaqueta amarilla de botones en foto de estudio, de frente sobre fondo claro, marcada como generada con IA, con los botones para marcarla como favorita o apuntar que te la has puesto hoy.">
             </figure>
           </div>
         </div>
@@ -93,10 +96,10 @@
         <div class="wrap feature__grid feature__grid--flip">
           <div class="feature__visual phones-duo">
             <figure class="phone" style="--w: 280px">
-              <img src="/img/screen-inicio-tiempo.webp" width="598" height="1300" loading="lazy" alt="Inicio de DressIt: en Madrid hoy hará entre 6 y 10 °C con lluvia a mediodía, de 13:00 a 17:00, y conjuntos propuestos para ir a la universidad.">
+              <img src="/img/screen-inicio-tiempo.webp" width="598" height="1300" loading="lazy" alt="Inicio de DressIt: en Madrid hoy hará entre 0 y 12 °C, y el look de hoy para un día informal con un plumífero azul, una camiseta blanca de pico, un jersey de grecas y unos vaqueros, todos en foto de estudio.">
             </figure>
             <figure class="phone phone--back" style="--w: 250px">
-              <img src="/img/screen-conjunto-explicacion.webp" width="598" height="1300" loading="lazy" alt="Un conjunto propuesto con sus motivos: pensado para 4 a 7 °C de sensación térmica, base neutra con un toque de azul y formalidad adecuada para la universidad.">
+              <img src="/img/screen-conjunto-explicacion.webp" width="598" height="1300" loading="lazy" alt="Un conjunto propuesto con sus motivos: plumífero azul, camiseta blanca, jersey de grecas, vaqueros, bufanda gris y botines negros, pensado para -3 a 10 °C de sensación térmica; el plumífero se puede quitar cuando suba la temperatura.">
             </figure>
           </div>
           <div class="feature__text">
@@ -159,7 +162,7 @@
           </div>
           <div class="feature__visual">
             <figure class="phone" style="--w: 290px">
-              <img src="/img/screen-viaje-capsula.webp" width="598" height="1300" loading="lazy" alt="Maleta para Madrid del 25 al 28 de noviembre, entre 1 y 12 °C: cápsula de 7 prendas con camiseta, jersey grueso, vaquero, plumífero, bailarinas y bufanda.">
+              <img src="/img/screen-viaje-capsula.webp" width="598" height="1300" loading="lazy" alt="Maleta para Lisboa del 11 al 14 de diciembre, entre 4 y 14 °C, con maleta de cabina: cápsula de 6 prendas con camiseta blanca, vaqueros, plumífero, botines, bufanda y jersey de grecas.">
             </figure>
           </div>
         </div>
@@ -169,7 +172,7 @@
         <div class="wrap feature__grid feature__grid--flip">
           <div class="feature__visual">
             <figure class="phone" style="--w: 290px">
-              <img src="/img/screen-descubrir-huecos.webp" width="598" height="1300" loading="lazy" alt="Descubrir en DressIt: todavía no hay catálogo de tiendas conectado, y el hueco que más sumaría a tu armario es un bolso negro, con 6 conjuntos nuevos.">
+              <img src="/img/screen-tienda-huecos.webp" width="598" height="1300" loading="lazy" alt="Tienda en DressIt: todavía no hay catálogo de tiendas conectado, y el hueco que más sumaría a tu armario es un cinturón marrón, con 6 conjuntos nuevos con 9 prendas que ya tienes.">
             </figure>
           </div>
           <div class="feature__text">

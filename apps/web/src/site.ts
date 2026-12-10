@@ -2,6 +2,8 @@
  * Build-time HTML: the shared header and footer and the values from config.ts are written into every page by
  * the Vite plugin in vite.config.ts, so all text works without JavaScript. Markers: <!-- @name -->.
  */
+import { RAIL, STUDIO } from './home-data.ts';
+import { railHtml } from './hero/rail.ts';
 import { APP_STORE_BADGE, APP_STORE_URL, CONTACT_EMAIL, LEGAL_UPDATED, ROUTES, SEARCH_INDEXING, SITE_URL } from './config.ts';
 
 export interface SiteConfig {
@@ -53,6 +55,13 @@ export function robots(c: SiteConfig): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${c.siteUrl}/sitemap.xml\n`;
 }
 
+/** The home page's studio photos (made by the app, src/home-data.ts), 4:5 tiles with their names. */
+export function studioGrid(items: typeof STUDIO = STUDIO): string {
+  return items
+    .map((t) => `<li><span class="tile"><img src="/img/studio/${t.id}.webp" alt="" width="${t.w}" height="${t.h}" loading="lazy" decoding="async"></span><span class="tile__name">${esc(t.name)}</span></li>`)
+    .join('');
+}
+
 /** Replaces every <!-- @name --> marker; partials come from src/partials/<name>.html. */
 export function renderPage(html: string, c: SiteConfig, partial: (name: string) => string, path: string): string {
   const values: Record<string, () => string> = {
@@ -62,6 +71,10 @@ export function renderPage(html: string, c: SiteConfig, partial: (name: string) 
     site: () => c.siteUrl,
     canonical: () => `${c.siteUrl}${path}`,
     robots: () => (c.indexing ? '' : '<meta name="robots" content="noindex">'),
+    rail: () => railHtml(RAIL),
+    'rail-height': () => String(Math.max(...RAIL.map((g) => Math.max(g.side.h, g.front.h)))),
+    'rail-count': () => String(RAIL.length),
+    'studio-grid': () => studioGrid(),
     yes: () => '<svg class="yes" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Incluido</span>',
     no: () => '<span class="no" aria-hidden="true">—</span><span class="sr-only">No incluido</span>',
   };
