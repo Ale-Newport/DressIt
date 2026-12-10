@@ -109,6 +109,35 @@
         "IMAGEGEN_MLX_URL": "http://127.0.0.1:8190",
         "API_PUBLIC_URL": "http://localhost:3001"
       }
+    },
+    {
+      "name": "dressit-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "/Users/alejandro/Projects/DressIt/.claude/worktrees/dressit-cloud/apps/web",
+        "dev",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "dressit-metro-cloud",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "/Users/alejandro/Projects/DressIt/.claude/worktrees/dressit-cloud/apps/mobile",
+        "exec",
+        "expo",
+        "start",
+        "--dev-client",
+        "--port",
+        "8082"
+      ],
+      "port": 8082,
+      "url": "http://localhost:8082"
     }
   ]
 }

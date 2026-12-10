@@ -4,11 +4,11 @@
  */
 import pg from 'pg';
 import sharp from 'sharp';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MlxPackshot } from '../../src/modules/catalog-photo/generate.ts';
 import { recoverInterruptedJobs } from '../../src/modules/catalog-photo/service.ts';
 import { runRetention } from '../../src/modules/maintenance/retention.ts';
-import { catalogState, fakeMlxFetch, multipart, registerUser, setupApp, startFixtureStore, testImage, type TestApp } from './helpers.ts';
+import { catalogState, fakeMlxFetch, multipart, registerUser, setupApp, startFixtureStore, testImage, visionState, type TestApp } from './helpers.ts';
 
 let t: TestApp;
 let store: Awaited<ReturnType<typeof startFixtureStore>>;
@@ -444,6 +444,63 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     catalogState.mlxEdit = await packshot();
     await importPhoto(u.auth);
     expect(catalogState.mlxEditPrompts).toHaveLength(0);
+  });
+});
+
+describe('catalogue photo: one garment per photo, the same one for the crop, the name and the studio photo (2026-12-09)', () => {
+  // A woman in a beanie and a trench coat: the quick look names the coat (and the preview draws it), the
+  // vision service cut out the beanie.
+  const beanie = { box: [0.3, 0.0, 0.7, 0.2], name: 'Black Knit Beanie', name_es: 'Gorro de punto negro', category: 'accessory', description: 'A black knit beanie.' };
+  const coat = { box: [0.0, 0.25, 0.9, 1.0], name: 'Beige Trench Coat', name_es: 'Gabardina beige', category: 'outerwear', description: 'A beige double-breasted trench coat.' };
+  const detection = async (auth: Auth, importId: string) =>
+    (await t.app.inject({ method: 'GET', url: `/v1/imports/${importId}`, headers: auth })).json().detections[0] as { id: string; bbox: number[]; predicted: { vlm?: { name: string } } };
+  const previewOf = (detectionId: string) => asAdmin(async (c) => (await c.query<{ p: unknown }>(`select generation->'preview' as p from catalog_photo_jobs where detection_id = $1`, [detectionId])).rows[0]?.p ?? null);
+  beforeEach(() => Object.assign(visionState, { subcategory: 'gorro', category: 'accessory', analyses: [] }));
+  afterEach(() => Object.assign(visionState, { subcategory: 'camiseta', category: undefined, analyses: undefined }));
+
+  it('cuts out the garment the quick look named when the vision service cut out another one', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [beanie, coat], identify: { name: coat.name, category: coat.category } };
+    catalogState.mlxEdit = await packshot();
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const det = await detection(u.auth, imp.id);
+    // Cut again from the coat's box: crop, name and preview are the coat.
+    expect(visionState.analyses).toEqual([{ mode: 'single' }, { mode: 'multi', boxes: 1 }]);
+    expect(det.bbox).toEqual(coat.box);
+    expect(det.predicted.vlm?.name).toBe(coat.name);
+    expect(catalogState.mlxEditPrompts![0]).toMatch(/beige trench coat/);
+    expect(await previewOf(det.id)).toMatchObject({ name: coat.name });
+  });
+
+  it('drops the preview and the quick name when the model cannot box the named garment', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    const wholeBeanie = { ...beanie, box: [0.1, 0.1, 0.9, 0.9] };
+    catalogState.vlm = { garments: [wholeBeanie], identify: { name: coat.name, category: coat.category } };
+    catalogState.mlxEdit = await packshot();
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const det = await detection(u.auth, imp.id);
+    // The beanie's crop keeps the beanie's name, and the coat's preview is not its studio photo.
+    expect(visionState.analyses).toEqual([{ mode: 'single' }]);
+    expect(det.predicted.vlm?.name).toBe(beanie.name);
+    expect(await previewOf(det.id)).toBeNull();
+  });
+
+  it('keeps the vision service’s cut-out when it is the kind of garment the quick look named', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    Object.assign(visionState, { subcategory: 'cardigan', category: 'top' });
+    catalogState.vlm = { garments: [], identify: { name: 'Camel Cardigan', category: 'outerwear' } };
+    catalogState.mlxEdit = await packshot();
+    catalogState.outputs = [await packshot()];
+    const imp = await importPhoto(u.auth);
+    const det = await detection(u.auth, imp.id);
+    expect(visionState.analyses).toEqual([{ mode: 'single' }]);
+    expect(det.predicted.vlm?.name).toBe('Camel Cardigan');
+    expect(await previewOf(det.id)).toMatchObject({ name: 'Camel Cardigan' });
   });
 });
 
