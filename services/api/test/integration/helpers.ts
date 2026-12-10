@@ -62,7 +62,8 @@ export async function fakeWeatherFetch(url: string): Promise<Response> {
   return new Response(JSON.stringify(forecast(weatherState.scenario)), { status: 200 });
 }
 
-export const visionState: { down: boolean; calls: number; subcategory: string | null } = { down: false, calls: 0, subcategory: 'camiseta' };
+/** `category`: of the single-mode cut-out (top when unset); `analyses`: the mode of each analysis, with its boxes. */
+export const visionState: { down: boolean; calls: number; subcategory: string | null; category?: string; analyses?: Array<{ mode: string; boxes?: number }> } = { down: false, calls: 0, subcategory: 'camiseta' };
 
 /** Deterministic stand-in for services/vision (same JSON contract). */
 /** The fake vision service's embedding: deterministic per image bytes. */
@@ -187,6 +188,7 @@ export function fakeVision(): VisionClient {
   return {
     async analyze(image: Buffer, _mime: string, mode: 'single' | 'multi', _max?: number, opts: { boxes?: Array<{ box: [number, number, number, number]; category?: string }> } = {}): Promise<VisionAnalysis> {
       visionState.calls++;
+      visionState.analyses?.push({ mode, ...(opts.boxes ? { boxes: opts.boxes.length } : {}) });
       if (visionState.down) throw unavailable('El servicio de análisis de imágenes no está disponible.');
       const stats = await sharp(image).stats();
       const [r, g, b] = stats.channels.map((c) => Math.round(c.mean));
@@ -210,7 +212,7 @@ export function fakeVision(): VisionClient {
         ? opts.boxes.map((b, i) => ({ ...item('camiseta', 'top'), bbox: b.box, box_index: i }))
         : mode === 'multi'
           ? [item('camiseta', 'top'), item('vaquero', 'bottom')]
-          : [item(visionState.subcategory, visionState.subcategory ? 'top' : null)];
+          : [item(visionState.subcategory, visionState.subcategory ? (visionState.category ?? 'top') : null)];
       for (const it of items) it.cutout_png_base64 = (await cutout({ r: r!, g: g!, b: b! })).toString('base64');
       return { image: { width: 100, height: 100, sha256: 'x', phash: null }, items };
     },

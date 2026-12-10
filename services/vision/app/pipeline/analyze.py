@@ -65,6 +65,10 @@ MULTI_MIN_DET_SCORE_VAGUE_ACCESSORY = (
     0.3  # multi: "accessory" without subcategory needs a surer box
 )
 CONTAINED_DUPLICATE = 0.7
+# Single mode: detector boxes the main garment is chosen from. Not the caller's max_items (1): the
+# detector often scores a hat or the shirt under a cardigan above the coat or the cardigan itself, which
+# were then never compared (2026-12-09).
+SINGLE_PROPOSALS = 8
 UPRIGHT_CATEGORIES = {"top", "bottom", "one_piece", "outerwear"}
 UPRIGHT_MIN_ANGLE = 3.0
 UPRIGHT_MIN_GAIN = 0.04
@@ -160,11 +164,12 @@ def _refine_foreground(
 
 
 def _from_detections(
-    backend: VisionBackend, settings: Settings, region: Image.Image, max_items: int
+    backend: VisionBackend, settings: Settings, region: Image.Image, limit: int
 ) -> list[Candidate]:
+    """At most ``limit`` boxes, the detector's surest first, each segmented with SAM."""
     w, h = region.size
     dets = backend.detect(region, DETECTION_QUERIES, settings.thresholds.detection)
-    dets = filter_detections(dets, w, h, max_items=max_items * 2)
+    dets = filter_detections(dets, w, h, max_items=limit)
     if not dets:
         return []
     probs = backend.segment_boxes(region, [d.box for d in dets])
@@ -452,7 +457,8 @@ def analyze_image(
     )
     if use_detector:
         with timer.stage("detect_segment"):
-            cands = _from_detections(backend, settings, region, max_items)
+            limit = max_items * 2 if mode == "multi" else SINGLE_PROPOSALS
+            cands = _from_detections(backend, settings, region, limit)
     if mode == "single" and not cands and not external:
         proposals: Future[list[Proposal]] | None = None
         with timer.stage("background_removal"):

@@ -98,6 +98,41 @@ async function detectWithVlm(ctx: AppContext, body: Buffer, mime: string, mode: 
   return { analysis, foundFor: (item) => (item.box_index != null ? found[item.box_index] : undefined) };
 }
 
+/** Kinds of garment a category can be taken for (a cardigan is a top or outerwear, a dress a top or a bottom). */
+const KINDS: Record<string, string[]> = {
+  top: ['upper'],
+  outerwear: ['upper'],
+  one_piece: ['upper', 'lower'],
+  swimwear: ['upper', 'lower'],
+  bottom: ['lower'],
+  footwear: ['feet'],
+  accessory: ['accessory'],
+};
+
+/**
+ * Whether the vision service's cut-out can be the garment the vision-language model named: false only
+ * when its classifier is fairly sure it is another kind of item (a beanie, the model having named a
+ * trench coat). Unknown categories never disagree.
+ */
+export function sameKind(cut: { value: string; confidence: number } | null | undefined, named: string): boolean {
+  const a = cut && cut.confidence >= 0.6 ? KINDS[cut.value] : undefined;
+  const b = KINDS[named === 'bag' ? 'accessory' : named];
+  return !a || !b || a.some((k) => b.includes(k));
+}
+
+/**
+ * The named garment of a one-garment photo cut out of the box the vision-language model gives it (the
+ * largest item of the named kind), or null when the model finds none.
+ */
+async function cutOutNamed(ctx: AppContext, body: Buffer, mime: string, category: string): Promise<VisionAnalysis | null> {
+  const found = await localVlm(ctx)?.garments(body, { fast: true });
+  const area = (b: [number, number, number, number]) => (b[2] - b[0]) * (b[3] - b[1]);
+  const target = (found ?? []).filter((f) => sameKind({ value: f.category, confidence: 1 }, category)).sort((x, y) => area(y.box) - area(x.box))[0];
+  if (!target) return null;
+  const analysis = await ctx.vision.analyze(body, mime, 'multi', 1, { boxes: [{ box: target.box, category: target.category }] });
+  return analysis.items.length ? analysis : null;
+}
+
 /**
  * What the classifier predicted, corrected by the vision-language model's view of the same garment:
  * its name gives the type when the vocabulary has it (the classifier took a plaid skirt for a scarf and
@@ -157,14 +192,27 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
         const analysisP = ctx.vision.analyze(body, mime, 'single', 1);
         analysisP.catch(() => undefined); // awaited below; not an unhandled rejection meanwhile
         express = await expressStudio(ctx, job.userId, body, imageId).catch(() => null);
+        let analysis: VisionAnalysis | undefined;
         if (express) {
+          analysis = await analysisP;
+          // The quick look named, and the preview drew, the photo's main garment; the vision service chose
+          // its own. When its cut-out is clearly another garment (a beanie cut out, a trench coat named), the
+          // named one is cut out of the box the model gives it; failing that, the preview and the quick name
+          // are dropped. The crop, the name and the studio photo are always the same garment.
+          if (!sameKind(analysis.items[0]?.category, express.name.category)) {
+            const recut = await cutOutNamed(ctx, body, mime, express.name.category).catch(() => null);
+            if (recut) analysis = recut;
+            else express = null;
+          }
+        }
+        if (express && analysis) {
           const named = express.name;
-          const analysis = await analysisP;
           const box = analysis.items[0]?.bbox ?? [0, 0, 1, 1];
           const found: FoundGarment = { box, name: named.name, nameEs: named.nameEs, description: named.name, category: named.category, visible: named.whole ? 'whole' : 'partial', attributes: null };
           viaVlm = { analysis, foundFor: () => found };
         } else {
-          viaVlm = await detectWithVlm(ctx, body, mime, 'single', { fast: true, analysis: analysisP }).catch(() => null);
+          viaVlm = await detectWithVlm(ctx, body, mime, 'single', { fast: true, analysis: analysis ? Promise.resolve(analysis) : analysisP }).catch(() => null);
+          if (!viaVlm && analysis) viaVlm = { analysis, foundFor: () => undefined };
         }
       } else if (!input.attachGarmentId) {
         viaVlm = await detectWithVlm(ctx, body, mime, input.mode).catch(() => null);
