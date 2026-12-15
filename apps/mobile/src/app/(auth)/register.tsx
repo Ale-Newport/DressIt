@@ -27,7 +27,6 @@ export default function RegisterScreen() {
   const [accepted, setAccepted] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
   // Name and email survive leaving the app mid-sign-up; the password and the terms never do.
   const draft = useFormDraft('register', { name, email }, (d) => {
     if (d.name) setName(d.name);
@@ -45,35 +44,8 @@ export default function RegisterScreen() {
   const submit = () => {
     setTouched(true);
     if (!valid) return;
-    const address = email.trim().toLowerCase();
-    register.mutate(
-      { displayName: name.trim(), email: address, password, acceptTerms: true },
-      {
-        onSuccess: (r) => {
-          draft.clear();
-          if (r.confirmEmail) setConfirmEmail(address);
-        },
-      },
-    );
+    register.mutate({ displayName: name.trim(), email: email.trim().toLowerCase(), password, acceptTerms: true }, { onSuccess: () => draft.clear() });
   };
-
-  if (confirmEmail) {
-    return (
-      <KeyboardScreen
-        testID="register-confirm-email"
-        backdrop={<GlowBackdrop height={0.5} intensity={0.8} />}
-        header={<AuthTopBar />}
-        footer={<Button label={t('confirmEmail.login')} onPress={() => router.replace('/login')} fullWidth testID="register-confirm-login" />}
-      >
-        <View style={styles.hero}>
-          <Text variant="display">{t('confirmEmail.title')}</Text>
-          <Text variant="body" tone="muted">
-            {t('confirmEmail.body', { email: confirmEmail })}
-          </Text>
-        </View>
-      </KeyboardScreen>
-    );
-  }
 
   return (
     <>

@@ -8,7 +8,7 @@
  *
  * The containers never hold a Cloudflare token: their calls to the `.internal` hosts are intercepted by
  * this Worker (interceptOutboundHttp), which forwards them to the other container or to its own AI
- * binding. Only the Api container reaches the Internet (Supabase, R2, weather, stores).
+ * binding. Only the Api container reaches the Internet (Neon Postgres, R2, weather, stores).
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ServiceName } from './routing.ts';
@@ -162,6 +162,7 @@ export class Api extends Service {
     const c = this.ctx.container!;
     await c.interceptOutboundHttp('vision.internal', this.ctx.exports.Internal({ props: { target: 'vision' } }));
     await c.interceptOutboundHttp('ai.internal', this.ctx.exports.Internal({ props: { target: 'ai' } }));
+    await c.interceptOutboundHttp('mail.internal', this.ctx.exports.Internal({ props: { target: 'mail' } }));
   }
 }
 
@@ -190,7 +191,7 @@ export class AiServer extends Service {
 }
 
 /** Handles the containers' calls to the `.internal` hosts (never reachable from the Internet). */
-export class Internal extends WorkerEntrypoint<Env, { target: 'vision' | 'ai' | 'workers-ai' }> {
+export class Internal extends WorkerEntrypoint<Env, { target: 'vision' | 'ai' | 'workers-ai' | 'mail' }> {
   override async fetch(request: Request): Promise<Response> {
     switch (this.ctx.props.target) {
       case 'vision':
@@ -199,7 +200,28 @@ export class Internal extends WorkerEntrypoint<Env, { target: 'vision' | 'ai' | 
         return this.env.AI_SERVER.getByName('main').fetch(request);
       case 'workers-ai':
         return runModel(this.env, request);
+      case 'mail':
+        return sendMail(this.env, request);
     }
+  }
+}
+
+/**
+ * POST http://mail.internal {from, to, subject, text}: the API's password-reset emails, sent with Cloudflare
+ * Email Service through a `send_email` binding named EMAIL (docs/neon.md, "Correo"). Without the binding
+ * (no sending domain configured yet) it answers 503 and the API tells the user to write to support.
+ */
+async function sendMail(env: Env, request: Request): Promise<Response> {
+  const email = env.EMAIL as { send?: (m: { from: string; to: string; subject: string; text: string }) => Promise<unknown> } | undefined;
+  if (request.method !== 'POST' || typeof email?.send !== 'function') return new Response('mail not configured', { status: 503 });
+  const m = (await request.json()) as { from?: string; to?: string; subject?: string; text?: string };
+  if (!m.from || !m.to || !m.subject || !m.text || m.from !== env.MAIL_FROM) return new Response('bad mail', { status: 400 });
+  try {
+    await email.send({ from: m.from, to: m.to, subject: m.subject, text: m.text });
+    return new Response(null, { status: 202 });
+  } catch (e) {
+    console.error(`mail: send failed (${e instanceof Error ? e.message : String(e)})`);
+    return new Response('send failed', { status: 502 });
   }
 }
 
@@ -245,8 +267,8 @@ export default {
   },
 
   /**
-   * Daily: wakes the API once (its start-up recovers interrupted jobs and its health check touches the
-   * database, which also keeps a Supabase Free project from pausing after 7 idle days).
+   * Daily (production only): wakes the API once, so its start-up recovers interrupted jobs. The health check
+   * touches Neon, which resumes for it and suspends again after 5 idle minutes (a few CU-minutes a month).
    */
   async scheduled(_event, env): Promise<void> {
     const res = await env.API.getByName('main').fetch('http://dressit.internal/ready');

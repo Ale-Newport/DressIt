@@ -1,9 +1,7 @@
 import { flushSentry, initSentry, reportError } from './lib/sentry.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { SupabaseAuth } from './lib/supabase-auth.ts';
 import { rateLimitKey } from './lib/client-key.ts';
-import { ensureAccount } from './modules/auth/service.ts';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
@@ -58,7 +56,6 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     storage: createStorage(cfg),
     signer: new UrlSigner(cfg.IMAGE_URL_SECRET, cfg.API_PUBLIC_URL),
     tokens: new TokenService(cfg.JWT_SECRET),
-    supabase: cfg.AUTH_PROVIDER === 'supabase' && cfg.SUPABASE_URL ? new SupabaseAuth(cfg.SUPABASE_URL, cfg.SUPABASE_SECRET_KEY) : null,
     vision: new VisionClient(cfg.VISION_SERVICE_URL, cfg.VISION_TIMEOUT_MS),
     weather: new WeatherService(db, cfg.OPEN_METEO_API_KEY),
     queue,
@@ -132,12 +129,6 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   const requireAuth = async (req: FastifyRequest, _reply: FastifyReply) => {
     const header = req.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw new AppError(401, 'unauthorized', 'Necesitas iniciar sesión.');
-    if (ctx.supabase) {
-      const u = await ctx.supabase.verify(header.slice(7));
-      await ensureAccount(ctx, u);
-      req.userId = u.id;
-      return;
-    }
     req.userId = await ctx.tokens.verifyAccess(header.slice(7));
   };
 

@@ -1,8 +1,9 @@
 # DressIt en la nube
 
 DressIt funciona sin el Mac: la API, la visión y la generación de imágenes corren en Cloudflare, los datos en
-Supabase (UE) y las imágenes en R2 (UE). Costes: [costes-nube.md](costes-nube.md). Lo que aún no iguala al Mac:
-[limitaciones-nube.md](limitaciones-nube.md).
+Neon Postgres (UE, Fráncfort) y las imágenes en R2 (UE). Costes: [costes-nube.md](costes-nube.md). Lo que aún no
+iguala al Mac: [limitaciones-nube.md](limitaciones-nube.md). La mudanza de Supabase a Neon, la vuelta atrás y
+cuándo se puede borrar el proyecto de Supabase: [neon.md](neon.md).
 
 ## 1. Arquitectura
 
@@ -13,12 +14,13 @@ App iOS ──HTTPS──▶ Worker dressit-api (Cloudflare, workers.dev) ──
                      │     ├─ http://vision.internal ─▶ contenedor Vision (services/vision, CPU, standard-4, sin Internet)
                      │     ├─ http://ai.internal ─────▶ contenedor AiServer (services/imagegen en modo nube, basic, sin Internet)
                      │     │                                └─ http://workers-ai.internal ─▶ binding de Workers AI
-                     │     ├─ Supabase Postgres (RLS por usuario, rol dressit_app)
+                     │     ├─ Neon Postgres (pooler, RLS por usuario, rol dressit_app)
                      │     ├─ R2 dressit-images (API S3, jurisdicción UE)
                      │     └─ RevenueCat, Open-Meteo, tiendas
-                     └─ cron diario 04:17 UTC: /ready (recupera trabajos interrumpidos; mantiene despierto Supabase Free)
+                     └─ cron diario 04:17 UTC, solo producción: /ready (recupera trabajos interrumpidos)
 
-App iOS ──▶ Supabase Auth (Sign in with Apple, correo y contraseña) → la API verifica el token con las claves públicas (JWKS)
+App iOS ──▶ API: cuentas propias (correo y contraseña argon2id, Sign in with Apple verificado por la API con las
+            claves públicas de Apple), token de acceso JWT de 15 min y tokens de refresco rotatorios en Postgres
 App iOS ──▶ RevenueCat (compras) ──webhook──▶ /v1/webhooks/revenuecat → plan en Postgres
 ```
 
@@ -30,6 +32,12 @@ App iOS ──▶ RevenueCat (compras) ──webhook──▶ /v1/webhooks/reven
 - **Una instancia de la API**: la cola de trabajos va dentro del proceso (sin Redis), y al arrancar se
   recuperan los trabajos interrumpidos. Con dos instancias los trabajos se duplicarían.
 - **Plan Free/Premium**: lo decide el servidor ([suscripciones.md](suscripciones.md)).
+- **Neon se duerme** tras 5 min sin uso (plan Free) y tarda ~1 s en despertar: la API reintenta la conexión
+  mientras tanto.
+- **Recuperar la contraseña**: un código de 6 cifras por correo, válido 15 min y con 5 intentos. El correo sale
+  del Worker por Cloudflare Email Service (binding `send_email` `EMAIL`, variables `MAIL_FROM`/`MAIL_URL`),
+  que **aún no está configurado** (necesita un dominio de envío en Cloudflare): hasta entonces la API responde
+  503 y la app pide al usuario que escriba a soporte.
 
 ## 2. Lo que necesita tu cuenta (una vez)
 
@@ -38,9 +46,9 @@ App iOS ──▶ RevenueCat (compras) ──webhook──▶ /v1/webhooks/reven
 | Activar Workers Paid (5 $/mes) | Cloudflare → Workers → Plans | Es un gasto: necesita tu autorización |
 | Activar R2 y crear `dressit-images`, `dressit-images-staging` y `dressit-backups` con jurisdicción UE: `npx wrangler r2 bucket create dressit-images --jurisdiction eu` | Cloudflare | R2 pide un método de pago |
 | Token de R2 limitado a esos buckets (Object Read & Write) | Cloudflare → R2 → API tokens | Es una credencial |
-| Proyecto Supabase en la UE (Frankfurt o París), Free o Pro | supabase.com | Cuenta y, si es Pro, gasto |
-| Sign in with Apple en Supabase: Services ID, clave .p8 e ID del equipo | Apple Developer + Supabase → Auth → Providers | Credenciales de Apple |
-| `dressit://auth/reset` en Supabase → Auth → URL Configuration → Redirect URLs | Supabase | Configuración de la cuenta |
+| Proyecto Neon en AWS eu-central-1 (Fráncfort), plan Free, con los roles `dressit_owner` y `dressit_app` ([neon.md](neon.md)) | neon.tech | Cuenta |
+| Clave de Sign in with Apple (.p8) e ID del equipo: solo para revocar la autorización de Apple al eliminar una cuenta (iniciar sesión no necesita Services ID) | Apple Developer | Credenciales de Apple |
+| Dominio de envío en Cloudflare Email Service para los códigos de recuperación de contraseña | Cloudflare | Dominio y configuración de la cuenta |
 | RevenueCat: proyecto, app iOS, entitlement `premium`, productos de App Store Connect y webhook a `https://dressit-api.anewportd.workers.dev/v1/webhooks/revenuecat` con una cabecera Authorization | RevenueCat + App Store Connect | Precios y productos los decides tú |
 | PostHog (región UE) y Sentry: crear los proyectos | posthog.com, sentry.io | Cuentas |
 | Notificaciones de gasto | Cloudflare → Notifications | [costes-nube.md §4](costes-nube.md) |
@@ -52,10 +60,8 @@ la app:
 
 | Secreto | Valor |
 | --- | --- |
-| `DATABASE_URL` | Supabase, pooler de transacciones, rol `dressit_app` (contraseña propia, sin BYPASSRLS) |
+| `DATABASE_URL` | Neon, host del pooler (`…-pooler….neon.tech`), rol `dressit_app` (contraseña propia, sin BYPASSRLS) |
 | `JWT_SECRET`, `IMAGE_URL_SECRET` | 48 bytes aleatorios cada uno (`openssl rand -base64 48`) |
-| `SUPABASE_URL` | `https://<proyecto>.supabase.co` |
-| `SUPABASE_SECRET_KEY` | `sb_secret_…`: solo para borrar la cuenta de acceso al eliminar una cuenta |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | El token de R2 |
 | `REVENUECAT_WEBHOOK_AUTH` | La cabecera Authorization que pongas en el webhook (24 caracteres o más) |
 | `REVENUECAT_SECRET_KEY` | `sk_…` de RevenueCat (opcional: el webhook lee entonces el estado del cliente en RevenueCat) |
@@ -64,11 +70,12 @@ la app:
 | `OPEN_METEO_API_KEY` | Obligatoria para el uso comercial de Open-Meteo |
 
 En GitHub (entornos `staging`, `production` y `backup`): `CLOUDFLARE_API_TOKEN` (solo «Workers Scripts:
-Edit», «Containers: Edit» y «Workers AI: Read»), `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_ADMIN_URL`,
-`BACKUP_DB_URL` y el token de R2 de copias (ver los workflows).
+Edit», «Containers: Edit» y «Workers AI: Read»), `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_ADMIN_URL` y
+`BACKUP_DB_URL` (las dos: conexión directa a Neon como `dressit_owner`) y el token de R2 de copias (ver los
+workflows).
 
-En la app solo van claves públicas: la URL y la clave publicable de Supabase, la clave pública de iOS de
-RevenueCat, la clave de proyecto de PostHog y el DSN de Sentry (`apps/mobile/.env.example`).
+En la app solo van claves públicas: la clave pública de iOS de RevenueCat, la clave de proyecto de PostHog y
+el DSN de Sentry (`apps/mobile/.env.example`).
 
 ## 4. Desplegar
 
@@ -117,55 +124,57 @@ RevenueCat, la clave de proyecto de PostHog y el DSN de Sentry (`apps/mobile/.en
   cargados, y se las pasa de una en una. `/health` informa además de la memoria del contenedor.
 - **Secretos de staging**: `npx wrangler deploy --env staging --secrets-file <json>` los sube con el
   despliegue (se suman a los que ya hay). Las contraseñas de la base de datos y la clave de R2 de staging
-  están en el Llavero del Mac, servicio `dressit-staging` (`supabase-db-postgres`,
-  `supabase-db-dressit-app`, `r2-access-key-id`, `r2-secret-access-key`); no hay copia en ningún fichero.
-- **Base de datos de staging**: proyecto de Supabase `dressit-staging` (Frankfurt, plan Free). Las
-  migraciones van por el pooler de sesión (`aws-0-eu-central-1.pooler.supabase.com:5432`, usuario
-  `postgres.<ref>`); la API entra por el de transacciones (puerto 6543) como `dressit_app.<ref>`, cuya
-  contraseña se fija con un verificador SCRAM para que no quede en los registros de Postgres.
+  están en el Llavero del Mac, servicio `dressit-staging` (`neon-db-owner`,
+  `neon-db-dressit-app`, `r2-access-key-id`, `r2-secret-access-key`); no hay copia en ningún fichero. Las
+  entradas antiguas `supabase-db-*` siguen ahí hasta que se borre el proyecto de Supabase.
+- **Base de datos de staging**: proyecto de Neon `dressit-staging` (id `lucky-dawn-64857394`, AWS
+  eu-central-1, Postgres 17, plan Free), base `dressit`. Las migraciones y las copias van por la conexión
+  directa como `dressit_owner` (dueño de las tablas, con BYPASSRLS, solo para eso); la API entra por el host
+  del pooler como `dressit_app` (sin BYPASSRLS). Detalles en [neon.md](neon.md).
+- **El proyecto de Supabase `dressit-staging`** (ref `nxsghtkpskmveuttbont`) está pausado, no borrado: se
+  queda hasta que lo confirmes ([neon.md](neon.md) dice cuándo es seguro).
 
 ## 5. Mudanza desde el Mac
 
-Con la API del Mac parada, para que nada cambie durante la copia:
+El paso a paso de la mudanza a Neon (datos y copia de imágenes a R2), la vuelta atrás y sus resultados están
+en [neon.md](neon.md). En resumen, con la API del Mac parada, para que nada cambie durante la copia:
 
 ```bash
 launchctl bootout gui/$(id -u)/com.dressit.api           # para la API del Mac (no borra nada)
 STRICT=1 scripts/cloud/backup.sh                          # copia verificada → ~/DressIt-backups/<fecha>
-TARGET_DB_URL='postgres://postgres:<pw>@<pooler-de-sesión>:5432/postgres' scripts/cloud/migrate-db.sh
-(cd services/api && SUPABASE_URL=… SUPABASE_SECRET_KEY=… node scripts/cloud-migrate-auth.ts)          # simulación
-(cd services/api && SUPABASE_URL=… SUPABASE_SECRET_KEY=… node scripts/cloud-migrate-auth.ts --apply)
+TARGET_DB_URL="$(security find-generic-password -s dressit-staging -a neon-db-owner -w)" scripts/cloud/migrate-db.sh
 (cd services/api && STORAGE_DIR=$PWD/storage S3_ENDPOINT=https://<cuenta>.eu.r2.cloudflarestorage.com S3_BUCKET=dressit-images \
   S3_ACCESS_KEY_ID=… S3_SECRET_ACCESS_KEY=… node scripts/cloud-migrate-storage.ts --apply)
 ```
 
 - `migrate-db.sh` no escribe en una base que ya tenga usuarios. Copia todo en una sola transacción y
   compara las tablas fila a fila.
-- Las cuentas conservan su id y su contraseña: Supabase Auth acepta los hashes argon2id de la API. Hay que
-  confirmarlo primero en staging con una cuenta de prueba.
+- `TARGET_DB_URL` es la conexión directa (sin pooler) a Neon como `dressit_owner`.
+- Las cuentas conservan su id y su contraseña: siguen siendo cuentas de la propia API, en las tablas de
+  Postgres. Las importadas de una copia de Supabase Auth conservarían su hash bcrypt y pasan a argon2id en su
+  primer inicio de sesión.
 - Las imágenes conservan sus claves. Cada objeto se comprueba por tamaño y MD5.
 - Después, la app de TestFlight apunta a la nube (`apps/mobile/scripts/testflight.sh`).
 
 **Vuelta atrás**: la base y las imágenes del Mac no se tocan. Basta con arrancar de nuevo la API del Mac
 (`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dressit.api.plist`) y publicar una build que
 apunte a ella. Lo que se haya escrito en la nube entretanto se puede traer de vuelta con `pg_dump` desde
-Supabase.
+Neon. Más detalle en [neon.md](neon.md).
 
 ## 6. Copias de seguridad
 
-- **Supabase Pro**: copias diarias durante 7 días (en Free no hay).
+- **Neon Free**: historial de 6 h para restaurar a un momento dado (no son copias diarias).
 - **Copia propia cada noche** (`.github/workflows/backup-cloud.yml`): `pg_dump` cifrado con `age` antes de
   salir del runner y subido a `dressit-backups` (R2), con una regla de ciclo de vida que borra las copias a
   los 35 días. La clave privada de `age` la guardas tú fuera de línea; sin ella nadie puede leer las copias.
 - **Imágenes**: R2 replica los datos dentro de la jurisdicción UE. Para una copia en otro sitio, ejecuta
   `scripts/cloud/backup.sh` contra una sincronización local.
-- **Cada noche se guardan dos archivos**: `dressit-<fecha>.dump.age` (los datos de la app) y
-  `auth-dressit-<fecha>.dump.age` (las cuentas de Supabase Auth: `auth.users` y `auth.identities`). Sin el
-  segundo, un proyecto restaurado daría a cada usuario una cuenta nueva y vacía.
-- **Restaurar** en un proyecto nuevo: primero las cuentas, después los datos.
-  `age -d -i clave.txt auth-….dump.age > auth.dump && pg_restore --data-only --no-owner -d <url> auth.dump`, y
+- **Cada noche se guarda un archivo**: `dressit-<fecha>.dump.age`, el esquema `public` entero, cuentas
+  incluidas (ya no hay una copia aparte de las cuentas). `BACKUP_DB_URL` es la conexión directa a Neon como
+  `dressit_owner`, para que `pg_dump` lea todas las filas pese a RLS.
+- **Restaurar** en un proyecto nuevo:
   `age -d -i clave.txt dressit-….dump.age > copia.dump && pg_restore --no-owner -d <url> copia.dump`.
-  **Sin probar contra Supabase**: haz una restauración de prueba en un proyecto de staging antes de depender
-  de ella. `backup.sh` comprueba cada copia local restaurándola en una base temporal.
+  Haz una restauración de prueba en una rama o un proyecto de staging antes de depender de ella. `backup.sh` comprueba cada copia local restaurándola en una base temporal.
 
 ## 7. Observabilidad
 

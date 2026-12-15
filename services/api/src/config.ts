@@ -189,11 +189,12 @@ const schema = z.object({
   IMPORT_ANALYSIS_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   OPEN_METEO_API_KEY: z.string().optional(),
   // --- Accounts and plans (docs/cloud.md, docs/suscripciones.md)
-  /** `local`: the API's own email/password accounts (development); `supabase`: Supabase Auth tokens. */
-  AUTH_PROVIDER: z.enum(['local', 'supabase']).default('local'),
-  SUPABASE_URL: z.string().url().optional(),
-  /** Server-only key (sb_secret_…), used only to delete a user's Supabase Auth account. Never in the app. */
-  SUPABASE_SECRET_KEY: z.string().optional(),
+  /**
+   * Password-reset emails: POSTed as JSON {to, subject, text} to MAIL_URL (in the cloud, http://mail.internal,
+   * which the Worker hands to Cloudflare Email Service). Empty: no reset emails (the API answers 503).
+   */
+  MAIL_URL: z.string().url().optional(),
+  MAIL_FROM: z.string().optional(),
   /** Bearer token that opens /metrics and /docs from outside (Prometheus); without it they are local-only in development. */
   METRICS_TOKEN: z.string().min(24).optional(),
   /** Sign in with Apple key (.p8): revokes the user's Apple authorization when the account is deleted. */
@@ -262,9 +263,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.LINK_IMPORT_ALLOW_PRIVATE) {
     throw new Error('LINK_IMPORT_ALLOW_PRIVATE no puede activarse en producción');
-  }
-  if (parsed.data.AUTH_PROVIDER === 'supabase' && !parsed.data.SUPABASE_URL) {
-    throw new Error('AUTH_PROVIDER=supabase necesita SUPABASE_URL');
   }
   return parsed.data;
 }

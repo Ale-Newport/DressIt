@@ -1,7 +1,6 @@
 import type { ApiError as ApiErrorBody, AuthTokens } from '@dressit/shared';
 
 import { API_TIMEOUT_MS, resolveApiBaseUrl } from './config';
-import { supabaseAuth } from './supabase';
 import { createSecureTokenStore, type StoredTokens, type TokenStore, toStoredTokens } from './tokens';
 
 /**
@@ -11,9 +10,8 @@ import { createSecureTokenStore, type StoredTokens, type TokenStore, toStoredTok
  * - Timeouts via AbortController.
  * - Bearer auth; on 401 the access token is refreshed (single-flight: concurrent
  *   401s share one refresh) and the request is retried once.
- * - Sessions: Supabase Auth when configured ({@link ExternalAuth}: supabase-js stores and refreshes
- *   the session); otherwise the API's own `/v1/auth/*` tokens (local development), refreshed
- *   proactively when about to expire.
+ * - Sessions: the API's own `/v1/auth/*` tokens (email + password or Sign in with Apple), kept in the
+ *   Keychain and refreshed proactively when about to expire.
  */
 
 export type QueryValue = string | number | boolean | null | undefined | ReadonlyArray<string | number>;
@@ -111,25 +109,10 @@ export function buildQueryString(query?: Query | object): string {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** A session held by an auth provider (Supabase): the client only asks it for tokens. */
-export interface ExternalAuth {
-  /** A session is stored on this device (no network needed). */
-  hasSession(): Promise<boolean>;
-  /** The current access token (the provider refreshes it when needed), or null when signed out. */
-  getAccessToken(): Promise<string | null>;
-  /** One refresh: the new access token, or null when the refresh token was rejected. Throws when offline. */
-  refresh(): Promise<string | null>;
-  /** Forgets the session on this device. */
-  signOut(): Promise<void>;
-  /** The provider ended the session by itself (refresh token rejected in the background). */
-  onSignedOut(listener: () => void): void;
-}
-
 export interface ApiClientOptions {
   baseUrl?: string | (() => string);
   fetchImpl?: typeof fetch;
   tokenStore?: TokenStore;
-  externalAuth?: ExternalAuth | null;
   timeoutMs?: number;
   /** Refresh proactively when the token expires within this window. */
   refreshSkewMs?: number;
@@ -151,8 +134,8 @@ export interface ApiClient {
   getAccessToken(): Promise<string | null>;
   /** Forces a refresh (single-flight). Resolves to the new access token or null. */
   refresh(): Promise<string | null>;
-  /** Announces a new session; stores the API's tokens (local accounts) — Supabase keeps its own. */
-  setSession(tokens?: AuthTokens): Promise<void>;
+  /** Stores the API's tokens of a new session and announces it. */
+  setSession(tokens: AuthTokens): Promise<void>;
   clearSession(reason?: 'expired' | 'logout'): Promise<void>;
   /** A session is stored on this device. */
   hasSession(): Promise<boolean>;
@@ -167,7 +150,6 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
   const timeoutMs = opts.timeoutMs ?? API_TIMEOUT_MS;
   const skew = opts.refreshSkewMs ?? 30_000;
   const now = opts.now ?? Date.now;
-  const ext = opts.externalAuth ?? null;
   const listeners = new Set<SessionListener>();
   let resolvedBase: string | null = null;
   const baseUrl = () => {
@@ -180,13 +162,9 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
   let refreshInFlight: Promise<string | null> | null = null;
 
   async function clearSession(reason: 'expired' | 'logout' = 'logout') {
-    if (ext) await ext.signOut().catch(() => {});
-    else await store.set(null);
+    await store.set(null);
     for (const l of listeners) l(reason);
   }
-  ext?.onSignedOut(() => {
-    for (const l of listeners) l('expired');
-  });
 
   async function rawFetch(url: string, init: RequestInit, ms: number, external?: AbortSignal): Promise<Response> {
     const controller = new AbortController();
@@ -212,11 +190,6 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
   function refresh(): Promise<string | null> {
     if (refreshInFlight) return refreshInFlight;
     refreshInFlight = (async () => {
-      if (ext) {
-        const token = await ext.refresh();
-        if (!token) await clearSession('expired');
-        return token;
-      }
       const current = await store.get();
       if (!current?.refreshToken) return null;
       let res: Response;
@@ -252,7 +225,6 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
 
   async function getAccessToken(): Promise<string | null> {
     if (refreshInFlight) return refreshInFlight;
-    if (ext) return ext.getAccessToken();
     const t = await store.get();
     if (!t) return null;
     if (t.expiresAt - skew <= now()) {
@@ -289,11 +261,9 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     if (res.status === 401 && auth && token) {
       token = await refresh();
       if (!token) throw new ApiError(401, 'session_expired', SESSION_EXPIRED_MESSAGE);
+      // A fresh token still refused: the request itself was rejected (e.g. a wrong password when deleting
+      // the account), not the session, so the user stays signed in.
       res = await send(token);
-      if (res.status === 401) {
-        await clearSession('expired');
-        throw toApiError(401, await safeJson(res));
-      }
     }
 
     if (!res.ok) throw toApiError(res.status, await safeJson(res));
@@ -318,11 +288,11 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     getAccessToken,
     refresh,
     async setSession(tokens) {
-      if (tokens && !ext) await store.set(toStoredTokens(tokens, now()));
+      await store.set(toStoredTokens(tokens, now()));
       for (const l of listeners) l('started');
     },
     clearSession,
-    hasSession: async () => (ext ? ext.hasSession() : !!(await store.get())),
+    hasSession: async () => !!(await store.get()),
     getStoredTokens: () => store.get(),
     onSessionChange(listener) {
       listeners.add(listener);
@@ -341,4 +311,4 @@ async function safeJson(res: Response): Promise<unknown> {
 }
 
 /** App-wide client instance. */
-export const api = createApiClient({ externalAuth: supabaseAuth });
+export const api = createApiClient();

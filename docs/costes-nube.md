@@ -1,7 +1,8 @@
 # Costes de DressIt en la nube
 
-Estimación del 9 de diciembre de 2026 con los precios publicados ese día. **No se ha contratado ni activado
-nada de pago.** Las cifras en dólares son las de cada proveedor; los impuestos no están incluidos.
+Estimación del 9 de diciembre de 2026 con los precios publicados ese día; la base de datos, actualizada el 15
+de diciembre de 2026 (paso de Supabase a Neon, [neon.md](neon.md)). Lo único de pago activado es Cloudflare
+Workers Paid (5 $/mes), que ya estaba antes de la mudanza porque los contenedores lo necesitan. Las cifras en dólares son las de cada proveedor; los impuestos no están incluidos.
 
 ## 1. Qué cuesta una generación
 
@@ -17,25 +18,27 @@ Una «generación» es una foto de estudio o una prueba en el probador. En la nu
 | **Total** | | **≈ 0,011 $** |
 
 Workers AI regala 10.000 neuronas al día (unos 0,11 $ diarios, 3,30 $ al mes), que se descuentan de lo
-anterior.
+anterior; lo que pase de ahí se cobra en Workers Paid (el Worker lo limita con `AI_MONTHLY_BUDGET_CENTS`, §4).
 
 ## 2. Coste fijo mensual
 
 | Servicio | Plan | Al mes |
 | --- | --- | --- |
-| Cloudflare Workers Paid | Obligatorio para Containers; incluye 10 M de peticiones, 25 GiB·h de memoria, 375 vCPU·min y 200 GB·h de disco | 5 $ |
+| Cloudflare Workers Paid | Ya activado. Obligatorio para Containers; incluye 10 M de peticiones, 25 GiB·h de memoria, 375 vCPU·min y 200 GB·h de disco | 5 $ |
 | Contenedor de la API (standard-1, 4 GiB) | Se duerme tras 30 min sin peticiones; 0,038 $ por hora despierto | 9 $ (8 h al día) – 27 $ (24 h) |
 | Contenedor de visión (standard-4, 12 GiB) | Se duerme tras 20 min sin uso; 0,113 $ por hora despierto | 14 $ (4 h al día) – 81 $ (24 h) |
 | Servidor de IA (basic, 1 GiB) | Solo hace de intermediario; 0,010 $ por hora | 2 $ – 7 $ |
-| Supabase | Free: 0 $ (sin copias diarias; se pausa tras una semana sin actividad, y el cron diario lo evita). Pro: 25 $ (copias diarias durante 7 días, 8 GB de base de datos) | 0 $ – 25 $ |
-| R2 | 10 GB gratis; hoy hay 1,3 GB de imágenes | 0 $ |
+| Neon Postgres | Free: 1 GB por proyecto, 100 CU·h por proyecto al mes, 5 GB de salida por proyecto al mes, 6 h de historial para restaurar (como mucho 1 GB de cambios), hasta 2 CU, 10 ramas; se duerme tras 5 min sin uso (no se puede desactivar) | 0 $ |
+| Cloudflare Email Service | Incluido en Workers Paid: 3.000 correos al mes; después 0,35 $ por cada 1.000. Aún sin configurar (necesita un dominio de envío) | 0 $ |
+| R2 | Gratis: 10 GB·mes, 1 M de operaciones de clase A y 10 M de clase B al mes, salida gratis; hoy hay 1,3 GB de imágenes | 0 $ |
 | PostHog | 1 M de eventos al mes gratis | 0 $ |
 | Sentry | Developer gratis (5.000 errores, 1 usuario); Team 29 $ | 0 $ |
 | RevenueCat | Gratis hasta 2.500 $ de ingresos al mes; después el 1 % | 0 $ |
 | Apple Developer Program | 99 $ al año, ya pagado | — |
 
-- **Antes del lanzamiento** (poco uso, Supabase Free): unos **10–20 $/mes**.
-- **En el lanzamiento** (Supabase Pro, contenedores despiertos varias horas al día): unos **55–70 $/mes**.
+- **Antes del lanzamiento** (poco uso, Neon Free): unos **10–20 $/mes**.
+- **En el lanzamiento** (contenedores despiertos varias horas al día): unos **55–70 $/mes**. Cálculo del 9 de
+  diciembre, que incluía 25 $ de Supabase Pro que ya no se pagan.
 - **Peor caso** (todo despierto las 24 h): unos **145 $/mes**.
 
 ## 3. Por volumen
@@ -46,7 +49,7 @@ Coste variable (§1) más el fijo de lanzamiento (~60 $) o el del peor caso (~14
 | --- | --- | --- | --- |
 | 1.000 | 11 $ | 71 $ | 0,071 $ |
 | 10.000 | 110 $ | 170 $ – 255 $ | 0,017 $ – 0,026 $ |
-| 100.000 | 1.100 $ | 1.245 $ (+ 15 $ si la base de datos pasa a Supabase Small) | 0,012 $ |
+| 100.000 | 1.100 $ | 1.245 $ (+ un plan de pago de Neon si la base pasa de los límites de Free) | 0,012 $ |
 
 ### Para igualar la calidad del Mac (opcional, por autorizar)
 
@@ -85,5 +88,6 @@ Requieren tu cuenta (no se pueden crear desde el repositorio):
 
 - **Cloudflare**: Notificaciones → «Usage Based Billing» para Workers AI y Containers (por ejemplo, avisos
   a 20 $ y a 50 $). Cloudflare no tiene un tope duro propio: el de DressIt es el del Worker.
-- **Supabase Pro**: deja activado el «Spend cap» (lo está por defecto), que impide los cargos por exceso.
+- **Neon Free**: no cobra excesos; al llegar a un límite suspende el cómputo o bloquea las escrituras hasta
+  el periodo siguiente o hasta cambiar de plan.
 - **Apple / RevenueCat**: sin coste variable propio.

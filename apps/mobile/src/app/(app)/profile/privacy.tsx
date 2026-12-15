@@ -6,8 +6,7 @@ import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
-import { SUPABASE_AUTH } from '@/api/hooks/auth';
-import { useDeleteAccount, useExportData } from '@/api/hooks/me';
+import { needsPasswordToDelete, useDeleteAccount, useExportData, useMe } from '@/api/hooks/me';
 import { LegalLinks } from '@/components/legal/LegalLinks';
 import { Button, Card, ConfirmDialog, ListRow, OfflineBanner, Screen, Text, useIsOnline, useToast } from '@/components/ui';
 import { today } from '@/lib/dates';
@@ -34,6 +33,8 @@ export default function PrivacyScreen() {
   const online = useIsOnline();
   const exportData = useExportData();
   const deleteAccount = useDeleteAccount();
+  const me = useMe();
+  const withPassword = needsPasswordToDelete(me.data);
   const { forgetDevice } = useSession();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const aiStatus = intelligenceStatus();
@@ -55,9 +56,9 @@ export default function PrivacyScreen() {
         if (!confirmDelete) toast.show({ message: errorMessage(e), tone: 'error' });
       },
     });
-  const deleteMessage = `${t(SUPABASE_AUTH ? 'privacy.deleteConfirmMessageNoPassword' : 'privacy.deleteConfirmMessage')}\n\n${t('privacy.deleteSubscription')}`;
+  const deleteMessage = `${t(withPassword ? 'privacy.deleteConfirmMessage' : 'privacy.deleteConfirmMessageNoPassword')}\n\n${t('privacy.deleteSubscription')}`;
   const askDelete = () => {
-    if (SUPABASE_AUTH)
+    if (!withPassword)
       confirmAction({ title: t('privacy.deleteConfirmTitle'), message: deleteMessage, confirmLabel: t('privacy.deleteConfirm'), destructive: true, onConfirm: () => runDelete() });
     else if (SYSTEM_PROMPT)
       promptText({ title: t('privacy.deleteConfirmTitle'), message: deleteMessage, confirmLabel: t('privacy.deleteConfirm'), destructive: true, secure: true, required: true, onConfirm: runDelete });
@@ -139,10 +140,10 @@ export default function PrivacyScreen() {
       <ConfirmDialog
         visible={confirmDelete}
         title={t('privacy.deleteConfirmTitle')}
-        message={`${t(SUPABASE_AUTH ? 'privacy.deleteConfirmMessageNoPassword' : 'privacy.deleteConfirmMessage')}\n\n${t('privacy.deleteSubscription')}`}
+        message={deleteMessage}
         confirmLabel={t('privacy.deleteConfirm')}
         destructive
-        input={SUPABASE_AUTH ? undefined : { label: t('privacy.deleteConfirmLabel'), secure: true, required: true }}
+        input={withPassword ? { label: t('privacy.deleteConfirmLabel'), secure: true, required: true } : undefined}
         loading={deleteAccount.isPending}
         error={deleteAccount.isError ? errorMessage(deleteAccount.error) : null}
         onCancel={() => {

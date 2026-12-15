@@ -6,16 +6,21 @@
 > Esto es una primera revisión automática, no asesoramiento legal ni una prueba de penetración. Dice qué se
 > ha revisado, qué se ha encontrado y qué no se ha mirado. Lo marcado **abogado** necesita uno.
 
+> **Actualización del 15 de diciembre de 2026**: la base de datos pasó de Supabase a Neon (UE, Fráncfort) y
+> Supabase Auth ya no se usa: las cuentas vuelven a ser de la propia API ([docs/neon.md](docs/neon.md)). Se han
+> actualizado el perfil y las tareas pendientes; los hallazgos que nombran Supabase (B2, B17 y «Revisado y
+> bien») describen el estado del 9 de diciembre.
+
 ## Lo que haría daño primero (después de los arreglos)
 
 1. **Publicar sin los datos del titular y sin revisar los textos legales.** La web y las páginas legales
    tienen marcadores visibles (titular, NIF, dirección, correo, plazos, contratos de encargo). Publicadas así
    incumplen la LSSI (art. 10) y el RGPD (art. 13), y App Review las rechaza. Ahora la web no se indexa hasta
    que se quite el `noindex`. → **tú + abogado**.
-2. **La nube aún no se ha probado con cuentas reales.** Ajustes de Supabase Auth, webhook de RevenueCat,
+2. **La nube aún no se ha probado con cuentas reales.** Correo de recuperación de contraseña, webhook de RevenueCat,
    restauración de copias, normalización de rutas en el borde de Cloudflare: todo está escrito y probado en
    local, nada contra los servicios reales. → **tú** das acceso; después se prueba.
-3. **Contratos de encargo y plazos de conservación sin confirmar** con Cloudflare, Supabase, RevenueCat,
+3. **Contratos de encargo y plazos de conservación sin confirmar** con Cloudflare, Neon (Databricks), RevenueCat,
    PostHog y Sentry. → **tú** (aceptarlos en cada panel) y **abogado**.
 
 **Recuento** (42 hallazgos, todos con su prueba): 8 altos, 18 medios, 14 bajos y 2 sin gravedad (un fallo
@@ -33,10 +38,10 @@ ninguna. Más abajo, en «No te aplica todavía», están los motivos.
       después quitar el `noindex` (`docs/web.md`, «Antes de quitar el noindex»).
 - [ ] Publicar la web y poner su dirección en `EXPO_PUBLIC_SITE_URL` antes de enviar una build a revisión
       (sin ella la app no enlaza privacidad ni condiciones; `testflight.sh` avisa).
-- [ ] Aceptar o firmar el contrato de encargo (DPA) con Cloudflare, Supabase, RevenueCat, PostHog y Sentry.
+- [ ] Aceptar o firmar el contrato de encargo (DPA) con Cloudflare, Neon (Databricks), RevenueCat, PostHog y Sentry.
 - [ ] PostHog: plazo de conservación y «Discard client IP data». Sentry: plazo de conservación y región.
-- [ ] Supabase Auth: confirmación de correo, contraseña mínima de 10 caracteres (como la app), protección
-      contra contraseñas filtradas, `dressit://auth/reset` exacto en las redirecciones, límites de peticiones.
+- [ ] Cloudflare Email Service: dominio de envío para los códigos de recuperación de contraseña. Hasta
+      entonces la API responde 503 y la app pide escribir a soporte.
 - [ ] RevenueCat: el paywall con precio, periodo, renovación automática y enlaces a condiciones y privacidad;
       la cabecera del webhook; `REVENUECAT_SECRET_KEY`.
 - [ ] Secretos de Sign in with Apple (`APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY`) para revocar la
@@ -47,8 +52,7 @@ ninguna. Más abajo, en «No te aplica todavía», están los motivos.
 - [ ] Una restauración de prueba de la copia nocturna en un proyecto de staging.
 - [ ] GitHub: protección de push contra secretos y revisores obligatorios en el entorno `production`.
 - [ ] Al pasar a la nube: parar el túnel rápido del Mac (hoy expone la API del Mac con registro abierto).
-- [ ] Decidir: ¿las cuentas migradas desde el Mac se marcan como correo verificado (`cloud-migrate-auth.ts`
-      lo hace) aunque el Mac nunca verificó correos? ¿Se aceptan compras de sandbox en producción
+- [ ] Decidir: ¿se aceptan compras de sandbox en producción
       (`REVENUECAT_ACCEPT_SANDBOX`, hoy sí, porque App Review compra en sandbox)?
 - [ ] Abogado: lista completa en `docs/legal-pendiente.md` (fotos de cara y cuerpo para el avatar y si hace
       falta una evaluación de impacto, edad mínima, art. 50 de la Ley de IA, encargados, portabilidad).
@@ -59,11 +63,11 @@ ninguna. Más abajo, en «No te aplica todavía», están los motivos.
 | --- | --- | --- |
 | Producto | Armario digital para iOS: fotos de ropa, outfits, calendario, maletas, probador con avatar, estilista | `apps/mobile`, `services/api` |
 | Pila | Expo SDK 58 / React Native 0.88 · API Fastify en Cloudflare Containers · visión (Python) y servidor de IA en contenedores · Workers AI | `infra/cloudflare`, `services/*` |
-| Datos | Supabase Postgres (UE) con RLS por usuario; imágenes en R2 (jurisdicción UE) | `docs/cloud.md` |
-| Acceso | Supabase Auth: correo y contraseña, Sign in with Apple. Antes de la mudanza: la API del Mac con sus propios tokens | `apps/mobile/src/api` |
+| Datos | Neon Postgres (UE, Fráncfort) con RLS por usuario; imágenes en R2 (jurisdicción UE) | `docs/cloud.md` |
+| Acceso | Cuentas propias de la API: correo y contraseña (argon2id), Sign in with Apple verificado por la API, JWT de 15 min y tokens de refresco rotatorios | `services/api/src/modules/auth` |
 | Dinero | Suscripción Premium con RevenueCat (compras dentro de la app de Apple). El servidor decide el plan | `docs/suscripciones.md` |
 | Datos personales | Correo, nombre, fotos de prendas, fotos propias (cara y cuerpo) para el avatar con consentimiento, ubicación aproximada (~1 km), eventos del calendario con consentimiento, historial de compras | `docs/app-store.md` §2 |
-| Terceros | Cloudflare (alojamiento, Workers AI), Supabase, RevenueCat, PostHog UE (solo con consentimiento), Sentry, Apple, Open-Meteo | código y `docs/legal-pendiente.md` |
+| Terceros | Cloudflare (alojamiento, Workers AI), Neon (Databricks), RevenueCat, PostHog UE (solo con consentimiento), Sentry, Apple, Open-Meteo | código y `docs/legal-pendiente.md` |
 | IA | Fotos de catálogo y probador generados con IA, marcados como tales | `services/imagegen`, `services/api/src/modules/catalog-photo` |
 | Web | Página de presentación estática en Cloudflare Pages con páginas legales | `apps/web` |
 
@@ -188,11 +192,11 @@ licencias de texturas (CC0) y fuentes (OFL) correctas.
 
 | Qué | Por qué |
 | --- | --- |
-| La nube en marcha (Worker, contenedores, Supabase, R2, RevenueCat) | No está desplegada: necesita tus cuentas y tu autorización de gasto |
+| La nube en marcha (Worker, contenedores, Neon, R2, RevenueCat) | No está desplegada: necesita tus cuentas y tu autorización de gasto |
 | La web publicada (cabeceras reales, redirecciones) | No está desplegada; se probó la build local con sus cabeceras |
 | La app en un simulador: VoiceOver, Dynamic Type, flujo completo | El panel del simulador necesita tu permiso y no llegó. La build de depuración compila |
 | Captura de red de PostHog con el consentimiento denegado | Se probó leyendo el SDK y con pruebas; no hubo proxy |
-| Paneles de Supabase, RevenueCat, PostHog y Sentry | Sin acceso |
+| Paneles de Neon, RevenueCat, PostHog y Sentry | Sin acceso |
 | Prueba de penetración profesional | Fuera del alcance; recomendable antes de manejar datos a escala |
 
 ## Registro de arreglos
@@ -204,6 +208,6 @@ ficheros); web 20; visión pytest; build de depuración de iOS correcta.
 ## Sigue abierto
 - Todo lo de «Haz esto ahora».
 - Repetir las comprobaciones del Info.plist y el manifiesto sobre la primera build de tienda (Xcode →
-  Archive → Generate Privacy Report) y buscar `sb_secret_|service_role|sk_` en su `main.jsbundle`.
+  Archive → Generate Privacy Report) y buscar `service_role|sk_` y cadenas de conexión `postgres://` en su `main.jsbundle`.
 - Mejoras opcionales: mostrar logotipos de marca servidos por la propia API; borrar también la persona en
   PostHog y el cliente en RevenueCat al borrar una cuenta; deduplicar subidas por sha256.

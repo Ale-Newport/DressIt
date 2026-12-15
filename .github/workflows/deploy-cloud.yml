@@ -1,11 +1,11 @@
-# Deploys DressIt to Cloudflare (docs/cloud.md). Staging on every push to main that touches the backend;
+# Deploys DressIt to Cloudflare (docs/cloud.md, docs/neon.md). Staging on every push to main that touches the backend;
 # production only by hand, through the `production` environment (give it required reviewers in GitHub).
 # The container images are built here for linux/amd64 by `wrangler deploy`.
 #
 # Secrets per GitHub environment (staging, production), never in the repository:
 #   CLOUDFLARE_API_TOKEN   token with "Workers Scripts: Edit", "Containers: Edit", "Workers AI: Read" only
 #   CLOUDFLARE_ACCOUNT_ID
-#   DATABASE_ADMIN_URL     Supabase session pooler (port 5432) as postgres: runs the migrations
+#   DATABASE_ADMIN_URL     Neon direct connection (not -pooler) as dressit_owner: runs the migrations
 # Application secrets live in Cloudflare (wrangler secret put), not here.
 name: Deploy cloud
 
@@ -71,3 +71,5 @@ jobs:
           curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "https://$host/_edge/health"
           # The first request wakes the API container (cold start up to a minute).
           curl -fsS --retry 8 --retry-delay 15 --retry-all-errors --max-time 90 "https://$host/health"
+          # The database through the API (Neon resumes a suspended compute in about a second).
+          curl -fsS --retry 4 --retry-delay 10 --retry-all-errors --max-time 60 -o /dev/null -w '%{http_code}\n' "https://$host/v1/auth/login" -H 'content-type: application/json' -d '{"email":"smoke@example.invalid","password":"x"}' | grep -qx 401

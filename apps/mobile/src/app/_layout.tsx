@@ -80,8 +80,7 @@ function RootLayout() {
 }
 
 /**
- * Crash reports, analytics and purchases follow the signed-in user, by id only (the DressIt id is the
- * Supabase user id). Analytics also follow the server-side `analytics` consent and the current screen.
+ * Crash reports, analytics and purchases follow the signed-in user, by DressIt user id only. Analytics also follow the server-side `analytics` consent and the current screen.
  */
 function useAccountServices(signedIn: boolean, meId: string | null) {
   const userId = signedIn ? meId : null;

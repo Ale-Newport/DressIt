@@ -25,6 +25,7 @@ export default function AuthLayout() {
       {/* Login and register draw their own back button over the glow gradient. */}
       <Stack.Screen name="login" options={{ title: t('nav.login') }} />
       <Stack.Screen name="register" options={{ title: t('nav.register') }} />
+      <Stack.Screen name="reset" options={{ title: t('nav.reset') }} />
     </Stack>
   );
 }

@@ -81,6 +81,14 @@ export interface AuthSessions {
   user_id: string;
 }
 
+export interface PasswordResetCodes {
+  attempts: Generated<number>;
+  code_hash: string;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  user_id: string;
+}
+
 export interface AvatarBases {
   background: string;
   created_at: Generated<Timestamp>;
@@ -735,6 +743,7 @@ export interface DB {
   audit_events: AuditEvents;
   auth_identities: AuthIdentities;
   auth_sessions: AuthSessions;
+  password_reset_codes: PasswordResetCodes;
   avatar_bases: AvatarBases;
   billing_events: BillingEvents;
   avatar_profiles: AvatarProfiles;

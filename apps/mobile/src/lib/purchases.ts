@@ -14,7 +14,7 @@ export const PURCHASES_ENABLED = !!KEY;
 /** undefined: not configured yet; null: signed out (RevenueCat's anonymous user). */
 let appUserId: string | null | undefined;
 
-/** RevenueCat's app user id is the DressIt (Supabase) user id, the one the server's webhook reads. */
+/** RevenueCat's app user id is the DressIt user id (`user.id`), the one the server's webhook reads. */
 export async function setPurchasesUser(userId: string | null): Promise<void> {
   if (!KEY || userId === (appUserId ?? null)) return;
   try {

@@ -79,6 +79,18 @@ export interface UserDto {
   location: LocationDto | null;
   onboardingCompleted: boolean;
   createdAt: string;
+  /** How the account signs in: `password` (email + password) and/or `apple` (Sign in with Apple). */
+  authProviders: Array<'password' | 'apple'>;
+}
+
+/** POST /v1/auth/apple: the identity token from Sign in with Apple and the raw nonce whose SHA-256 the app sent to Apple. */
+export interface AppleSignInRequest {
+  identityToken: string;
+  rawNonce: string;
+  /** Only on the first authorization: Apple sends the name once. */
+  fullName?: string;
+  /** Required when the Apple account has no DressIt account yet (creating one accepts the terms). */
+  acceptTerms?: true;
 }
 
 export interface LocationDto {

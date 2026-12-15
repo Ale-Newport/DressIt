@@ -15,14 +15,14 @@ describe('rate-limit keys', () => {
 
   it('use the verified account, whatever the spelling of its token', async () => {
     const tokens = new TokenService('t'.repeat(48));
-    const key = rateLimitKey({ supabase: null, tokens } as never);
+    const key = rateLimitKey({ tokens } as never);
     const token = await tokens.signAccess('11111111-1111-4111-8111-111111111111');
     expect(await key(req({ authorization: `Bearer ${token}` }))).toBe('u:11111111-1111-4111-8111-111111111111');
     expect(await key(req({ authorization: `Bearer ${token} ` }))).toBe('u:11111111-1111-4111-8111-111111111111');
   });
 
   it('count invalid tokens and forwarded-for headers by the address Cloudflare reports', async () => {
-    const key = rateLimitKey({ supabase: null, tokens: new TokenService('t'.repeat(48)) } as never);
+    const key = rateLimitKey({ tokens: new TokenService('t'.repeat(48)) } as never);
     const cf = { 'cf-connecting-ip': '198.51.100.4' };
     const keys = new Set(await Promise.all(Array.from({ length: 5 }, (_, i) => key(req({ ...cf, authorization: `Bearer junk${i}`, 'x-forwarded-for': `6.6.6.${i}` })))));
     expect([...keys]).toEqual(['ip:198.51.100.4']);

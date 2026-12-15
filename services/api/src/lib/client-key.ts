@@ -30,13 +30,13 @@ export function clientIp(req: FastifyRequest): string {
   return ipKey((Array.isArray(cf) ? cf[0] : cf) ?? req.socket.remoteAddress ?? 'unknown');
 }
 
-export function rateLimitKey(ctx: Pick<AppContext, 'supabase' | 'tokens'>) {
+export function rateLimitKey(ctx: Pick<AppContext, 'tokens'>) {
   return async (req: FastifyRequest): Promise<string> => {
     const header = req.headers.authorization;
     if (header?.startsWith('Bearer ')) {
       const token = header.slice(7).trim();
       try {
-        return `u:${ctx.supabase ? (await ctx.supabase.verify(token)).id : await ctx.tokens.verifyAccess(token)}`;
+        return `u:${await ctx.tokens.verifyAccess(token)}`;
       } catch {
         // not a valid session: counted by address
       }

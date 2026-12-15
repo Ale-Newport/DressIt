@@ -119,7 +119,7 @@ export async function setAnalyticsConsent(granted: boolean): Promise<void> {
   if (userId) ph.identify(userId);
 }
 
-/** The DressIt (Supabase) user id only: never the email or the name. Null on sign-out. Sent only with consent. */
+/** The DressIt user id only: never the email or the name. Null on sign-out. Sent only with consent. */
 export function identifyAnalytics(id: string | null): void {
   userId = id;
   const ph = client();

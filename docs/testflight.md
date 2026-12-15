@@ -1,7 +1,7 @@
 # Probar DressIt en el iPhone con TestFlight
 
 Las builds de TestFlight usan el backend en la nube ([cloud.md](cloud.md)): la API, la visión y la
-generación de imágenes corren en Cloudflare, y las cuentas y los datos en Supabase. El Mac no tiene que
+generación de imágenes corren en Cloudflare, y las cuentas y los datos en Neon Postgres (UE). El Mac no tiene que
 estar encendido.
 
 **Hasta la mudanza** (mientras la nube no esté desplegada), la API sigue en este Mac con su túnel
@@ -20,8 +20,8 @@ El script prepara y firma la app en este Mac, sin EAS:
    - bundle id `com.alejandronewport.dressit`;
    - extensión de compartir `com.alejandronewport.dressit.share-extension`;
    - App Group `group.com.alejandronewport.dressit`;
-   - `EXPO_PUBLIC_API_URL`, por defecto la API en la nube (`https://dressit-api.anewportd.workers.dev`);
-   - las claves públicas de Supabase, RevenueCat, PostHog y Sentry de `apps/mobile/.env.local`
+   - `EXPO_PUBLIC_API_URL`, por defecto el Worker de staging (`https://dressit-api-staging.anewportd.workers.dev`);
+   - las claves públicas de RevenueCat, PostHog y Sentry de `apps/mobile/.env.local`
      (ver `.env.example`; un servicio sin clave queda apagado);
    - `EXPO_PUBLIC_APP_ENV=production` y, con `SENTRY_AUTH_TOKEN`, la subida de símbolos (dSYM);
    - número de build `yyDDDHHMM`, que crece en cada build.
@@ -57,7 +57,7 @@ Así, cada `--upload` llega solo a tu iPhone tras el procesado, que tarda de 5 a
 ya está declarado (`ITSAppUsesNonExemptEncryption = false`), así que TestFlight no pregunta por él.
 
 **Pruebas externas** (otras personas sin cuenta en tu equipo): Apple revisa la primera build. Pide una
-cuenta de demostración en Supabase ([app-store.md](app-store.md)). Para publicar en el App
+cuenta de demostración ([app-store.md](app-store.md)). Para publicar en el App
 Store de la UE, App Store Connect pide además declarar la condición de comerciante (Reglamento de
 Servicios Digitales).
 
