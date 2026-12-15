@@ -13,7 +13,7 @@ import { LegalLinks } from '@/components/legal/LegalLinks';
 import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
 import { STYLE_IMAGES } from '@/components/onboarding/styleImages';
 import { Badge, Button, Text } from '@/components/ui';
-import { SUPABASE_AUTH, useAppleSignIn, useLogin } from '@/api/hooks/auth';
+import { useAppleSignIn, useLogin } from '@/api/hooks/auth';
 import { useSession } from '@/state/session';
 import { fonts, motion, radius, space, useTheme } from '@/theme';
 
@@ -85,7 +85,7 @@ export default function WelcomeScreen() {
         ) : null}
 
         <View style={styles.actions}>
-          {SUPABASE_AUTH && Platform.OS === 'ios' ? <AppleSignIn onStart={dismissExpiredNotice} /> : null}
+          {Platform.OS === 'ios' ? <AppleSignIn onStart={dismissExpiredNotice} /> : null}
           <Button
             label={t('welcome.register')}
             fullWidth

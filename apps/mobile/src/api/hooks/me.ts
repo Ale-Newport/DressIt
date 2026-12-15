@@ -13,7 +13,6 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 
 import { api } from '../client';
 import { qk } from '../keys';
-import { supabase } from '../supabase';
 
 export function useMe(enabled = true) {
   return useQuery({ queryKey: qk.me, queryFn: () => api.get<UserDto>('/v1/me'), enabled, staleTime: 5 * 60_000 });
@@ -121,15 +120,14 @@ export function useExportData() {
   });
 }
 
+/** Accounts with a password confirm deletion with it; Apple-only accounts confirm in the app (and with Apple). */
+export const needsPasswordToDelete = (user: Pick<UserDto, 'authProviders'> | undefined) => user?.authProviders?.includes('password') ?? true;
+
 /**
  * A fresh Sign in with Apple authorization code, so the server can revoke the app's access to the Apple ID
- * when the account is deleted (Apple requires it). Null when the account does not use Apple; 'cancelled'
- * when the user closes Apple's sheet.
+ * when the account is deleted (Apple requires it). 'cancelled' when the user closes Apple's sheet.
  */
 async function appleCodeForDeletion(): Promise<string | null | 'cancelled'> {
-  const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
-  const meta = data.session?.user.app_metadata as { provider?: string; providers?: string[] } | undefined;
-  if (!meta || !(meta.provider === 'apple' || meta.providers?.includes('apple'))) return null;
   try {
     const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
     return credential.authorizationCode ?? null;
@@ -140,19 +138,23 @@ async function appleCodeForDeletion(): Promise<string | null | 'cancelled'> {
 }
 
 /**
- * Supabase sessions confirm in the app (no password; an Apple account confirms with Apple too); local
- * accounts confirm with their password. Resolves false when the user cancelled at Apple's sheet.
+ * DELETE /v1/me. Accounts with a password send it; accounts without one send `confirm: true`. Accounts that
+ * use Sign in with Apple also send a fresh Apple authorization code for the revocation. Resolves false when
+ * the user cancelled at Apple's sheet (nothing deleted).
  */
 export function useDeleteAccount() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (password?: string): Promise<boolean> => {
-      if (!supabase) {
-        await api.del<void>('/v1/me', { password });
-        return true;
-      }
-      const code = await appleCodeForDeletion();
-      if (code === 'cancelled') return false;
-      await api.post<void>('/v1/me/delete', code ? { confirm: true, appleAuthorizationCode: code } : { confirm: true });
+      // A cache from before `authProviders` existed does not say how the account signs in: ask.
+      const cached = qc.getQueryData<UserDto>(qk.me);
+      const user = cached?.authProviders ? cached : await api.get<UserDto>('/v1/me');
+      const appleCode = user.authProviders?.includes('apple') ? await appleCodeForDeletion() : null;
+      if (appleCode === 'cancelled') return false;
+      await api.del<void>('/v1/me', {
+        ...(needsPasswordToDelete(user) ? { password } : { confirm: true }),
+        ...(appleCode ? { appleAuthorizationCode: appleCode } : {}),
+      });
       return true;
     },
   });

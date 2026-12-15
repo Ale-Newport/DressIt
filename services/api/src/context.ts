@@ -1,4 +1,3 @@
-import type { SupabaseAuth } from './lib/supabase-auth.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db/index.ts';
 import type { Storage } from './lib/storage.ts';
@@ -19,8 +18,6 @@ export interface AppContext {
   storage: Storage;
   signer: UrlSigner;
   tokens: TokenService;
-  /** Supabase Auth (AUTH_PROVIDER=supabase): verifies the app's access tokens; null with local accounts. */
-  supabase: SupabaseAuth | null;
   vision: VisionClient;
   weather: WeatherService;
   queue: JobQueue;

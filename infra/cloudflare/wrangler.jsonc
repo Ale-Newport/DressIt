@@ -42,7 +42,7 @@
     "Vision": { "type": "durable-object", "storage": "sqlite" },
     "AiServer": { "type": "durable-object", "storage": "sqlite" }
   },
-  // 04:17 UTC daily: recover interrupted jobs, check the database (keeps a Supabase Free project awake).
+  // 04:17 UTC daily: recover interrupted jobs and check the database (Neon wakes for it and suspends 5 min later).
   "triggers": { "crons": ["17 4 * * *"] },
   "vars": {
     "NODE_ENV": "production",
@@ -61,7 +61,6 @@
     // A cold vision container takes minutes (image + ~2 GB of models) before its first answer.
     "VISION_TIMEOUT_MS": "420000",
     "VISION_PRELOAD": "all",
-    "AUTH_PROVIDER": "supabase",
     "APPLE_TEAM_ID": "SM3MGV3PY8",
     "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
     "BILLING_ENFORCED": "true",
@@ -107,8 +106,7 @@
         "CATALOG_PHOTO_CONCURRENCY": "2",
         "VISION_TIMEOUT_MS": "420000",
         "VISION_PRELOAD": "all",
-        "AUTH_PROVIDER": "supabase",
-        "APPLE_TEAM_ID": "SM3MGV3PY8",
+            "APPLE_TEAM_ID": "SM3MGV3PY8",
         "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
         "BILLING_ENFORCED": "true",
         "SENTRY_ENVIRONMENT": "staging",

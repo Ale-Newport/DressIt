@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { AuthResponse, AuthTokens, UserDto } from '@dressit/shared';
 import { sql } from 'kysely';
 import type { AppContext } from '../../context.ts';
 import { withUser, type Tx } from '../../db/index.ts';
-import { AppError, conflict, unauthorized } from '../../lib/errors.ts';
-import { ACCESS_TTL_SECONDS, REFRESH_TTL_DAYS, hashPassword, newRefreshToken, sha256, verifyPassword } from '../../lib/tokens.ts';
+import { AppError, badRequest, conflict, unauthorized } from '../../lib/errors.ts';
+import { ACCESS_TTL_SECONDS, REFRESH_TTL_DAYS, hashPassword, isLegacyBcrypt, newRefreshToken, sha256, verifyPassword } from '../../lib/tokens.ts';
+import { verifyAppleIdentityToken, type AppleIdentity } from '../../lib/apple-signin.ts';
+import { sendMail, mailConfigured } from '../../lib/mail.ts';
 import { audit } from '../../lib/audit.ts';
 
 const MAX_FAILED = 8;
@@ -13,6 +15,7 @@ export const CURRENT_TERMS_VERSION = '2026-11';
 
 export async function loadUser(trx: Tx, userId: string): Promise<UserDto> {
   const u = await trx.selectFrom('users').selectAll().where('id', '=', userId).executeTakeFirstOrThrow();
+  const providers = await trx.selectFrom('auth_identities').select('provider').where('user_id', '=', userId).execute();
   return {
     id: u.id,
     email: u.email,
@@ -26,6 +29,7 @@ export async function loadUser(trx: Tx, userId: string): Promise<UserDto> {
         : null,
     onboardingCompleted: u.onboarding_completed_at !== null,
     createdAt: u.created_at.toISOString(),
+    authProviders: [...new Set(providers.map((p) => p.provider).filter((p): p is 'password' | 'apple' => p === 'password' || p === 'apple'))].sort(),
   };
 }
 
@@ -52,26 +56,6 @@ async function createAccountRows(trx: Tx, userId: string, email: string, display
       { user_id: userId, kind: 'privacy', granted: true, version: CURRENT_TERMS_VERSION },
     ])
     .execute();
-}
-
-const provisioned = new Set<string>();
-
-/**
- * Supabase accounts: the first request of a new Supabase user creates its DressIt account with the same
- * id (accounts migrated from the Mac kept theirs). Accepting the terms happens in the app's sign-up screen,
- * before Supabase creates the user.
- */
-export async function ensureAccount(ctx: AppContext, u: { id: string; email: string; displayName: string }): Promise<void> {
-  if (provisioned.has(u.id)) return;
-  await withUser(ctx.db, u.id, async (trx) => {
-    const exists = await trx.selectFrom('users').select('id').where('id', '=', u.id).executeTakeFirst();
-    if (exists) return;
-    const sameEmail = u.email ? await sql<{ n: number }>`select count(*)::int as n from auth_identities where provider = 'password' and subject = ${u.email}`.execute(trx) : null;
-    if ((sameEmail?.rows[0]?.n ?? 0) > 0) throw conflict('Ya existe una cuenta de DressIt con ese correo que no se ha migrado. Escríbenos desde Soporte.');
-    await createAccountRows(trx, u.id, u.email || `${u.id}@users.dressit.invalid`, u.displayName);
-    await audit(trx, u.id, 'user.registered', undefined, { provider: 'supabase' });
-  });
-  provisioned.add(u.id);
 }
 
 export async function register(ctx: AppContext, input: { email: string; password: string; displayName: string }, userAgent?: string): Promise<AuthResponse> {
@@ -110,7 +94,9 @@ export async function login(ctx: AppContext, input: { email: string; password: s
       .execute();
     throw unauthorized('Correo o contraseña incorrectos.');
   }
-  await ctx.db.updateTable('auth_identities').set({ failed_attempts: 0, locked_until: null }).where('id', '=', identity.id).execute();
+  // Accounts imported from Supabase Auth arrive with bcrypt: replaced by argon2id at the first good sign-in.
+  const rehash = isLegacyBcrypt(identity.password_hash) ? { password_hash: await hashPassword(input.password) } : {};
+  await ctx.db.updateTable('auth_identities').set({ failed_attempts: 0, locked_until: null, ...rehash }).where('id', '=', identity.id).execute();
   const user = await withUser(ctx.db, identity.user_id, async (trx) => {
     await audit(trx, identity.user_id, 'user.login');
     return loadUser(trx, identity.user_id);
@@ -155,4 +141,110 @@ export async function verifyUserPassword(ctx: AppContext, userId: string, passwo
 
 export async function purgeExpiredSessions(ctx: AppContext): Promise<void> {
   await ctx.db.deleteFrom('auth_sessions').where(sql<boolean>`expires_at < now() - interval '7 days'`).execute();
+  await ctx.db.deleteFrom('password_reset_codes').where(sql<boolean>`expires_at < now()`).execute();
+}
+
+// --- Sign in with Apple ----------------------------------------------------------------------------------
+
+/**
+ * Signs in with an Apple identity token (verified here against Apple's keys, this app's bundle id and the
+ * nonce). An Apple id already linked signs in to its account; otherwise a verified email that already has a
+ * DressIt password account gets Apple linked to it (Apple only issues verified addresses it controls);
+ * otherwise a new account is created, which needs the terms accepted.
+ */
+export async function appleSignIn(
+  ctx: AppContext,
+  input: { identityToken: string; rawNonce: string; fullName?: string; acceptTerms?: true },
+  userAgent?: string,
+  verify: (token: string, nonce: string, clientId: string) => Promise<AppleIdentity> = verifyAppleIdentityToken,
+): Promise<AuthResponse> {
+  const clientId = ctx.cfg.APPLE_CLIENT_ID;
+  if (!clientId) throw new AppError(503, 'apple_unavailable', 'Iniciar sesión con Apple no está disponible en este servidor.');
+  const apple = await verify(input.identityToken, input.rawNonce, clientId);
+  const linked = await ctx.db.selectFrom('auth_identities').select('user_id').where('provider', '=', 'apple').where('subject', '=', apple.subject).executeTakeFirst();
+  let userId = linked?.user_id;
+  if (!userId && apple.email && apple.emailVerified) {
+    const byEmail = await ctx.db.selectFrom('auth_identities').select('user_id').where('provider', '=', 'password').where('subject', '=', apple.email).executeTakeFirst();
+    if (byEmail) {
+      userId = byEmail.user_id;
+      await withUser(ctx.db, userId, async (trx) => {
+        await trx.insertInto('auth_identities').values({ user_id: userId!, provider: 'apple', subject: apple.subject }).execute();
+        await audit(trx, userId!, 'auth.apple_linked');
+      });
+    }
+  }
+  if (!userId) {
+    if (input.acceptTerms !== true) throw new AppError(409, 'terms_required', 'Acepta los términos y la política de privacidad para crear tu cuenta.');
+    const newId = randomUUID();
+    const email = apple.email || `${newId}@users.dressit.invalid`;
+    // users forces RLS (invisible from here): an unverified address that matches a password account is refused.
+    const sameEmail = apple.email ? await ctx.db.selectFrom('auth_identities').select('id').where('provider', '=', 'password').where('subject', '=', apple.email).executeTakeFirst() : undefined;
+    if (sameEmail) throw conflict('Ya existe una cuenta con ese correo. Inicia sesión con tu contraseña.');
+    const displayName = (input.fullName?.trim() || apple.email.split('@')[0] || 'DressIt').slice(0, 80);
+    await withUser(ctx.db, newId, async (trx) => {
+      await createAccountRows(trx, newId, email, displayName);
+      await trx.insertInto('auth_identities').values({ user_id: newId, provider: 'apple', subject: apple.subject }).execute();
+      await audit(trx, newId, 'user.registered', undefined, { provider: 'apple' });
+    });
+    userId = newId;
+  }
+  const id = userId;
+  const user = await withUser(ctx.db, id, async (trx) => {
+    await audit(trx, id, 'user.login', undefined, { provider: 'apple' });
+    return loadUser(trx, id);
+  });
+  return { user, tokens: await issueTokens(ctx, id, randomUUID(), userAgent) };
+}
+
+// --- Password recovery by email code --------------------------------------------------------------------
+
+const RESET_TTL_MINUTES = 15;
+const RESET_MAX_ATTEMPTS = 5;
+
+/**
+ * Emails a 6-digit code to a password account. Answers the same whether or not the address has an account
+ * (no enumeration); 503 when this server cannot send email.
+ */
+export async function requestPasswordReset(ctx: AppContext, rawEmail: string, send: typeof sendMail = sendMail): Promise<void> {
+  if (!mailConfigured(ctx.cfg)) throw new AppError(503, 'mail_unavailable', 'Ahora mismo no podemos enviar correos. Escríbenos desde Soporte para recuperar tu cuenta.');
+  const email = rawEmail.trim().toLowerCase();
+  const identity = await ctx.db.selectFrom('auth_identities').select('user_id').where('provider', '=', 'password').where('subject', '=', email).executeTakeFirst();
+  if (!identity) return;
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  await ctx.db
+    .insertInto('password_reset_codes')
+    .values({ user_id: identity.user_id, code_hash: sha256(`${identity.user_id}:${code}`), expires_at: new Date(Date.now() + RESET_TTL_MINUTES * 60_000) })
+    .onConflict((oc) => oc.column('user_id').doUpdateSet((eb) => ({ code_hash: eb.ref('excluded.code_hash'), expires_at: eb.ref('excluded.expires_at'), attempts: 0, created_at: new Date() })))
+    .execute();
+  await send(ctx.cfg, {
+    to: email,
+    subject: 'Tu código para cambiar la contraseña de DressIt',
+    text: `Tu código es ${code}.\n\nEscríbelo en DressIt para elegir una contraseña nueva. Caduca en ${RESET_TTL_MINUTES} minutos.\n\nSi no lo has pedido tú, ignora este correo: tu contraseña no cambia.`,
+  });
+}
+
+/** Checks the code, sets the new password, signs out every other session and signs this device in. */
+export async function resetPassword(ctx: AppContext, input: { email: string; code: string; password: string }, userAgent?: string): Promise<AuthResponse> {
+  const email = input.email.trim().toLowerCase();
+  const wrong = () => badRequest('El código no es correcto o ha caducado. Pide uno nuevo.');
+  const identity = await ctx.db.selectFrom('auth_identities').select(['id', 'user_id']).where('provider', '=', 'password').where('subject', '=', email).executeTakeFirst();
+  if (!identity) throw wrong();
+  const row = await ctx.db.selectFrom('password_reset_codes').selectAll().where('user_id', '=', identity.user_id).executeTakeFirst();
+  if (!row || row.expires_at < new Date()) throw wrong();
+  if (row.attempts >= RESET_MAX_ATTEMPTS) throw new AppError(429, 'too_many_attempts', 'Demasiados intentos. Pide un código nuevo.');
+  if (row.code_hash !== sha256(`${identity.user_id}:${input.code}`)) {
+    await ctx.db.updateTable('password_reset_codes').set({ attempts: row.attempts + 1 }).where('user_id', '=', identity.user_id).execute();
+    throw wrong();
+  }
+  const passwordHash = await hashPassword(input.password);
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx.deleteFrom('password_reset_codes').where('user_id', '=', identity.user_id).execute();
+    await trx.updateTable('auth_identities').set({ password_hash: passwordHash, failed_attempts: 0, locked_until: null }).where('id', '=', identity.id).execute();
+    await trx.updateTable('auth_sessions').set({ revoked_at: new Date() }).where('user_id', '=', identity.user_id).where('revoked_at', 'is', null).execute();
+  });
+  const user = await withUser(ctx.db, identity.user_id, async (trx) => {
+    await audit(trx, identity.user_id, 'auth.password_reset');
+    return loadUser(trx, identity.user_id);
+  });
+  return { user, tokens: await issueTokens(ctx, identity.user_id, randomUUID(), userAgent) };
 }

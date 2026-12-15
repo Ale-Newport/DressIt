@@ -1,4 +1,4 @@
-/** Sign in with Apple: Apple signs the SHA-256 (hex) of the nonce, Supabase gets the raw nonce to compare. */
+/** Sign in with Apple: Apple signs the SHA-256 (hex) of the nonce, the API gets the raw nonce to compare. */
 jest.mock('expo-crypto', () => {
   const { createHash } = require('node:crypto');
   return {

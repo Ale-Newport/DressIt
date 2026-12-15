@@ -24,7 +24,7 @@ StoreKit a través de RevenueCat. Sin productos configurados no se ofrece ningun
 
 ## Cómo llega el plan al servidor
 
-1. La app inicia sesión en RevenueCat con el id de la cuenta de DressIt (el de Supabase).
+1. La app inicia sesión en RevenueCat con el id de la cuenta de DressIt (`app_user_id`; no cambió al pasar de Supabase a Neon).
 2. Al comprar, renovar, cancelar, reembolsar o caducar, RevenueCat llama a `POST /v1/webhooks/revenuecat`
    con la cabecera Authorization configurada (`REVENUECAT_WEBHOOK_AUTH`, comparada en tiempo constante).
 3. Cada evento se aplica una sola vez (`billing_events`) y solo cuentan los de suscripción (compra,

@@ -10,7 +10,7 @@ export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 
 interface SessionContextValue {
   status: SessionStatus;
-  /** Set when the session ended because the refresh token was rejected (here or by Supabase). */
+  /** Set when the session ended because the API rejected the refresh token. */
   expiredNotice: string | null;
   dismissExpiredNotice: () => void;
   signOut: () => Promise<void>;

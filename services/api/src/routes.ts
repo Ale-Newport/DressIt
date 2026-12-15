@@ -114,27 +114,32 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
 
   // --- Auth ------------------------------------------------------------------
-  // With Supabase Auth the app signs in with Supabase; the API's own accounts stay for development servers.
-  // The local routes are not even registered then: a check on the raw URL missed percent-encoded paths
-  // (/v1/%61uth/login), which the router decodes before matching.
-  if (ctx.supabase) {
-    app.all('/v1/auth/*', async () => {
-      throw new AppError(410, 'auth_moved', 'Actualiza DressIt para iniciar sesión.');
-    });
-  } else localAuthRoutes();
-  function localAuthRoutes() {
-    app.post('/v1/auth/register', authLimit, async (req, reply) => {
-      const body = parse(z.object({ email, password, displayName: z.string().trim().min(1).max(80), acceptTerms: z.literal(true, { message: 'debes aceptar los términos y la política de privacidad' }) }), req.body);
-      reply.status(201);
-      return auth.register(ctx, body, req.headers['user-agent']);
-    });
-    app.post('/v1/auth/login', authLimit, async (req) => auth.login(ctx, parse(z.object({ email, password: z.string().min(1).max(200) }), req.body), req.headers['user-agent']));
-    app.post('/v1/auth/refresh', authLimit, async (req) => auth.refresh(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, req.headers['user-agent']));
-    app.post('/v1/auth/logout', async (req, reply) => {
-      await auth.logout(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken);
-      return reply.status(204).send();
-    });
-  }
+  // The API is the identity provider (docs/neon.md): email + password, Sign in with Apple, recovery by code.
+  app.post('/v1/auth/register', authLimit, async (req, reply) => {
+    const body = parse(z.object({ email, password, displayName: z.string().trim().min(1).max(80), acceptTerms: z.literal(true, { message: 'debes aceptar los términos y la política de privacidad' }) }), req.body);
+    reply.status(201);
+    return auth.register(ctx, body, req.headers['user-agent']);
+  });
+  app.post('/v1/auth/login', authLimit, async (req) => auth.login(ctx, parse(z.object({ email, password: z.string().min(1).max(200) }), req.body), req.headers['user-agent']));
+  app.post('/v1/auth/refresh', authLimit, async (req) => auth.refresh(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, req.headers['user-agent']));
+  app.post('/v1/auth/logout', async (req, reply) => {
+    await auth.logout(ctx, parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken);
+    return reply.status(204).send();
+  });
+  app.post('/v1/auth/apple', authLimit, async (req) =>
+    auth.appleSignIn(
+      ctx,
+      parse(z.object({ identityToken: z.string().min(20).max(8000), rawNonce: z.string().min(16).max(200), fullName: z.string().trim().max(80).optional(), acceptTerms: z.literal(true).optional() }), req.body),
+      req.headers['user-agent'],
+    ),
+  );
+  app.post('/v1/auth/password/forgot', authLimit, async (req, reply) => {
+    await auth.requestPasswordReset(ctx, parse(z.object({ email }), req.body).email);
+    return reply.status(202).send({ sent: true });
+  });
+  app.post('/v1/auth/password/reset', authLimit, async (req) =>
+    auth.resetPassword(ctx, parse(z.object({ email, code: z.string().regex(/^\d{6}$/, 'el código tiene 6 cifras'), password }), req.body), req.headers['user-agent']),
+  );
 
   // --- Me / profile ------------------------------------------------------------
   app.get('/v1/me', authed, user((trx, req) => auth.loadUser(trx, req.userId)));

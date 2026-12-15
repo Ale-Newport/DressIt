@@ -7,7 +7,7 @@
 # - Bundle id com.alejandronewport.dressit and team SM3MGV3PY8 by default (DRESSIT_BUNDLE_ID,
 #   DRESSIT_TEAM_ID override them); the share extension gets <bundle id>.share-extension and both
 #   share the App Group group.<bundle id>.
-# - The API is the DressIt Worker on Cloudflare, or EXPO_PUBLIC_API_URL. Supabase, RevenueCat,
+# - The API is the DressIt staging Worker on Cloudflare, or EXPO_PUBLIC_API_URL. RevenueCat,
 #   PostHog and Sentry keys come from apps/mobile/.env.local (see .env.example); a service without
 #   its key stays off. SENTRY_AUTH_TOKEN (+ SENTRY_ORG, SENTRY_PROJECT) uploads dSYMs and source maps.
 # - Signing is automatic with the Apple account signed in to Xcode (-allowProvisioningUpdates): Xcode
@@ -25,7 +25,7 @@ UPLOAD=0
 
 export DRESSIT_BUNDLE_ID="${DRESSIT_BUNDLE_ID:-com.alejandronewport.dressit}"
 TEAM_ID="${DRESSIT_TEAM_ID:-SM3MGV3PY8}"
-export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://dressit-api.anewportd.workers.dev}"
+export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://dressit-api-staging.anewportd.workers.dev}"
 export EXPO_PUBLIC_APP_ENV="${EXPO_PUBLIC_APP_ENV:-production}"
 # yyDDDHHMM: grows with every build and fits Android's versionCode limit too.
 export DRESSIT_BUILD_NUMBER="${DRESSIT_BUILD_NUMBER:-$(date -u +%y%j%H%M | sed 's/^0*//')}"

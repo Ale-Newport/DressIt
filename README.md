@@ -168,7 +168,7 @@ flowchart LR
 | `services/vision` | Marqo-FashionSigLIP (embeddings, zero-shot attributes with calibrated abstention), Grounding DINO + SAM 2.1 (several garments per photo), rembg (background removal), EasyOCR (receipts and labels) |
 | `services/tryon` | Virtual try-on: FASHN VTON v1.5 dresses the user's saved avatar one garment at a time (inner to outer layers, cached per step), Sapiens2 body parsing for the clothing mask and the fidelity check |
 | `services/imagegen` | Studio photos of garments: an MLX server on Apple silicon (FLUX.2 klein 4B to draw, a Qwen vision-language model to describe and check), with ComfyUI and Qwen-Image-Edit-2511 as an optional maximum-quality mode; extra avatar views |
-| `infra/cloudflare` | The cloud setup, so the app works with the Mac off: a Worker in front of containers for the API and the vision service, Workers AI for the image and language models, R2 for photos and Supabase (EU) for PostgreSQL. Staging is deployed; production is not yet ([`docs/cloud.md`](docs/cloud.md)) |
+| `infra/cloudflare` | The cloud setup, so the app works with the Mac off: a Worker in front of containers for the API and the vision service, Workers AI for the image and language models, R2 for photos and Neon (EU, Frankfurt) for PostgreSQL ([`docs/neon.md`](docs/neon.md)). Staging is deployed; production is not yet ([`docs/cloud.md`](docs/cloud.md)) |
 | `apps/web` | The public website with the legal and support pages, published on [GitHub Pages](https://ale-newport.github.io/DressIt/) |
 | `packages/shared` | Domain vocabulary (garments, colours, materials, occasions with clo and formality values) and the typed API contract shared by app and server |
 

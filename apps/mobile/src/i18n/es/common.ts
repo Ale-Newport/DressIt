@@ -159,6 +159,7 @@ export default {
     welcome: 'Bienvenida',
     login: 'Iniciar sesión',
     register: 'Crear cuenta',
+    reset: 'Recuperar contraseña',
     add: 'Añadir',
     profile: 'Perfil',
     more: 'Más opciones',
@@ -174,5 +175,6 @@ export default {
     privacy: 'Política de privacidad',
     terms: 'Condiciones de uso',
     subscriptions: 'Condiciones de la suscripción',
+    support: 'Soporte',
   },
 };

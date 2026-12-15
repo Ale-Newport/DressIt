@@ -46,7 +46,7 @@ Transparency.
 
 | Tipo de dato | Qué es en DressIt | ¿Vinculado al usuario? | Finalidad |
 | --- | --- | --- | --- |
-| Correo electrónico | Cuenta (Supabase Auth) | Sí | Funcionalidad de la app |
+| Correo electrónico | Cuenta (API de DressIt) | Sí | Funcionalidad de la app |
 | Nombre | Nombre visible | Sí | Funcionalidad de la app |
 | Fotos o vídeos | Fotos de prendas y, con consentimiento, fotos propias para el avatar | Sí | Funcionalidad de la app |
 | Otro contenido del usuario | Outfits, notas, viajes, mensajes al estilista, eventos del calendario (título, hora y lugar, con consentimiento) | Sí | Funcionalidad de la app |
@@ -57,17 +57,17 @@ Transparency.
 | Datos de fallos y de rendimiento | Sentry, sin capturas de pantalla ni contenido | Sí (id de cuenta) | Funcionalidad de la app |
 
 Proveedores que reciben datos (los tiene que nombrar la política de privacidad y necesitan un acuerdo de
-tratamiento de datos, DPA): Cloudflare (alojamiento, IA, imágenes), Supabase (cuentas y base de datos, UE),
+tratamiento de datos, DPA): Cloudflare (alojamiento, IA, imágenes), Neon (base de datos, UE),
 RevenueCat (suscripciones), PostHog (UE, analítica con consentimiento), Sentry (errores), Apple (Sign in
 with Apple, compras). Open-Meteo recibe solo coordenadas aproximadas, sin datos de la cuenta.
 
-Los SDK de terceros (RevenueCat, PostHog, Sentry y Supabase) traen su propio `PrivacyInfo.xcprivacy`.
+Los SDK de terceros (RevenueCat, PostHog y Sentry) traen su propio `PrivacyInfo.xcprivacy`.
 Antes de enviar la build, comprueba en Xcode (Product → Archive → Generate Privacy Report) que el informe
 coincide con esta tabla.
 
 ## 3. Revisión
 
-- **Cuenta de demostración [tú]**: crea en Supabase una cuenta de prueba con algunas prendas y outfits.
+- **Cuenta de demostración [tú]**: crea una cuenta de prueba, en el backend al que apunte la build, con algunas prendas y outfits.
   Pon su correo y contraseña en «App Review Information», no en el repositorio.
 - **Sign in with Apple**: ya está, porque la app ofrece inicio de sesión con correo (guideline 4.8).
 - **Borrar la cuenta** (5.1.1(v)): Perfil → Privacidad y datos → Borrar cuenta → Borrar definitivamente.

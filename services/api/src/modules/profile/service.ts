@@ -127,15 +127,16 @@ export async function exportData(trx: Tx, userId: string): Promise<Record<string
 }
 
 /**
- * GDPR art. 17: deletes the account and every personal row (cascade), file and, with Supabase Auth, the sign-in account.
- * Local accounts confirm with their password; Supabase sessions with `confirm: true` (Apple asks that
+ * GDPR art. 17: deletes the account and every personal row (cascade) and file.
+ * Password accounts confirm with their password; Apple-only accounts with `confirm: true` (Apple asks that
  * deleting an account take no more than confirming it in the app).
  */
 export async function deleteAccount(ctx: AppContext, userId: string, input: { password?: string; confirm?: true; appleAuthorizationCode?: string }, fetcher: typeof fetch = fetch): Promise<void> {
-  if (ctx.supabase) {
-    if (input.confirm !== true) throw badRequest('Confirma que quieres eliminar la cuenta.');
-  } else if (!input.password || !(await verifyUserPassword(ctx, userId, input.password))) {
-    throw unauthorized('Contraseña incorrecta.');
+  const hasPassword = await ctx.db.selectFrom('auth_identities').select('id').where('user_id', '=', userId).where('provider', '=', 'password').executeTakeFirst();
+  if (hasPassword) {
+    if (!input.password || !(await verifyUserPassword(ctx, userId, input.password))) throw unauthorized('Contraseña incorrecta.');
+  } else if (input.confirm !== true) {
+    throw badRequest('Confirma que quieres eliminar la cuenta.');
   }
   const keys = await withUser(ctx.db, userId, async (trx) => {
     const imgs = await trx.selectFrom('garment_images').select(['storage_key', 'thumb_storage_key']).execute();
@@ -152,5 +153,4 @@ export async function deleteAccount(ctx: AppContext, userId: string, input: { pa
     const r = await revokeAppleAuthorization(ctx.cfg, input.appleAuthorizationCode, fetcher);
     if (r !== 'revoked') console.warn(`Sign in with Apple: revocation ${r} for a deleted account`);
   }
-  await ctx.supabase?.deleteUser(userId);
 }

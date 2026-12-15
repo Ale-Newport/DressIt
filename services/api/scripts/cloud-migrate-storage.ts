@@ -28,6 +28,9 @@ const s3 = new S3Client({
   region: process.env.S3_REGION ?? 'auto',
   endpoint,
   forcePathStyle: true,
+  // The SDK would add its own CRC32 next to Content-MD5, and R2 accepts only one checksum per upload.
+  requestChecksumCalculation: 'WHEN_REQUIRED',
+  responseChecksumValidation: 'WHEN_REQUIRED',
   credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY },
 });
 

@@ -1,7 +1,8 @@
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from 'jose';
 import { describe, expect, it } from 'vitest';
 import type { AppContext } from '../../src/context.ts';
-import { SupabaseAuth } from '../../src/lib/supabase-auth.ts';
+import { APPLE_ISSUER, verifyAppleIdentityToken } from '../../src/lib/apple-signin.ts';
+import { createHash } from 'node:crypto';
 import { eventUserId, eventUserIds, fetchSubscriber, handleRevenueCatWebhook, isActive, stateFromEvent } from '../../src/modules/billing/service.ts';
 
 const USER = '0b6c2a3e-6a43-4c55-9a5c-2f1d0c8b7e11';
@@ -118,43 +119,31 @@ describe('RevenueCat webhook', () => {
   });
 });
 
-describe('Supabase access tokens', () => {
-  const url = 'https://proj.supabase.co';
+describe('Sign in with Apple identity tokens', () => {
+  const clientId = 'com.alejandronewport.dressit';
+  const rawNonce = 'n'.repeat(32);
+  const hashed = createHash('sha256').update(rawNonce).digest('hex');
   async function setup() {
-    const { privateKey, publicKey } = await generateKeyPair('ES256');
-    const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256' };
-    const auth = new SupabaseAuth(url, 'sb_secret_test', createLocalJWKSet({ keys: [jwk] }) as never);
-    const sign = (claims: Record<string, unknown>, issuer = `${url}/auth/v1`) =>
-      new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setIssuer(issuer).setAudience('authenticated').setSubject(USER).setExpirationTime('1h').sign(privateKey);
-    return { auth, sign, privateKey };
+    const { privateKey, publicKey } = await generateKeyPair('RS256');
+    const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
+    const keys = createLocalJWKSet({ keys: [jwk] });
+    const sign = (claims: Record<string, unknown>, { issuer = APPLE_ISSUER, audience = clientId, key = privateKey } = {}) =>
+      new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience(audience).setSubject('001234.apple').setExpirationTime('10m').sign(key);
+    return { keys, sign };
   }
 
-  it("accepts the project's tokens and reads the name Apple gave", async () => {
-    const { auth, sign } = await setup();
-    const token = await sign({ role: 'authenticated', email: 'Ana@Example.com', user_metadata: { full_name: 'Ana López' } });
-    expect(await auth.verify(token)).toEqual({ id: USER, email: 'ana@example.com', displayName: 'Ana López' });
+  it("accepts Apple's token for this app with the right nonce", async () => {
+    const { keys, sign } = await setup();
+    const token = await sign({ nonce: hashed, email: 'Ana@Example.com', email_verified: 'true' });
+    expect(await verifyAppleIdentityToken(token, rawNonce, clientId, keys)).toEqual({ subject: '001234.apple', email: 'ana@example.com', emailVerified: true });
   });
 
-  it('refuses anonymous, foreign and tampered tokens', async () => {
-    const { auth, sign } = await setup();
-    await expect(auth.verify(await sign({ role: 'anon' }))).rejects.toMatchObject({ statusCode: 401 });
-    await expect(auth.verify(await sign({ role: 'authenticated' }, 'https://other.supabase.co/auth/v1'))).rejects.toMatchObject({ statusCode: 401 });
-    const good = await sign({ role: 'authenticated', email: 'a@b.c' });
-    const [h, p, s] = good.split('.');
-    const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p!, 'base64url').toString()), sub: '11111111-1111-1111-1111-111111111111' })).toString('base64url');
-    await expect(auth.verify(`${h}.${forged}.${s}`)).rejects.toMatchObject({ statusCode: 401 });
-  });
-
-  it('deletes the auth user with the secret key, and treats an already deleted user as done', async () => {
-    const { auth } = await setup();
-    const seen: string[] = [];
-    const ok = (async (u: string, init: RequestInit) => {
-      seen.push(`${init.method} ${u} ${(init.headers as Record<string, string>).apikey}`);
-      return new Response(null, { status: 404 });
-    }) as unknown as typeof fetch;
-    await auth.deleteUser(USER, ok);
-    expect(seen).toEqual([`DELETE ${url}/auth/v1/admin/users/${USER} sb_secret_test`]);
-    const failing = (async () => new Response(null, { status: 500 })) as unknown as typeof fetch;
-    await expect(auth.deleteUser(USER, failing)).rejects.toMatchObject({ statusCode: 503 });
+  it('refuses another nonce, another app, another issuer and a foreign key', async () => {
+    const { keys, sign } = await setup();
+    await expect(verifyAppleIdentityToken(await sign({ nonce: hashed }), 'x'.repeat(32), clientId, keys)).rejects.toMatchObject({ statusCode: 401 });
+    await expect(verifyAppleIdentityToken(await sign({ nonce: hashed }, { audience: 'com.other.app' }), rawNonce, clientId, keys)).rejects.toMatchObject({ statusCode: 401 });
+    await expect(verifyAppleIdentityToken(await sign({ nonce: hashed }, { issuer: 'https://evil.example' }), rawNonce, clientId, keys)).rejects.toMatchObject({ statusCode: 401 });
+    const other = await generateKeyPair('RS256');
+    await expect(verifyAppleIdentityToken(await sign({ nonce: hashed }, { key: other.privateKey }), rawNonce, clientId, keys)).rejects.toMatchObject({ statusCode: 401 });
   });
 });

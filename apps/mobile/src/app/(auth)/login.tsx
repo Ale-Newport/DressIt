@@ -4,7 +4,7 @@ import { StyleSheet, type TextInputInstance, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
-import { SUPABASE_AUTH, useLogin, useRequestPasswordReset } from '@/api/hooks/auth';
+import { useLogin } from '@/api/hooks/auth';
 import { AuthTopBar } from '@/components/onboarding/AuthTopBar';
 import { GlowBackdrop } from '@/components/onboarding/GlowBackdrop';
 import { KeyboardScreen, useKeyboardScreen, useKeyboardVisible } from '@/components/onboarding/KeyboardScreen';
@@ -15,7 +15,6 @@ export default function LoginScreen() {
   const { t } = useTranslation('auth');
   const router = useRouter();
   const login = useLogin();
-  const reset = useRequestPasswordReset();
   const keyboardVisible = useKeyboardVisible();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,17 +30,10 @@ export default function LoginScreen() {
     login.mutate({ email: email.trim().toLowerCase(), password });
   };
 
-  const forgot = () => {
-    if (!email.trim()) {
-      setLocalError(t('login.forgotNeedsEmail'));
-      return;
-    }
-    setLocalError(null);
-    login.reset();
-    reset.mutate(email.trim().toLowerCase());
-  };
+  // The address typed so far travels to the recovery screen.
+  const forgot = () => router.push({ pathname: '/reset', params: email.trim() ? { email: email.trim().toLowerCase() } : {} });
 
-  const error = localError ?? (login.isError ? errorMessage(login.error) : reset.isError ? errorMessage(reset.error) : null);
+  const error = localError ?? (login.isError ? errorMessage(login.error) : null);
 
   return (
     <KeyboardScreen
@@ -57,15 +49,7 @@ export default function LoginScreen() {
       }
     >
       <LoginFields email={email} setEmail={setEmail} password={password} setPassword={setPassword} submit={submit} error={error} />
-      {SUPABASE_AUTH ? (
-        reset.isSuccess ? (
-          <Text variant="small" tone="muted" accessibilityLiveRegion="polite" testID="login-forgot-sent">
-            {t('login.forgotSent')}
-          </Text>
-        ) : (
-          <Button label={t('login.forgot')} variant="ghost" size="sm" onPress={forgot} loading={reset.isPending} testID="login-forgot" />
-        )
-      ) : null}
+      <Button label={t('login.forgot')} variant="ghost" size="sm" onPress={forgot} testID="login-forgot" />
     </KeyboardScreen>
   );
 }
