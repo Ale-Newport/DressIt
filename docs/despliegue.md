@@ -7,7 +7,7 @@
 | API | `services/api/Dockerfile` (Node 24, sin build) | Horizontal, sin estado |
 | Worker | misma imagen, `node services/api/src/worker.ts` | Horizontal (concurrencia 2 por réplica) |
 | Visión | `services/vision/Dockerfile` | CPU (o GPU) aparte; 1 réplica atiende varios workers |
-| PostgreSQL 17 + pgvector | Gestionado (RDS, Cloud SQL, Neon, Supabase…) | Réplicas de lectura si hace falta |
+| PostgreSQL 17 + pgvector | Gestionado (Neon, RDS, Cloud SQL…) | Réplicas de lectura si hace falta |
 | Redis | Gestionado | — |
 | Imágenes | S3 compatible (S3, R2, MinIO) con SSE | — |
 | App | EAS Build → App Store / Google Play | — |

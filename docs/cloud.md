@@ -2,8 +2,7 @@
 
 DressIt funciona sin el Mac: la API, la visión y la generación de imágenes corren en Cloudflare, los datos en
 Neon Postgres (UE, Fráncfort) y las imágenes en R2 (UE). Costes: [costes-nube.md](costes-nube.md). Lo que aún no
-iguala al Mac: [limitaciones-nube.md](limitaciones-nube.md). La mudanza de Supabase a Neon, la vuelta atrás y
-cuándo se puede borrar el proyecto de Supabase: [neon.md](neon.md).
+iguala al Mac: [limitaciones-nube.md](limitaciones-nube.md). La mudanza a Neon y la vuelta atrás: [neon.md](neon.md).
 
 ## 1. Arquitectura
 
@@ -125,14 +124,11 @@ el DSN de Sentry (`apps/mobile/.env.example`).
 - **Secretos de staging**: `npx wrangler deploy --env staging --secrets-file <json>` los sube con el
   despliegue (se suman a los que ya hay). Las contraseñas de la base de datos y la clave de R2 de staging
   están en el Llavero del Mac, servicio `dressit-staging` (`neon-db-owner`,
-  `neon-db-dressit-app`, `r2-access-key-id`, `r2-secret-access-key`); no hay copia en ningún fichero. Las
-  entradas antiguas `supabase-db-*` siguen ahí hasta que se borre el proyecto de Supabase.
+  `neon-db-dressit-app`, `r2-access-key-id`, `r2-secret-access-key`); no hay copia en ningún fichero.
 - **Base de datos de staging**: proyecto de Neon `dressit-staging` (id `lucky-dawn-64857394`, AWS
   eu-central-1, Postgres 17, plan Free), base `dressit`. Las migraciones y las copias van por la conexión
   directa como `dressit_owner` (dueño de las tablas, con BYPASSRLS, solo para eso); la API entra por el host
   del pooler como `dressit_app` (sin BYPASSRLS). Detalles en [neon.md](neon.md).
-- **El proyecto de Supabase `dressit-staging`** (ref `nxsghtkpskmveuttbont`) está pausado, no borrado: se
-  queda hasta que lo confirmes ([neon.md](neon.md) dice cuándo es seguro).
 
 ## 5. Mudanza desde el Mac
 
@@ -151,8 +147,7 @@ TARGET_DB_URL="$(security find-generic-password -s dressit-staging -a neon-db-ow
   compara las tablas fila a fila.
 - `TARGET_DB_URL` es la conexión directa (sin pooler) a Neon como `dressit_owner`.
 - Las cuentas conservan su id y su contraseña: siguen siendo cuentas de la propia API, en las tablas de
-  Postgres. Las importadas de una copia de Supabase Auth conservarían su hash bcrypt y pasan a argon2id en su
-  primer inicio de sesión.
+  Postgres.
 - Las imágenes conservan sus claves. Cada objeto se comprueba por tamaño y MD5.
 - Después, la app de TestFlight apunta a la nube (`apps/mobile/scripts/testflight.sh`).
 

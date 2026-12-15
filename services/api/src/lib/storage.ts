@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { Config } from '../config.ts';
+import { AppError } from './errors.ts';
 
 export interface Storage {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
@@ -63,10 +64,32 @@ class S3Storage implements Storage {
     });
   }
   async put(key: string, body: Buffer, contentType: string) {
+    await this.reserve(body.length);
     await this.client.send(
       // R2 encrypts every object at rest and has no SSE header to ask for it.
       new PutObjectCommand({ Bucket: this.cfg.S3_BUCKET, Key: key, Body: body, ContentType: contentType, ...(this.r2 ? {} : { ServerSideEncryption: 'AES256' as const }) }),
     );
+  }
+  /** Bytes in the bucket: counted at most once an hour (a few list calls), plus what was stored since. */
+  private used: { bytes: number; at: number } | null = null;
+  private async reserve(bytes: number): Promise<void> {
+    const max = this.cfg.S3_MAX_BYTES;
+    if (!max) return;
+    if (!this.used || Date.now() - this.used.at > 3_600_000) this.used = { bytes: await this.bucketBytes(), at: Date.now() };
+    if (this.used.bytes + bytes > max) {
+      throw new AppError(507, 'storage_full', 'El almacenamiento de imágenes de DressIt está lleno este mes. Inténtalo más adelante.');
+    }
+    this.used.bytes += bytes;
+  }
+  private async bucketBytes(): Promise<number> {
+    let total = 0;
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.cfg.S3_BUCKET, ContinuationToken: token, MaxKeys: 1000 }));
+      for (const o of page.Contents ?? []) total += o.Size ?? 0;
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return total;
   }
   async get(key: string) {
     try {

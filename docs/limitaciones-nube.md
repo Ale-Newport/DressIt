@@ -42,7 +42,7 @@ Cada punto dice qué se ha medido y qué falta por comprobar.
 ## Sin probar todavía (necesitan cuentas o gasto que no se han autorizado)
 
 - Producción en Cloudflare. **Staging sí está desplegado y probado** (9 de diciembre de 2026): Worker, los tres
-  contenedores, Supabase (Frankfurt; hoy la base está en Neon, también en Fráncfort, [neon.md](neon.md)) y R2
+  contenedores, Postgres en Neon (Fráncfort, [neon.md](neon.md)) y R2
   (UE), con una prueba de humo de 18 comprobaciones que pasa en frío y
   en caliente (cuenta, sesión, permisos de la Data API, subida a R2, reconocimiento, foto de estudio con
   Workers AI, enlaces firmados y borrado de la cuenta). El despliegue desde GitHub Actions no se ha ejecutado.

@@ -67,27 +67,28 @@ cifra hay que confirmarla con el proveedor que se elija.
 La foto de máxima calidad (Qwen-Image-Edit) cuesta unos 0,02–0,03 $ por imagen en RunPod o Replicate.
 Solo tendría sentido para Premium.
 
-## 4. Límites de gasto
+## 4. Límites de gasto (topes: nada se cobra por encima de lo incluido)
 
-Configurados en el código (se activan al desplegar):
+Lo único que se paga es la cuota fija de **Workers Paid (5 $/mes)**. Todo lo demás para al llegar a lo que
+incluye ese plan o a la capa gratuita, en vez de cobrar el exceso. Al parar, la app lo dice (503
+`budget_paused`, 507 `storage_full`, o la foto de estudio se queda con su recorte); nadie pierde datos.
 
-- **Tope duro de Workers AI**: `AI_MONTHLY_BUDGET_CENTS` = 7500 (75 $) en producción y 1000 en staging.
-  El Worker cobra a cada llamada su coste estimado (edición klein 0,19 ¢, modelo de visión 0,12 ¢) antes de
-  hacerla, y rechaza las que pasarían del tope ese mes natural (UTC). Cubre todo lo que usa IA: importar,
-  vista exprés, foto final, comprobaciones y probador. Es una estimación: la factura de Cloudflare manda.
-- **Tope de fotos de estudio**: `CATALOG_MONTHLY_BUDGET_CENTS` = 5000 (50 $) en producción y 500 en
-  staging. Cada foto cuenta 0,9 céntimos (`IMAGEGEN_MLX_COST_CENTS`). Al llegar al tope ya no se hacen más
-  fotos de estudio este mes: cada prenda se queda con su recorte y nadie pierde datos.
-- **Por usuario y mes**: Free 30 fotos de estudio y 0 pruebas; Premium 600 fotos y 150 pruebas
-  (`FREE_*`/`PREMIUM_*_PER_MONTH`). Por día: 300 generaciones.
-- **Límite de peticiones**: 300 por minuto por IP en el borde de Cloudflare, más los límites por usuario de
-  la API.
-- Los contenedores tienen una sola instancia cada uno, así que el gasto en CPU no puede dispararse por escalado.
+| Servicio | Tope | Quién lo hace cumplir | Qué pasa al llegar |
+| --- | --- | --- | --- |
+| Contenedores (API, visión, IA) | Lo incluido en Workers Paid: 25 GiB-h de memoria, 375 vCPU-min, 200 GB-h de disco al mes (`CONTAINER_EXTRA_BUDGET_CENTS` = 0) | El Worker: cada contenedor apunta su tiempo encendido cada minuto, con la CPU contada como si fuera al 100 % (cuenta de más, nunca de menos) | Se apaga y no vuelve a arrancar hasta el día 1 (UTC). Toda la app queda en pausa |
+| Workers AI | Las 10.000 neuronas gratis al día (≈ 11 ¢): `AI_DAILY_BUDGET_CENTS` = 10, y `AI_MONTHLY_BUDGET_CENTS` = 300 de respaldo | El Worker, antes de cada llamada, con su coste estimado | Sin fotos de estudio ni reconocimiento por IA hasta el día siguiente |
+| R2 (imágenes) | 8 GB (`S3_MAX_BYTES`); los 10 GB gratis son de toda la cuenta | La API cuenta el bucket una vez por hora | No se guardan imágenes nuevas (507) |
+| Workers y Durable Objects | Límite de gasto de Cloudflare (Billing → Spend Management) a 0 $ | Cloudflare | Cloudflare bloquea las peticiones hasta el siguiente periodo |
+| Neon Free | Sin excesos posibles | Neon | Suspende el cómputo o bloquea escrituras hasta el mes siguiente |
+| Sentry Developer / PostHog Free | Sin excesos sin tarjeta | Sentry / PostHog | Dejan de guardar eventos ese mes |
+| GitHub Actions | Repositorio público: minutos gratis | GitHub | — |
 
-Requieren tu cuenta (no se pueden crear desde el repositorio):
+**Cuánto da lo incluido de contenedores.** Lo primero que se agota es la CPU del contenedor de visión
+(4 vCPU): unos 90 minutos encendido al mes. Cada sesión de importar prendas lo tiene encendido el tiempo de
+trabajo más 5 minutos; el de la API (4 GiB), 10 minutos tras la última petición. Con pocos testers alcanza;
+si se queda corto, subir `CONTAINER_EXTRA_BUDGET_CENTS` permite un gasto extra fijo (por ejemplo 500 = 5 $
+al mes) y luego vuelve a parar.
 
-- **Cloudflare**: Notificaciones → «Usage Based Billing» para Workers AI y Containers (por ejemplo, avisos
-  a 20 $ y a 50 $). Cloudflare no tiene un tope duro propio: el de DressIt es el del Worker.
-- **Neon Free**: no cobra excesos; al llegar a un límite suspende el cómputo o bloquea las escrituras hasta
-  el periodo siguiente o hasta cambiar de plan.
-- **Apple / RevenueCat**: sin coste variable propio.
+Otros límites que no son de gasto: por usuario y mes, Free 30 fotos de estudio y 0 pruebas; Premium 600
+fotos y 150 pruebas (`FREE_*`/`PREMIUM_*_PER_MONTH`); 300 peticiones por minuto por IP en el borde.
+`CATALOG_MONTHLY_BUDGET_CENTS` sigue limitando las fotos de estudio.

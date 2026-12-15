@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import type { AppContext } from '../../context.ts';
 import { withUser, type Tx } from '../../db/index.ts';
 import { AppError, badRequest, conflict, unauthorized } from '../../lib/errors.ts';
-import { ACCESS_TTL_SECONDS, REFRESH_TTL_DAYS, hashPassword, isLegacyBcrypt, newRefreshToken, sha256, verifyPassword } from '../../lib/tokens.ts';
+import { ACCESS_TTL_SECONDS, REFRESH_TTL_DAYS, hashPassword, newRefreshToken, sha256, verifyPassword } from '../../lib/tokens.ts';
 import { verifyAppleIdentityToken, type AppleIdentity } from '../../lib/apple-signin.ts';
 import { sendMail, mailConfigured } from '../../lib/mail.ts';
 import { audit } from '../../lib/audit.ts';
@@ -94,9 +94,7 @@ export async function login(ctx: AppContext, input: { email: string; password: s
       .execute();
     throw unauthorized('Correo o contraseña incorrectos.');
   }
-  // Accounts imported from Supabase Auth arrive with bcrypt: replaced by argon2id at the first good sign-in.
-  const rehash = isLegacyBcrypt(identity.password_hash) ? { password_hash: await hashPassword(input.password) } : {};
-  await ctx.db.updateTable('auth_identities').set({ failed_attempts: 0, locked_until: null, ...rehash }).where('id', '=', identity.id).execute();
+  await ctx.db.updateTable('auth_identities').set({ failed_attempts: 0, locked_until: null }).where('id', '=', identity.id).execute();
   const user = await withUser(ctx.db, identity.user_id, async (trx) => {
     await audit(trx, identity.user_id, 'user.login');
     return loadUser(trx, identity.user_id);

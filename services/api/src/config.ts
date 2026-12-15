@@ -20,6 +20,8 @@ const schema = z.object({
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default('eu-south-2'),
   S3_BUCKET: z.string().default('dressit-images'),
+  /** Hard cap on the bucket's size: past it no new image is stored (R2 bills storage above its free 10 GB). 0: none. */
+  S3_MAX_BYTES: z.coerce.number().int().min(0).default(0),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   S3_FORCE_PATH_STYLE: bool,
