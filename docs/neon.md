@@ -63,8 +63,8 @@ App iOS ──▶ RevenueCat ──webhook──▶ /v1/webhooks/revenuecat → 
 
 ## 3. Migración de datos
 
-Origen real: el Postgres del Mac (las cuentas y armarios que usa TestFlight). El proyecto de Supabase solo tenía
-datos de las pruebas de staging y está pausado (§5).
+Origen real: el Postgres del Mac (las cuentas y armarios que usa TestFlight). El proyecto de Supabase no tenía
+usuarios reales (§5).
 
 ```bash
 # 1. Esquema + datos, en una transacción, verificados tabla a tabla (hash de cada fila)
@@ -83,10 +83,6 @@ node scripts/cloud/smoke.mjs
   que comprueba todas las filas; desactiva solo los triggers de usuario para que `updated_at` no cambie.
 - Los ids de usuario no cambian, así que RevenueCat (`app_user_id`), las rutas de R2 (`u/<id>/…`) y las URLs de
   imagen firmadas (se firman al pedirlas, con el id de imagen) siguen valiendo.
-- Cuentas de un backup de Supabase Auth: `auth.users.encrypted_password` (bcrypt) puede copiarse en
-  `auth_identities.password_hash` con el mismo id; la API acepta bcrypt y lo cambia por argon2id en el primer
-  inicio de sesión. Las de Apple se vinculan solas por el correo verificado (o importando `auth.identities`
-  `provider = 'apple'` como `auth_identities(provider 'apple', subject = sub)`).
 
 ## 4. Vuelta atrás
 
@@ -99,14 +95,11 @@ Nada del Mac se borra ni se modifica: su base `dressit` y `services/api/storage`
    `npx wrangler rollback --env staging` (versión anterior al 15 de diciembre).
 4. Neon guarda 6 h de historial: `neon branches restore` deja la base como estaba en cualquier punto de ese plazo.
 
-## 5. Supabase `dressit-staging`
+## 5. Supabase
 
-Sigue **pausado y sin borrar**. Su copia solo se descarga desde el panel (la API de gestión no lista copias de un
-proyecto pausado y la API de la plataforma no acepta el token de la CLI). Cómo hacerlo: §7.
-
-**Es seguro borrarlo cuando** (a) hayas descargado su copia (`~/DressIt-backups/supabase-dressit-staging/`) y se
-haya comprobado que no tiene cuentas reales que no estén ya en Neon, y (b) la app de TestFlight lleve unos días
-funcionando contra Neon sin incidencias. Hasta entonces no ocupa plaza activa (está pausado).
+Ya no queda nada de Supabase en DressIt: ni en el código (la API solo acepta contraseñas argon2id; migración
+0009), ni en Cloudflare (secretos `SUPABASE_*` borrados), ni en el Llavero, ni en la app. No tenía usuarios
+reales. Las migraciones 0007 y 0008 lo nombran porque son historia aplicada (tienen checksum y no se editan).
 
 ## 6. Resultados (15 de diciembre de 2026)
 
@@ -129,13 +122,8 @@ funcionando contra Neon sin incidencias. Hasta entonces no ocupa plaza activa (e
 1. **Corte del Mac: hecho** el 15 de diciembre (ver §6). Nota: al iniciar la API en Neon se siembran los 29
    comercios; antes de la copia final hubo que vaciar esas tablas de referencia y la auditoría de las cuentas de
    prueba (ninguna tabla de usuarios tenía filas). Para volver al Mac: §4.
-2. **Copia de Supabase**: en https://supabase.com/dashboard/project/nxsghtkpskmveuttbont (inicia sesión) →
-   el proyecto pausado muestra *Download backups* → descarga la copia de base de datos más reciente y guárdala en
-   `~/DressIt-backups/supabase-dressit-staging/`. Con ella se comprueba si tenía alguna cuenta real (§3 explica
-   cómo importarla conservando ids y contraseñas).
-3. **Correo de recuperación**: un dominio propio dado de alta en Cloudflare Email Service; después
+2. **Correo de recuperación**: un dominio propio dado de alta en Cloudflare Email Service; después
    `"send_email": [{ "name": "EMAIL" }]` en `wrangler.jsonc` y las variables `MAIL_URL=http://mail.internal/send` y
    `MAIL_FROM=DressIt <no-reply@tu-dominio>`.
-4. **Subir la build a TestFlight**: `apps/mobile/scripts/testflight.sh --upload` (distribuye a tu grupo «Equipo»).
-5. Lo pendiente de antes y ajeno a esta migración (claves de RevenueCat, PostHog y Sentry, Sign in with Apple
+3. Lo pendiente de antes y ajeno a esta migración (claves de RevenueCat, PostHog y Sentry, Sign in with Apple
    `.p8` para revocar): [CONDOM-REPORT.md](../CONDOM-REPORT.md).

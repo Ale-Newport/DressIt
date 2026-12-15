@@ -4,7 +4,7 @@
 #
 #   scripts/cloud/db-manifest.sh <database-url> [table ...]
 #
-# The URL must be allowed to read every row (a superuser locally, `postgres` on Supabase): rows hidden by
+# The URL must be allowed to read every row (a superuser locally, `dressit_owner` on Neon): rows hidden by
 # row-level security would make two equal databases look different.
 set -euo pipefail
 url="${1:?usage: db-manifest.sh <database-url> [table ...]}"

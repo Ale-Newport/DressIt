@@ -1,8 +1,7 @@
 /**
- * Accounts after leaving Supabase Auth (docs/neon.md): Sign in with Apple checked by the API, recovery by
- * email code, bcrypt hashes imported from Supabase upgraded at sign-in, and deletion of Apple-only accounts.
+ * Accounts in the API (docs/neon.md): Sign in with Apple checked by the API, recovery by email code, and
+ * deletion of Apple-only accounts.
  */
-import bcrypt from 'bcryptjs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appleSignIn, requestPasswordReset } from '../../src/modules/auth/service.ts';
@@ -105,20 +104,3 @@ describe('password recovery by email code', () => {
   });
 });
 
-describe('accounts imported from Supabase Auth', () => {
-  it('signs in with the bcrypt hash and stores argon2id instead', async () => {
-    const u = await registerUser(t);
-    const admin = new pg.Client({ connectionString: t.adminUrl });
-    await admin.connect();
-    try {
-      await admin.query(`update auth_identities set password_hash = $1 where user_id = $2`, [bcrypt.hashSync('clave-de-supabase-1', 10), u.id]);
-      const r = await t.app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: u.email, password: 'clave-de-supabase-1' } });
-      expect(r.statusCode, r.body).toBe(200);
-      const { rows } = await admin.query(`select password_hash from auth_identities where user_id = $1`, [u.id]);
-      expect(rows[0].password_hash).toMatch(/^\$argon2id\$/);
-      expect((await t.app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: u.email, password: 'clave-de-supabase-1' } })).statusCode).toBe(200);
-    } finally {
-      await admin.end();
-    }
-  });
-});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget } from '../src/routing.ts';
+import { addContainerTime, aiCallCostCents, containerEnv, containerOverageCents, containersWithinBudget, containerRequest, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget } from '../src/routing.ts';
 
 const env = {
   AI: {},
@@ -158,5 +158,25 @@ describe('visionModelsLoaded', () => {
   it('waits on a health answer without models', () => {
     expect(visionModelsLoaded({ status: 'ok' })).toBe(false);
     expect(visionModelsLoaded(null)).toBe(false);
+  });
+});
+
+describe('container spend cap', () => {
+  const zero = { memGiBs: 0, vcpuS: 0, diskGBs: 0 };
+  it('counts an instance by its provisioned size', () => {
+    expect(addContainerTime(zero, 'standard-4', 3600)).toEqual({ memGiBs: 12 * 3600, vcpuS: 4 * 3600, diskGBs: 20 * 3600 });
+  });
+  it('allows nothing beyond the included amounts by default', () => {
+    // 375 vCPU-minutes is 93.75 minutes of a 4-vCPU instance: the first limit the vision container hits.
+    expect(containersWithinBudget(addContainerTime(zero, 'standard-4', 93 * 60), 0)).toBe(true);
+    expect(containersWithinBudget(addContainerTime(zero, 'standard-4', 94 * 60), 0)).toBe(false);
+    expect(containerOverageCents(addContainerTime(zero, 'standard-4', 93 * 60))).toBe(0);
+  });
+  it('lets an explicit extra budget through, then stops', () => {
+    const hour = addContainerTime(zero, 'standard-4', 3 * 3600); // 36 GiB-h, 720 vCPU-min, 60 GB-h
+    const cents = containerOverageCents(hour);
+    expect(cents).toBeCloseTo((11 * 3600 * 0.0000025 + 345 * 60 * 0.00002) * 100, 6);
+    expect(containersWithinBudget(hour, Math.ceil(cents))).toBe(true);
+    expect(containersWithinBudget(hour, Math.floor(cents))).toBe(false);
   });
 });

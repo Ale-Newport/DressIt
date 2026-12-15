@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { hash, verify } from '@node-rs/argon2';
-import bcrypt from 'bcryptjs';
 import { unauthorized } from './errors.ts';
 
 export const ACCESS_TTL_SECONDS = 15 * 60;
@@ -45,7 +44,4 @@ export function sha256(v: string): string {
 // OWASP 2025 recommendation for argon2id: m=19 MiB, t=2, p=1
 const ARGON = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 export const hashPassword = (pw: string) => hash(pw, ARGON);
-/** argon2id; also bcrypt for accounts imported from Supabase Auth (see needsRehash). */
-export const verifyPassword = (hashed: string, pw: string): Promise<boolean> =>
-  isLegacyBcrypt(hashed) ? bcrypt.compare(pw, hashed).catch(() => false) : verify(hashed, pw).catch(() => false);
-export const isLegacyBcrypt = (hashed: string) => /^\$2[aby]\$/.test(hashed);
+export const verifyPassword = (hashed: string, pw: string): Promise<boolean> => verify(hashed, pw).catch(() => false);

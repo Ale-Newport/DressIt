@@ -11,7 +11,7 @@
  * binding. Only the Api container reaches the Internet (Neon Postgres, R2, weather, stores).
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { aiCallCostCents, containerEnv, containerRequest, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ServiceName } from './routing.ts';
+import { addContainerTime, aiCallCostCents, containerEnv, containerRequest, containersWithinBudget, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ContainerUsage, type InstanceType, type ServiceName } from './routing.ts';
 
 export interface Env {
   AI: Ai;
@@ -25,7 +25,7 @@ export interface Env {
 
 interface Spec {
   port: number;
-  instance: 'lite' | 'basic' | 'standard-1' | 'standard-2' | 'standard-3' | 'standard-4';
+  instance: InstanceType;
   internet: boolean;
   /** How long the container keeps running after its last request (background jobs included). */
   idleMs: number;
@@ -38,13 +38,21 @@ interface Spec {
 }
 
 const SPECS: Record<ServiceName, Spec> = {
-  api: { port: 3000, instance: 'standard-1', internet: true, idleMs: 30 * 60_000, bootMs: 60_000 },
+  // Idle times are short on purpose: a sleeping container costs nothing, and its running time counts against
+  // the monthly container cap (containerBudgetCents).
+  api: { port: 3000, instance: 'standard-1', internet: true, idleMs: 10 * 60_000, bootMs: 60_000 },
   // One request at a time. With two (an import's analysis beside its express photo's cut-out) staging peaked at
   // 11.0 GiB of the container's 12 and the analysis took ~100 s instead of 7; one at a time, 5 GiB. The memory
   // peak is logged (reportMemory). It waits for its models (`ready`): loading them inside a request is slow.
-  vision: { port: 8001, instance: 'standard-4', internet: false, idleMs: 20 * 60_000, bootMs: 360_000, concurrency: 1, ready: visionModelsLoaded },
-  ai: { port: 8189, instance: 'basic', internet: false, idleMs: 20 * 60_000, bootMs: 60_000 },
+  vision: { port: 8001, instance: 'standard-4', internet: false, idleMs: 5 * 60_000, bootMs: 360_000, concurrency: 1, ready: visionModelsLoaded },
+  ai: { port: 8189, instance: 'basic', internet: false, idleMs: 5 * 60_000, bootMs: 60_000 },
 };
+
+/** Extra spend on containers allowed each month beyond what Workers Paid includes; 0 (the default) allows none. */
+const containerBudgetCents = (env: Env) => Number(env.CONTAINER_EXTRA_BUDGET_CENTS ?? 0) || 0;
+/** Where the month's container time is added up (one object, so charges never race). */
+const meter = (env: Env) => env.AI_SERVER.getByName('meter');
+const METER_TICK_MS = 60_000;
 
 /** One service container behind a Durable Object: started on the first request, health-checked, kept warm while used. */
 abstract class Service extends DurableObject<Env> {
@@ -58,6 +66,13 @@ abstract class Service extends DurableObject<Env> {
     // held that long arrives used. Bodies here are JSON or one photo (a few MB), and a retry needs a copy.
     const body = request.body ? await request.arrayBuffer() : null;
     const forContainer = () => containerRequest(new Request(request.url, { method: request.method, headers: request.headers, body }));
+    if (!this.ctx.container?.running && !(await meter(this.env).containersAllowed(containerBudgetCents(this.env)))) {
+      console.warn(`${this.name}: monthly container allowance used up, not starting`);
+      return Response.json(
+        { error: { code: 'budget_paused', message: 'DressIt ha llegado a su límite de uso de este mes y está en pausa hasta el día 1.' } },
+        { status: 503 },
+      );
+    }
     this.slots ??= new Slots(SPECS[this.name].concurrency ?? Infinity);
     await this.slots.acquire();
     try {
@@ -112,6 +127,9 @@ abstract class Service extends DurableObject<Env> {
     const spec = SPECS[this.name];
     if (!c.running) {
       c.start({ image: c.images.base, instance: spec.instance, enableInternet: spec.internet, env: containerEnv(this.name, this.env) });
+      // Running time is charged to the monthly meter once a minute by alarm() until the container stops.
+      if (!(await this.ctx.storage.get<number>('tick'))) await this.ctx.storage.put('tick', Date.now());
+      await this.ctx.storage.setAlarm(Date.now() + METER_TICK_MS);
       // Why a container stopped (out of memory, a crash) is otherwise nowhere to be seen from here: a request
       // it was serving only gets "Network connection lost". Shown by `wrangler tail` and the Worker's logs.
       const started = Date.now();
@@ -152,6 +170,29 @@ abstract class Service extends DurableObject<Env> {
     throw new Error(`${this.name} not ready in ${spec.bootMs / 1000} s (${last})`);
   }
 
+  /**
+   * Charges the time since the last tick to the month's container meter. Once the allowance is used up the
+   * container is stopped (requests then get 503 budget_paused until the 1st). A stopped container is charged
+   * up to this tick, at most a minute too much: the meter only ever counts high.
+   */
+  override async alarm(): Promise<void> {
+    const c = this.ctx.container;
+    const tick = await this.ctx.storage.get<number>('tick');
+    if (!c || !tick) return;
+    const now = Date.now();
+    const ok = await meter(this.env).chargeContainer(SPECS[this.name].instance, (now - tick) / 1000, containerBudgetCents(this.env));
+    if (c.running && ok) {
+      await this.ctx.storage.put('tick', now);
+      await this.ctx.storage.setAlarm(now + METER_TICK_MS);
+      return;
+    }
+    await this.ctx.storage.delete('tick');
+    if (c.running) {
+      console.warn(`${this.name}: monthly container allowance used up, stopping the container`);
+      await c.destroy();
+    }
+  }
+
   /** Where this container's calls to the `.internal` hosts go. */
   protected async intercepts(): Promise<void> {}
 }
@@ -181,12 +222,33 @@ export class AiServer extends Service {
    * so calls never race) before it runs, and refused once the month's budget would be passed. Whatever the
    * API counts or misses, no call reaches Workers AI past AI_MONTHLY_BUDGET_CENTS.
    */
-  async spend(cents: number, budgetCents: number): Promise<{ ok: boolean; spentCents: number }> {
-    const key = `ai-spend:${new Date().toISOString().slice(0, 7)}`;
+  async spend(cents: number, budgetCents: number, dailyBudgetCents = 0): Promise<{ ok: boolean; spentCents: number }> {
+    const now = new Date().toISOString();
+    const key = `ai-spend:${now.slice(0, 7)}`;
+    const dayKey = `ai-spend-day:${now.slice(0, 10)}`;
     const spent = (await this.ctx.storage.get<number>(key)) ?? 0;
-    if (!withinBudget(spent, cents, budgetCents)) return { ok: false, spentCents: spent };
-    await this.ctx.storage.put(key, spent + cents);
+    const spentToday = (await this.ctx.storage.get<number>(dayKey)) ?? 0;
+    if (!withinBudget(spent, cents, budgetCents) || !withinBudget(spentToday, cents, dailyBudgetCents)) return { ok: false, spentCents: spent };
+    await this.ctx.storage.put({ [key]: spent + cents, [dayKey]: spentToday + cents });
     return { ok: true, spentCents: spent + cents };
+  }
+
+  /** The month's container time so far (on the `meter` object only). */
+  private async containerUsage(): Promise<[string, ContainerUsage]> {
+    const key = `containers:${new Date().toISOString().slice(0, 7)}`;
+    return [key, (await this.ctx.storage.get<ContainerUsage>(key)) ?? { memGiBs: 0, vcpuS: 0, diskGBs: 0 }];
+  }
+
+  /** Adds `seconds` of one instance to the month; false once the month is past its allowance. */
+  async chargeContainer(instance: InstanceType, seconds: number, allowedCents: number): Promise<boolean> {
+    const [key, usage] = await this.containerUsage();
+    const next = addContainerTime(usage, instance, Math.max(0, seconds));
+    await this.ctx.storage.put(key, next);
+    return containersWithinBudget(next, allowedCents);
+  }
+
+  async containersAllowed(allowedCents: number): Promise<boolean> {
+    return containersWithinBudget((await this.containerUsage())[1], allowedCents);
   }
 }
 
@@ -233,9 +295,10 @@ async function runModel(env: Env, request: Request): Promise<Response> {
   const model = decodeURIComponent(new URL(request.url).pathname.slice(1));
   if (request.method !== 'POST' || !isAllowedModel(model, env)) return Response.json({ success: false, errors: [{ message: 'model not allowed' }] }, { status: 403 });
   const budget = Number(env.AI_MONTHLY_BUDGET_CENTS ?? 0);
-  const charge = await env.AI_SERVER.getByName('main').spend(aiCallCostCents(model, env), Number.isFinite(budget) ? budget : 0);
+  const daily = Number(env.AI_DAILY_BUDGET_CENTS ?? 0);
+  const charge = await env.AI_SERVER.getByName('main').spend(aiCallCostCents(model, env), Number.isFinite(budget) ? budget : 0, Number.isFinite(daily) ? daily : 0);
   if (!charge.ok) {
-    console.warn(`Workers AI: monthly budget reached (${charge.spentCents.toFixed(1)} ¢ of ${budget} ¢), call refused`);
+    console.warn(`Workers AI: daily or monthly budget reached (${charge.spentCents.toFixed(1)} ¢ this month), call refused`);
     return Response.json({ success: false, errors: [{ message: 'monthly AI budget reached' }] }, { status: 402 }); // final: not retried
   }
   const type = request.headers.get('content-type') ?? '';

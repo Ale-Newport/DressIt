@@ -154,3 +154,43 @@ export function visionModelsLoaded(health: unknown): boolean {
   if (!models) return false;
   return Object.entries(models).every(([name, loaded]) => loaded || name === 'easyocr');
 }
+
+/** Provisioned size of each container instance type (developers.cloudflare.com/containers/platform-details/limits). */
+export const INSTANCE_SIZES = {
+  lite: { vcpu: 1 / 16, memGiB: 0.25, diskGB: 2 },
+  basic: { vcpu: 1 / 4, memGiB: 1, diskGB: 4 },
+  'standard-1': { vcpu: 1 / 2, memGiB: 4, diskGB: 8 },
+  'standard-2': { vcpu: 1, memGiB: 6, diskGB: 12 },
+  'standard-3': { vcpu: 2, memGiB: 8, diskGB: 16 },
+  'standard-4': { vcpu: 4, memGiB: 12, diskGB: 20 },
+} as const;
+export type InstanceType = keyof typeof INSTANCE_SIZES;
+
+/** A month of container use, in the units Cloudflare bills: GiB-seconds, vCPU-seconds, GB-seconds. */
+export interface ContainerUsage {
+  memGiBs: number;
+  vcpuS: number;
+  diskGBs: number;
+}
+
+/** `seconds` of one running instance added to `usage`. CPU is counted as fully used (it is billed on active use only). */
+export function addContainerTime(usage: ContainerUsage, instance: InstanceType, seconds: number): ContainerUsage {
+  const s = INSTANCE_SIZES[instance];
+  return { memGiBs: usage.memGiBs + s.memGiB * seconds, vcpuS: usage.vcpuS + s.vcpu * seconds, diskGBs: usage.diskGBs + s.diskGB * seconds };
+}
+
+/**
+ * What `usage` costs above what Workers Paid includes each month (25 GiB-h memory, 375 vCPU-min, 200 GB-h
+ * disk), in cents, at Cloudflare's December 2026 prices (developers.cloudflare.com/containers/pricing).
+ */
+export function containerOverageCents(usage: ContainerUsage): number {
+  const over = (used: number, included: number) => Math.max(0, used - included);
+  return (over(usage.memGiBs, 25 * 3600) * 0.0000025 + over(usage.vcpuS, 375 * 60) * 0.00002 + over(usage.diskGBs, 200 * 3600) * 0.00000007) * 100;
+}
+
+/** Whether a month's container use stays within the included amounts plus `allowedCents` of extra spend. */
+export function containersWithinBudget(usage: ContainerUsage, allowedCents: number): boolean {
+  const over = (used: number, included: number) => used > included;
+  if (!(allowedCents > 0)) return !over(usage.memGiBs, 25 * 3600) && !over(usage.vcpuS, 375 * 60) && !over(usage.diskGBs, 200 * 3600);
+  return containerOverageCents(usage) <= allowedCents;
+}
