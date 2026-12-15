@@ -8,7 +8,7 @@ Sentry) sigue igual. Resultados de la migración y de las pruebas: [§6](#6-resu
 
 | Pieza | Antes | Ahora | Por qué |
 | --- | --- | --- | --- |
-| Base de datos | Supabase `dressit-staging` (Fráncfort, Free, **pausado**) | Neon `dressit-staging` (`lucky-dawn-64857394`, AWS eu-central-1 Fráncfort, Postgres 17, base `dressit`) | Supabase Free solo permite 2 proyectos activos |
+| Base de datos | Supabase `dressit-staging` (Fráncfort, Free; **borrado** el 15-12-2026) | Neon `dressit-staging` (`lucky-dawn-64857394`, AWS eu-central-1 Fráncfort, Postgres 17, base `dressit`) | Supabase Free solo permite 2 proyectos activos |
 | Cuentas | Supabase Auth (correo, Apple) verificado por JWKS | La API: correo + contraseña (argon2id), JWT de 15 min + refresh rotatorio en Postgres, Sign in with Apple verificado por la API | Ver «Por qué no Neon Auth» |
 | Recuperar contraseña | Enlace de Supabase | Código de 6 cifras por correo, 15 min, 5 intentos (`/v1/auth/password/forgot` y `/reset`) | Sin Supabase |
 | Data API / Realtime / Storage / Edge Functions | No se usaban (Data API cerrada a `anon` en la migración 0007) | Nada que sustituir | — |
@@ -97,7 +97,7 @@ Nada del Mac se borra ni se modifica: su base `dressit` y `services/api/storage`
 
 ## 5. Supabase
 
-Ya no queda nada de Supabase en DressIt: ni en el código (la API solo acepta contraseñas argon2id; migración
+El proyecto de Supabase se borró el 15 de diciembre de 2026. Ya no queda nada de Supabase en DressIt: ni en el código (la API solo acepta contraseñas argon2id; migración
 0009), ni en Cloudflare (secretos `SUPABASE_*` borrados), ni en el Llavero, ni en la app. No tenía usuarios
 reales. Las migraciones 0007 y 0008 lo nombran porque son historia aplicada (tienen checksum y no se editan).
 
