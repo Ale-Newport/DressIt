@@ -114,18 +114,21 @@ funcionando contra Neon sin incidencias. Hasta entonces no ocupa plaza activa (e
 | --- | --- |
 | Esquema en Neon (migraciones 0001–0008) | Igual al del Mac salvo 0007 (suscripciones, que el Mac no tenía) y 0008; 58 políticas RLS, 39 tablas con RLS forzada, mismas extensiones (vector, pgcrypto, citext, pg_trgm, unaccent) |
 | Copia de datos Mac → Neon (ensayo en la rama `ensayo`, ya borrada) | **52 tablas y 10.678 filas idénticas** (hash de cada fila), 31 s |
+| **Corte definitivo** (15 dic., 10:30 UTC, con `com.dressit.api` y `com.dressit.tunnel` parados) | Copia final a `main`: **52 tablas y 10.678 filas idénticas**; imágenes: 4.096 ya idénticas en R2; gist de descubrimiento → `https://dressit-api-staging.anewportd.workers.dev` |
+| Cuenta migrada (la de demostración del Mac) | Entra con su contraseña de siempre, ve su armario y sus fotos salen de R2 |
 | Imágenes Mac → R2 `dressit-images-staging` | **4.096 de 4.096** objetos (1,38 GiB), tamaño y MD5 comprobados, 0 errores |
 | Despliegue del Worker de staging (versión `61c50df0`) | Correcto; secretos `SUPABASE_*` borrados; `DATABASE_URL` → Neon |
 | `node scripts/cloud/smoke.mjs` contra el backend real | **33/33**: registro, login, contraseña errónea, rotación y reutilización del refresh, recuperación (503 sin correo), token de Apple falso rechazado, plan, crear/editar/borrar prenda, aislamiento entre usuarios (lectura, edición, listado), subida a R2, reconocimiento, URL firmada (válida, con otro usuario, sin firma), foto de estudio generada con Workers AI y comprobada, recomendaciones, borrado de cuentas |
 | Tiempos | En frío 200 s hasta el reconocimiento (arranque del contenedor de visión); en caliente 24–74 s la prueba completa; Neon reanuda sin errores visibles |
 | Tests | API 304/305 (el fallo, `catalog-photo` «drops the preview…», ya fallaba en `main`); app 184/184; Worker 19/19; shared 20/20; motor 24/24; web 12/12; typecheck de todo el monorepo |
-| Build iOS | Archive y exportación firmada (`build-testflight/DressIt.ipa`) correctos con la API de staging; **no subida** |
+| Build iOS | Archive y exportación firmada (`build-testflight/DressIt.ipa`, build 263490945) correctos; el bundle solo contiene la URL del Worker (ni Supabase, ni túnel, ni credenciales de base de datos); **no subida** |
+| Independencia del Mac | La API y el túnel del Mac están parados; la build de TestFlight anterior (con descubrimiento) pasa al Worker al leer el gist; la nueva apunta a él directamente. Siguen encendidos en el Mac `vision`, `mlx` y `comfy`, que ya no usa nadie: se pueden parar |
 
 ## 7. Lo que queda en tus manos
 
-1. **Corte del Mac** (si no se hizo ya): parar `com.dressit.api` y `com.dressit.tunnel`, copia final con
-   `migrate-db.sh` a la rama `main` de Neon, delta de imágenes y apuntar el gist de descubrimiento al Worker
-   (`scripts/hosting/publish-discovery.sh https://dressit-api-staging.anewportd.workers.dev`).
+1. **Corte del Mac: hecho** el 15 de diciembre (ver §6). Nota: al iniciar la API en Neon se siembran los 29
+   comercios; antes de la copia final hubo que vaciar esas tablas de referencia y la auditoría de las cuentas de
+   prueba (ninguna tabla de usuarios tenía filas). Para volver al Mac: §4.
 2. **Copia de Supabase**: en https://supabase.com/dashboard/project/nxsghtkpskmveuttbont (inicia sesión) →
    el proyecto pausado muestra *Download backups* → descarga la copia de base de datos más reciente y guárdala en
    `~/DressIt-backups/supabase-dressit-staging/`. Con ella se comprueba si tenía alguna cuenta real (§3 explica
