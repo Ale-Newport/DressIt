@@ -16,6 +16,8 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 
+/** JWT-shaped but signed by nobody (built here, so no token literal sits in the repo). */
+const unsignedJwt = () => `${Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url')}.${Buffer.from('{}').toString('base64url')}.${'x'.repeat(40)}`;
 const appleAs = (identity: AppleIdentity) => async () => identity;
 const me = async (accessToken: string) => (await t.app.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${accessToken}` } })).json();
 
@@ -46,7 +48,7 @@ describe('Sign in with Apple', () => {
   });
 
   it('rejects a token Apple did not sign (real verification on the route)', async () => {
-    const r = await t.app.inject({ method: 'POST', url: '/v1/auth/apple', payload: { identityToken: 'eyJhbGciOiJSUzI1NiJ9.e30.' + 'x'.repeat(40), rawNonce: 'n'.repeat(32), acceptTerms: true } });
+    const r = await t.app.inject({ method: 'POST', url: '/v1/auth/apple', payload: { identityToken: unsignedJwt(), rawNonce: 'n'.repeat(32), acceptTerms: true } });
     expect(r.statusCode).toBe(401);
   });
 

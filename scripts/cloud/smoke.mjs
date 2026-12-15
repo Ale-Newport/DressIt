@@ -9,6 +9,7 @@
  *
  * Exits non-zero on the first failed check. Prints timings, never tokens or passwords.
  */
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -52,8 +53,10 @@ async function call(method, path, { token, body, form, timeout = 120_000, retrie
   }
 }
 
+/** A JWT-shaped token nobody signed (header and payload built here, so no token literal sits in the repo). */
+const unsignedJwt = () => `${Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url')}.${Buffer.from('{}').toString('base64url')}.${'x'.repeat(40)}`;
 const email = (tag) => `smoke-${tag}-${Date.now()}@example.invalid`;
-const PASSWORD = `Smoke-${Math.random().toString(36).slice(2)}-pw1`;
+const PASSWORD = `Smoke-${randomBytes(18).toString('base64url')}-pw1`;
 
 async function register(tag) {
   const r = await call('POST', '/v1/auth/register', { body: { email: email(tag), password: PASSWORD, displayName: `Smoke ${tag}`, acceptTerms: true } });
@@ -84,7 +87,7 @@ check(reuse.status === 401, 'reused refresh token refused');
 a.token = rot.json.accessToken;
 const forgot = await call('POST', '/v1/auth/password/forgot', { body: { email: a.email } });
 check(forgot.status === 202 || (forgot.status === 503 && forgot.text.includes('mail_unavailable')), `password recovery endpoint (${forgot.status === 202 ? 'email sent' : 'mail not configured: 503'})`);
-const apple = await call('POST', '/v1/auth/apple', { body: { identityToken: `eyJhbGciOiJSUzI1NiJ9.e30.${'x'.repeat(40)}`, rawNonce: 'n'.repeat(32), acceptTerms: true } });
+const apple = await call('POST', '/v1/auth/apple', { body: { identityToken: unsignedJwt(), rawNonce: 'n'.repeat(32), acceptTerms: true } });
 check(apple.status === 401, 'forged Apple token refused');
 const plan = await call('GET', '/v1/me/plan', { token: a.token });
 check(plan.status === 200, 'plan (RevenueCat state in Postgres)');
