@@ -48,7 +48,7 @@ Cada punto dice qué se ha medido y qué falta por comprobar.
   Workers AI, enlaces firmados y borrado de la cuenta). El despliegue desde GitHub Actions no se ha ejecutado.
 - La migración de los datos del Mac a Neon y la copia de las imágenes existentes a R2 están documentadas en
   [neon.md](neon.md), con sus resultados.
-- RevenueCat, PostHog y Sentry: la integración tiene pruebas unitarias, pero sin claves no se ha visto un
+- RevenueCat y Sentry: la integración tiene pruebas unitarias, pero sin claves no se ha visto un
   evento real.
 - Sign in with Apple, el paywall y el restablecimiento de contraseña en un dispositivo.
 - El correo con el código para restablecer la contraseña: Cloudflare Email Service no está configurado

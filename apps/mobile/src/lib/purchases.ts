@@ -2,8 +2,6 @@ import { Linking, Platform } from 'react-native';
 import Purchases from 'react-native-purchases';
 import RevenueCatUI, { PAYWALL_RESULT } from 'react-native-purchases-ui';
 
-import { track } from './analytics';
-
 /**
  * RevenueCat (App Store subscriptions). It only sells and restores: whether the user has Premium is
  * what the server says (GET /v1/me/plan, kept in step by RevenueCat's webhook).
@@ -40,23 +38,12 @@ export async function paywallAvailable(): Promise<boolean> {
 export type PaywallOutcome = 'purchased' | 'restored' | 'cancelled' | 'unavailable' | 'error';
 
 /** RevenueCat's native paywall (designed in its dashboard). */
-export async function presentPaywall(source: string): Promise<PaywallOutcome> {
-  track('paywall_viewed', { source });
+export async function presentPaywall(): Promise<PaywallOutcome> {
   if (!(await paywallAvailable())) return 'unavailable';
-  let productId: string | undefined;
   try {
-    const result = await RevenueCatUI.presentPaywall({
-      callbacks: { onPurchaseCompleted: ({ storeTransaction }) => (productId = storeTransaction.productIdentifier) },
-    });
-    track('paywall_closed');
-    if (result === PAYWALL_RESULT.PURCHASED) {
-      track('purchase_completed', { product_id: productId });
-      return 'purchased';
-    }
-    if (result === PAYWALL_RESULT.RESTORED) {
-      track('restore_completed');
-      return 'restored';
-    }
+    const result = await RevenueCatUI.presentPaywall();
+    if (result === PAYWALL_RESULT.PURCHASED) return 'purchased';
+    if (result === PAYWALL_RESULT.RESTORED) return 'restored';
     return result === PAYWALL_RESULT.ERROR ? 'error' : 'cancelled';
   } catch {
     return 'error';
@@ -67,7 +54,6 @@ export async function presentPaywall(source: string): Promise<PaywallOutcome> {
 export async function restorePurchases(): Promise<void> {
   if (!KEY || !appUserId) throw new Error('RevenueCat not configured');
   await Purchases.restorePurchases();
-  track('restore_completed');
 }
 
 /** Apple's subscription management (cancel, change plan). */

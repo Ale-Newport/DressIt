@@ -9,7 +9,7 @@ import { InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument
 import * as Sentry from '@sentry/react-native';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavThemeProvider, usePathname } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavThemeProvider } from 'expo-router';
 import { ShareIntentProvider } from 'expo-share-intent';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -19,10 +19,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { isConsentGranted, useConsents, useMe } from '@/api/hooks/me';
+import { useMe } from '@/api/hooks/me';
 import { PERSIST_MAX_AGE, persister, queryClient, shouldPersistQuery, wireReactQueryToNative } from '@/api/queryClient';
 import { ToastProvider } from '@/components/ui';
-import { identifyAnalytics, setAnalyticsConsent, trackScreen } from '@/lib/analytics';
 import { setPurchasesUser } from '@/lib/purchases';
 import { initSentry, setSentryUser } from '@/lib/sentry';
 import { PremiumProvider } from '@/state/premium';
@@ -79,28 +78,14 @@ function RootLayout() {
   );
 }
 
-/**
- * Crash reports, analytics and purchases follow the signed-in user, by DressIt user id only. Analytics also follow the server-side `analytics` consent and the current screen.
- */
+/** Crash reports and purchases follow the signed-in user, by DressIt user id only. */
 function useAccountServices(signedIn: boolean, meId: string | null) {
   const userId = signedIn ? meId : null;
-  const consents = useConsents(signedIn);
-  const analytics = !signedIn ? false : consents.data ? isConsentGranted(consents.data, 'analytics') : undefined;
-  const pathname = usePathname();
 
   useEffect(() => {
     setSentryUser(userId);
-    identifyAnalytics(userId);
     void setPurchasesUser(userId);
   }, [userId]);
-
-  useEffect(() => {
-    if (analytics !== undefined) void setAnalyticsConsent(analytics);
-  }, [analytics]);
-
-  useEffect(() => {
-    trackScreen(pathname);
-  }, [pathname]);
 }
 
 function RootNavigator({ ready }: { ready: boolean }) {

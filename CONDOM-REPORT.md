@@ -3,6 +3,8 @@
 9 de diciembre de 2026 · modo: completo (seguridad y legal) · revisado por Claude con la skill Condom, rama
 `claude/dressit-0.2-rediseno` (worktree `dressit-cloud`)
 
+> 17-12-2026: PostHog se quitó del proyecto. Los hallazgos A2 y W2, que lo citan, quedan como historia.
+
 > Esto es una primera revisión automática, no asesoramiento legal ni una prueba de penetración. Dice qué se
 > ha revisado, qué se ha encontrado y qué no se ha mirado. Lo marcado **abogado** necesita uno.
 
@@ -20,8 +22,8 @@
 2. **La nube aún no se ha probado con cuentas reales.** Correo de recuperación de contraseña, webhook de RevenueCat,
    restauración de copias, normalización de rutas en el borde de Cloudflare: todo está escrito y probado en
    local, nada contra los servicios reales. → **tú** das acceso; después se prueba.
-3. **Contratos de encargo y plazos de conservación sin confirmar** con Cloudflare, Neon (Databricks), RevenueCat,
-   PostHog y Sentry. → **tú** (aceptarlos en cada panel) y **abogado**.
+3. **Contratos de encargo y plazos de conservación sin confirmar** con Cloudflare, Neon (Databricks), RevenueCat
+   y Sentry. → **tú** (aceptarlos en cada panel) y **abogado**.
 
 **Recuento** (42 hallazgos, todos con su prueba): 8 altos, 18 medios, 14 bajos y 2 sin gravedad (un fallo
 de despliegue y otro de compilación). Están arreglados y vueltos a probar todos los que dependían del código.
@@ -38,8 +40,8 @@ ninguna. Más abajo, en «No te aplica todavía», están los motivos.
       después quitar el `noindex` (`docs/web.md`, «Antes de quitar el noindex»).
 - [ ] Publicar la web y poner su dirección en `EXPO_PUBLIC_SITE_URL` antes de enviar una build a revisión
       (sin ella la app no enlaza privacidad ni condiciones; `testflight.sh` avisa).
-- [ ] Aceptar o firmar el contrato de encargo (DPA) con Cloudflare, Neon (Databricks), RevenueCat, PostHog y Sentry.
-- [ ] PostHog: plazo de conservación y «Discard client IP data». Sentry: plazo de conservación y región.
+- [ ] Aceptar o firmar el contrato de encargo (DPA) con Cloudflare, Neon (Databricks), RevenueCat y Sentry.
+- [ ] Sentry: plazo de conservación (región: UE).
 - [ ] Cloudflare Email Service: dominio de envío para los códigos de recuperación de contraseña. Hasta
       entonces la API responde 503 y la app pide escribir a soporte.
 - [ ] RevenueCat: el paywall con precio, periodo, renovación automática y enlaces a condiciones y privacidad;
@@ -67,7 +69,7 @@ ninguna. Más abajo, en «No te aplica todavía», están los motivos.
 | Acceso | Cuentas propias de la API: correo y contraseña (argon2id), Sign in with Apple verificado por la API, JWT de 15 min y tokens de refresco rotatorios | `services/api/src/modules/auth` |
 | Dinero | Suscripción Premium con RevenueCat (compras dentro de la app de Apple). El servidor decide el plan | `docs/suscripciones.md` |
 | Datos personales | Correo, nombre, fotos de prendas, fotos propias (cara y cuerpo) para el avatar con consentimiento, ubicación aproximada (~1 km), eventos del calendario con consentimiento, historial de compras | `docs/app-store.md` §2 |
-| Terceros | Cloudflare (alojamiento, Workers AI), Neon (Databricks), RevenueCat, PostHog UE (solo con consentimiento), Sentry, Apple, Open-Meteo | código y `docs/legal-pendiente.md` |
+| Terceros | Cloudflare (alojamiento, Workers AI), Neon (Databricks), RevenueCat, Sentry UE, Apple, Open-Meteo | código y `docs/legal-pendiente.md` |
 | IA | Fotos de catálogo y probador generados con IA, marcados como tales | `services/imagegen`, `services/api/src/modules/catalog-photo` |
 | Web | Página de presentación estática en Cloudflare Pages con páginas legales | `apps/web` |
 
@@ -209,5 +211,5 @@ ficheros); web 20; visión pytest; build de depuración de iOS correcta.
 - Todo lo de «Haz esto ahora».
 - Repetir las comprobaciones del Info.plist y el manifiesto sobre la primera build de tienda (Xcode →
   Archive → Generate Privacy Report) y buscar `service_role|sk_` y cadenas de conexión `postgres://` en su `main.jsbundle`.
-- Mejoras opcionales: mostrar logotipos de marca servidos por la propia API; borrar también la persona en
-  PostHog y el cliente en RevenueCat al borrar una cuenta; deduplicar subidas por sha256.
+- Mejoras opcionales: mostrar logotipos de marca servidos por la propia API; borrar también el cliente en
+  RevenueCat al borrar una cuenta; deduplicar subidas por sha256.

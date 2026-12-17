@@ -51,17 +51,16 @@ Transparency.
 | Fotos o vídeos | Fotos de prendas y, con consentimiento, fotos propias para el avatar | Sí | Funcionalidad de la app |
 | Otro contenido del usuario | Outfits, notas, viajes, mensajes al estilista, eventos del calendario (título, hora y lugar, con consentimiento) | Sí | Funcionalidad de la app |
 | Ubicación aproximada | Ciudad, o ubicación reducida a ~1 km, para el tiempo | Sí | Funcionalidad de la app |
-| ID de usuario | Id de la cuenta | Sí | Funcionalidad, analítica (con consentimiento) |
-| Interacción con el producto | Eventos de PostHog, solo si el usuario acepta la analítica | Sí | Analítica |
+| ID de usuario | Id de la cuenta | Sí | Funcionalidad de la app |
 | Historial de compras | Estado de la suscripción (RevenueCat) | Sí | Funcionalidad de la app |
 | Datos de fallos y de rendimiento | Sentry, sin capturas de pantalla ni contenido | Sí (id de cuenta) | Funcionalidad de la app |
 
 Proveedores que reciben datos (los tiene que nombrar la política de privacidad y necesitan un acuerdo de
 tratamiento de datos, DPA): Cloudflare (alojamiento, IA, imágenes), Neon (base de datos, UE),
-RevenueCat (suscripciones), PostHog (UE, analítica con consentimiento), Sentry (errores), Apple (Sign in
+RevenueCat (suscripciones), Sentry (UE, errores), Apple (Sign in
 with Apple, compras). Open-Meteo recibe solo coordenadas aproximadas, sin datos de la cuenta.
 
-Los SDK de terceros (RevenueCat, PostHog y Sentry) traen su propio `PrivacyInfo.xcprivacy`.
+Los SDK de terceros (RevenueCat y Sentry) traen su propio `PrivacyInfo.xcprivacy`.
 Antes de enviar la build, comprueba en Xcode (Product → Archive → Generate Privacy Report) que el informe
 coincide con esta tabla.
 

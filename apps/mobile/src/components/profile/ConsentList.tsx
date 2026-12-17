@@ -18,7 +18,6 @@ export const OPTIONAL_CONSENTS: ConsentKind[] = [
   'ai_image_generation',
   'visual_search_external',
   'avatar',
-  'analytics',
   'marketing',
 ];
 

@@ -37,7 +37,7 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
 
   const openPaywall = useCallback(
     async (source: string) => {
-      const outcome = await presentPaywall(source);
+      const outcome = await presentPaywall();
       if (outcome === 'unavailable') setNotice({ title: t('premium.lockedTitle'), message: t('premium.soon'), upgrade: false, source });
       if (outcome !== 'purchased' && outcome !== 'restored') return;
       await refreshPlanUntilPremium(qc);
