@@ -28,7 +28,7 @@
               <li><a href="#finalidades">Para qué y con qué base</a></li>
               <li><a href="#fotos">Tus fotos y la IA</a></li>
               <li><a href="#ubicacion">Ubicación y calendario</a></li>
-              <li><a href="#analitica">Analítica y fallos</a></li>
+              <li><a href="#analitica">Informes de fallos</a></li>
               <li><a href="#proveedores">Proveedores y transferencias</a></li>
               <li><a href="#conservacion">Cuánto tiempo</a></li>
               <li><a href="#derechos">Tus derechos</a></li>
@@ -58,7 +58,6 @@
                   <tr><td>Asistente</td><td>Lo que le escribes y sus respuestas.</td><td>Tú</td></tr>
                   <tr><td>Productos guardados</td><td>Los enlaces de productos que guardas y los datos que leemos de esas páginas, y los textos de tickets o pedidos que compartes.</td><td>Tú</td></tr>
                   <tr><td>Suscripción</td><td>Si tienes Premium, hasta cuándo y si se renovará. No vemos los datos de tu tarjeta: el pago lo gestiona Apple.</td><td>Apple, a través de RevenueCat</td></tr>
-                  <tr><td>Analítica de uso</td><td>Qué pantallas y funciones usas, con un identificador seudónimo, sin tu nombre, tu correo ni tus fotos. Solo si lo aceptas.</td><td>La app</td></tr>
                   <tr><td>Informes de fallos</td><td>Qué falló, en qué pantalla, versión de la app y del sistema, modelo de iPhone, tiempos de respuesta y el identificador de tu cuenta. Sin capturas de pantalla ni el contenido de tu armario.</td><td>La app y nuestros servidores</td></tr>
                   <tr><td>Datos técnicos y de seguridad</td><td>Dirección IP, fechas de acceso y registro de acciones sensibles (registro, inicio de sesión, cambios de consentimiento, exportación, borrado).</td><td>Nuestros servidores</td></tr>
                 </tbody>
@@ -76,7 +75,6 @@
                   <tr><td>Crear fotos de estudio y verte con tus conjuntos (probador virtual)</td><td>Tus consentimientos «Imágenes generadas con IA» y, para el probador, «Tu avatar» (6.1.a)</td></tr>
                   <tr><td>Usar tu ubicación aproximada para el tiempo y tu calendario para tus planes</td><td>Tu consentimiento (6.1.a)</td></tr>
                   <tr><td>Leer los tickets o pedidos que compartes</td><td>Tu consentimiento «Importar desde correos» (6.1.a)</td></tr>
-                  <tr><td>Analítica de uso para mejorar la app</td><td>Tu consentimiento «Analítica de uso» (6.1.a)</td></tr>
                   <tr><td>Enviarte novedades y ofertas por correo</td><td>Tu consentimiento «Comunicaciones» (6.1.a)</td></tr>
                   <tr><td>Gestionar tu suscripción Premium</td><td>Ejecución del contrato (6.1.b)</td></tr>
                   <tr><td>Detectar y corregir fallos, mantener la seguridad y evitar abusos</td><td>Nuestro interés legítimo en que el servicio funcione y sea seguro (6.1.f)</td></tr>
@@ -105,8 +103,7 @@
             <p>Para la previsión del tiempo, nuestros servidores consultan a Open-Meteo con esas coordenadas aproximadas, sin tu nombre, tu correo ni tu dirección IP.</p>
             <p>Con tu permiso, la app lee de tu calendario el título, la hora, el lugar y si el evento dura todo el día, para saber qué tienes que hacer. Es solo lectura: DressIt nunca crea ni modifica eventos.</p>
 
-            <h2 id="analitica">Analítica de uso e informes de fallos</h2>
-            <p><strong>Analítica (PostHog, en la UE).</strong> Está desactivada hasta que la aceptas. Si la activas, registramos qué pantallas y funciones usas con un identificador seudónimo, sin tu nombre, tu correo ni tus fotos. No grabamos sesiones ni tomamos imágenes de la pantalla.</p>
+            <h2 id="analitica">Informes de fallos</h2>
             <p><strong>Informes de fallos (Sentry).</strong> Cuando la app o el servidor fallan, enviamos un informe técnico para poder arreglarlo. Lleva el identificador de tu cuenta para poder relacionar el fallo; antes de enviarlo eliminamos los demás datos personales que pueda contener, y nunca incluye capturas de pantalla.</p>
 
             <h2 id="proveedores">Proveedores y transferencias internacionales</h2>
@@ -118,8 +115,7 @@
                   <tr><td>Neon (Databricks, Inc.)</td><td>Base de datos (cuentas, armario e historial) con seguridad por filas</td><td>Región de la UE: Fráncfort (AWS eu-central-1). Empresa con sede en EE. UU.</td><td>Cláusulas contractuales tipo de la Comisión Europea <span class="placeholder">[CONFIRMAR]</span></td></tr>
                   <tr><td>Cloudflare, Inc.</td><td>Ejecuta nuestra API y el servicio de visión (Workers y Containers), guarda las fotos (R2) y ejecuta los modelos de IA (Workers AI) y, cuando activemos la recuperación por correo, enviará los códigos para cambiar la contraseña (Email Service) <span class="placeholder">[CONFIRMAR: ENVÍO DE CORREOS ACTIVADO]</span></td><td>Red global de Cloudflare; las fotos se guardan en R2 con jurisdicción de la UE. Empresa con sede en EE. UU.</td><td>Cláusulas contractuales tipo y Marco de Privacidad de Datos UE-EE. UU. <span class="placeholder">[CONFIRMAR]</span></td></tr>
                   <tr><td>RevenueCat, Inc.</td><td>Estado de las suscripciones compradas en el App Store</td><td>EE. UU.</td><td>Cláusulas contractuales tipo <span class="placeholder">[CONFIRMAR]</span></td></tr>
-                  <tr><td>PostHog Inc.</td><td>Analítica de uso, solo si la aceptas</td><td>PostHog Cloud en la UE</td><td>Cláusulas contractuales tipo para accesos desde fuera del EEE <span class="placeholder">[CONFIRMAR]</span></td></tr>
-                  <tr><td>Functional Software, Inc. (Sentry)</td><td>Informes de fallos y rendimiento</td><td><span class="placeholder">[REGIÓN DE SENTRY PENDIENTE: UE O EE. UU.]</span></td><td>Cláusulas contractuales tipo <span class="placeholder">[CONFIRMAR]</span></td></tr>
+                  <tr><td>Functional Software, Inc. (Sentry)</td><td>Informes de fallos y rendimiento</td><td>Región de la UE: Fráncfort (Alemania). Empresa con sede en EE. UU.</td><td>Cláusulas contractuales tipo <span class="placeholder">[CONFIRMAR]</span></td></tr>
                 </tbody>
               </table>
             </div>
@@ -133,7 +129,7 @@
               <li><strong>Conversaciones con el asistente y sugerencias que no guardas:</strong> <span class="placeholder">[PLAZO PENDIENTE; OBJETIVO TÉCNICO: 30 DÍAS]</span></li>
               <li><strong>Sesiones caducadas:</strong> se eliminan periódicamente.</li>
               <li><strong>Registro de seguridad:</strong> cuando borras tu cuenta, queda constancia del borrado sin ningún dato que te identifique.</li>
-              <li><strong>Analítica e informes de fallos:</strong> los eventos de analítica (solo si la aceptaste) y los informes de fallos llevan el identificador seudónimo de tu cuenta, no tu nombre ni tu correo. Se borran solos al terminar su plazo de conservación, también si antes borras la cuenta. <span class="placeholder">[CONFIRMAR PLAZOS DE POSTHOG Y SENTRY]</span></li>
+              <li><strong>Informes de fallos:</strong> llevan el identificador seudónimo de tu cuenta, no tu nombre ni tu correo. Se borran solos al terminar su plazo de conservación, también si antes borras la cuenta. <span class="placeholder">[CONFIRMAR PLAZO DE SENTRY]</span></li>
               <li><strong>Datos de la suscripción:</strong> Apple y RevenueCat conservan el registro de tus compras el tiempo que exijan sus condiciones y las obligaciones legales, también si borras la cuenta. <span class="placeholder">[CONFIRMAR PLAZO DE REVENUECAT]</span></li>
             </ul>
 

@@ -1,5 +1,5 @@
 /**
- * Personal data never leaves the device in crash reports or analytics: tokens, the query of signed image
+ * Personal data never leaves the device in crash reports: tokens, the query of signed image
  * URLs (`?u=<userId>&sig=…`), request bodies, base64 images and emails.
  */
 
@@ -19,10 +19,6 @@ export function redact(s: string): string {
     .replace(EMAIL, '[email]')
     .replace(BASE64, '[base64]');
 }
-
-/** For analytics properties, which are dropped rather than redacted: any URL, email, token or base64-like run. */
-const SENSITIVE = /[a-z][a-z0-9+.-]*:\/\/|[^\s@]+@[^\s@]+\.[a-z]{2,}|\beyJ[\w-]*\.|\bbearer\s|[A-Za-z0-9+/_=-]{40,}/i;
-export const looksSensitive = (s: string) => SENSITIVE.test(s);
 
 /** Keys whose values are secrets or bodies, wherever they appear. */
 const DROP = /^(authorization|cookies?|set-cookie|password|secret|token|(access|refresh|id)_?token|query_string|body|response)$/i;

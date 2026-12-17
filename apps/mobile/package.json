@@ -56,7 +56,6 @@
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
     "i18next": "^27.2.6",
-    "posthog-react-native": "^5.1.0",
     "react": "19.3.0",
     "react-i18next": "^18.0.3",
     "react-native": "0.88.1",

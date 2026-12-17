@@ -21,7 +21,7 @@ El script prepara y firma la app en este Mac, sin EAS:
    - extensión de compartir `com.alejandronewport.dressit.share-extension`;
    - App Group `group.com.alejandronewport.dressit`;
    - `EXPO_PUBLIC_API_URL`, por defecto el Worker de staging (`https://dressit-api-staging.anewportd.workers.dev`);
-   - las claves públicas de RevenueCat, PostHog y Sentry de `apps/mobile/.env.local`
+   - las claves públicas de RevenueCat y Sentry de `apps/mobile/.env.local`
      (ver `.env.example`; un servicio sin clave queda apagado);
    - `EXPO_PUBLIC_APP_ENV=production` y, con `SENTRY_AUTH_TOKEN`, la subida de símbolos (dSYM);
    - número de build `yyDDDHHMM`, que crece en cada build.

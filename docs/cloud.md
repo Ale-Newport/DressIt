@@ -49,7 +49,7 @@ App iOS ──▶ RevenueCat (compras) ──webhook──▶ /v1/webhooks/reven
 | Clave de Sign in with Apple (.p8) e ID del equipo: solo para revocar la autorización de Apple al eliminar una cuenta (iniciar sesión no necesita Services ID) | Apple Developer | Credenciales de Apple |
 | Dominio de envío en Cloudflare Email Service para los códigos de recuperación de contraseña | Cloudflare | Dominio y configuración de la cuenta |
 | RevenueCat: proyecto, app iOS, entitlement `premium`, productos de App Store Connect y webhook a `https://dressit-api.anewportd.workers.dev/v1/webhooks/revenuecat` con una cabecera Authorization | RevenueCat + App Store Connect | Precios y productos los decides tú |
-| PostHog (región UE) y Sentry: crear los proyectos | posthog.com, sentry.io | Cuentas |
+| Sentry (región UE): proyecto creado (`alejandro-newport/dressit`) | sentry.io | Hecho |
 | Notificaciones de gasto | Cloudflare → Notifications | [costes-nube.md §4](costes-nube.md) |
 
 ## 3. Secretos
@@ -73,8 +73,8 @@ Edit», «Containers: Edit» y «Workers AI: Read»), `CLOUDFLARE_ACCOUNT_ID`, `
 `BACKUP_DB_URL` (las dos: conexión directa a Neon como `dressit_owner`) y el token de R2 de copias (ver los
 workflows).
 
-En la app solo van claves públicas: la clave pública de iOS de RevenueCat, la clave de proyecto de PostHog y
-el DSN de Sentry (`apps/mobile/.env.example`).
+En la app solo van claves públicas: la clave pública de iOS de RevenueCat y el
+DSN de Sentry (`apps/mobile/.env.example`).
 
 ## 4. Desplegar
 

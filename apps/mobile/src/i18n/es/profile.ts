@@ -164,10 +164,6 @@ export default {
         title: 'Asistente con IA externa',
         body: 'Permitir que el asistente use un modelo de lenguaje externo (Claude, de Anthropic). Si no lo activas, responde con reglas locales.',
       },
-      analytics: {
-        title: 'Analítica de uso',
-        body: 'Qué pantallas y funciones usas, sin tu nombre, tu correo ni tus fotos (PostHog, en la UE). Nos ayuda a mejorar DressIt.',
-      },
       marketing: { title: 'Comunicaciones', body: 'Novedades y ofertas por correo.' },
       ai_image_generation: {
         title: 'Imágenes generadas con IA',

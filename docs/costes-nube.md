@@ -31,7 +31,6 @@ anterior; lo que pase de ahí se cobra en Workers Paid (el Worker lo limita con 
 | Neon Postgres | Free: 1 GB por proyecto, 100 CU·h por proyecto al mes, 5 GB de salida por proyecto al mes, 6 h de historial para restaurar (como mucho 1 GB de cambios), hasta 2 CU, 10 ramas; se duerme tras 5 min sin uso (no se puede desactivar) | 0 $ |
 | Cloudflare Email Service | Incluido en Workers Paid: 3.000 correos al mes; después 0,35 $ por cada 1.000. Aún sin configurar (necesita un dominio de envío) | 0 $ |
 | R2 | Gratis: 10 GB·mes, 1 M de operaciones de clase A y 10 M de clase B al mes, salida gratis; hoy hay 1,3 GB de imágenes | 0 $ |
-| PostHog | 1 M de eventos al mes gratis | 0 $ |
 | Sentry | Developer gratis (5.000 errores, 1 usuario); Team 29 $ | 0 $ |
 | RevenueCat | Gratis hasta 2.500 $ de ingresos al mes; después el 1 % | 0 $ |
 | Apple Developer Program | 99 $ al año, ya pagado | — |
@@ -80,7 +79,7 @@ incluye ese plan o a la capa gratuita, en vez de cobrar el exceso. Al parar, la 
 | R2 (imágenes) | 8 GB (`S3_MAX_BYTES`); los 10 GB gratis son de toda la cuenta | La API cuenta el bucket una vez por hora | No se guardan imágenes nuevas (507) |
 | Workers y Durable Objects | Límite de gasto de Cloudflare (Billing → Spend Management) a 0 $ | Cloudflare | Cloudflare bloquea las peticiones hasta el siguiente periodo |
 | Neon Free | Sin excesos posibles | Neon | Suspende el cómputo o bloquea escrituras hasta el mes siguiente |
-| Sentry Developer / PostHog Free | Sin excesos sin tarjeta | Sentry / PostHog | Dejan de guardar eventos ese mes |
+| Sentry Developer | Sin excesos sin tarjeta | Sentry | Deja de guardar eventos ese mes |
 | GitHub Actions | Repositorio público: minutos gratis | GitHub | — |
 
 **Cuánto da lo incluido de contenedores.** Lo primero que se agota es la CPU del contenedor de visión

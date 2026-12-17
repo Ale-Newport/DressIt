@@ -21,13 +21,11 @@ Páginas: `/privacy/`, `/terms/`, `/subscriptions/`, `/delete-account/`, `/conta
 | `[CORREO DE CONTACTO PENDIENTE]` | todas las páginas | `CONTACT_EMAIL` en `apps/web/src/config.ts` |
 | `[DELEGADO DE PROTECCIÓN DE DATOS…]` | privacy | Contacto del DPD si se designa; si no es obligatorio, quitar la frase |
 | `[EDAD MÍNIMA PENDIENTE: 14 AÑOS…]` | privacy, terms | Edad mínima. Propuesta: 14 años (art. 7 LOPDGDD). La app no comprueba la edad hoy |
-| `[REGIÓN DE SENTRY PENDIENTE…]` | privacy | Región de la organización de Sentry (UE `de.sentry.io` o EE. UU.) |
-| `[CONFIRMAR: CONTRATO DE ENCARGO (DPA) ACEPTADO O FIRMADO CON CADA PROVEEDOR]` | privacy, antes de la tabla de proveedores | Que hay DPA con Neon (Databricks), Cloudflare, RevenueCat, PostHog y Sentry. Unos quedan aceptados con las condiciones del servicio y otros hay que firmarlos o generarlos desde su panel: compruébalo en cada uno y guarda la copia |
-| `[CONFIRMAR]` (×5) | privacy, tabla de proveedores | Garantía de cada transferencia: CCT firmadas en el DPA de Neon (Databricks), Cloudflare, RevenueCat, PostHog y Sentry, y si están adheridos al Marco de Privacidad de Datos UE-EE. UU. |
+| `[CONFIRMAR: CONTRATO DE ENCARGO (DPA) ACEPTADO O FIRMADO CON CADA PROVEEDOR]` | privacy, antes de la tabla de proveedores | Que hay DPA con Neon (Databricks), Cloudflare, RevenueCat y Sentry. Unos quedan aceptados con las condiciones del servicio y otros hay que firmarlos o generarlos desde su panel: compruébalo en cada uno y guarda la copia |
+| `[CONFIRMAR]` (×4) | privacy, tabla de proveedores | Garantía de cada transferencia: CCT firmadas en el DPA de Neon (Databricks), Cloudflare, RevenueCat y Sentry, y si están adheridos al Marco de Privacidad de Datos UE-EE. UU. |
 | `[CONFIRMAR SI ESTÁN EN FUNCIONAMIENTO…]` | privacy | Si «Buscar mis prendas en Internet» (Google Lens vía SerpApi, Google Cloud Vision, Lykdat) o «Asistente con IA externa» funcionan en producción. Si es así, añadir cada proveedor a la tabla con país y garantías |
 | `[PLAZO PENDIENTE; OBJETIVO TÉCNICO: 30 DÍAS]` | privacy | Conservación de conversaciones del asistente y sugerencias no guardadas. **La purga de 30 días no está implementada** (está en el roadmap, `docs/privacidad-seguridad.md`) |
-| `[CONFIRMAR PLAZOS DE POSTHOG Y SENTRY]` | privacy | Retención configurada en cada proyecto. Borrar la cuenta no borra nada en PostHog ni en Sentry (`deleteAccount` no los llama): sus eventos e informes, con el id de la cuenta, duran hasta ese plazo |
-| `[CONFIRMAR PLAZO DE POSTHOG]`, `[CONFIRMAR PLAZO DE SENTRY]` | delete-account, «Qué queda durante un tiempo» | Los mismos plazos que la fila anterior |
+| `[CONFIRMAR PLAZO DE SENTRY]` | privacy, delete-account («Qué queda durante un tiempo») | Retención configurada en el proyecto de Sentry. Borrar la cuenta no borra nada en Sentry (`deleteAccount` no lo llama): sus informes, con el id de la cuenta, duran hasta ese plazo |
 | `[CONFIRMAR PLAZO DE REVENUECAT]` | privacy, delete-account | Cuánto conserva RevenueCat el cliente y sus compras tras borrar la cuenta (`deleteAccount` no lo borra en RevenueCat), y cuánto hay que guardar los datos de facturación por obligaciones fiscales |
 | `[CONFIRMAR LA RETENCIÓN DE LAS COPIAS PROPIAS DE LA BASE DE DATOS]` | privacy, delete-account | Las copias nocturnas propias (`.github/workflows/backup-cloud.yml`, en `dressit-backups/db/`) se borran a los 35 días **solo si existe la regla de ciclo de vida, que ningún script crea**. Créala una vez (tú; necesita tu cuenta de Cloudflare): `npx wrangler r2 bucket lifecycle add dressit-backups expire-db db/ --expire-days 35 --jurisdiction eu` (sintaxis de wrangler 4.172: `<bucket> <nombre> <prefijo>`; `--jurisdiction eu` porque el bucket se creó en la UE) y compruébala con `npx wrangler r2 bucket lifecycle list dressit-backups --jurisdiction eu`. Neon Free guarda además 6 h de historial para restaurar a un momento dado |
 | `[CONFIRMAR QUE NO SE ACTIVA CLOUDFLARE WEB ANALYTICS…]` | privacy | Que el proyecto de Pages no tenga Web Analytics activado |
@@ -97,9 +95,9 @@ Eliminar la cuenta (`/delete-account/`):
 16. Que el borrado es inmediato y definitivo en nuestra base de datos (así lo hace `deleteAccount`: borra las
     filas en cascada, los archivos de R2 y la cuenta de acceso con sus sesiones, y revoca la autorización de Apple) y
     que allí solo queda una anotación del borrado sin datos que identifiquen. La sección «Qué queda durante
-    un tiempo» dice lo que no se borra en ese momento: las copias de seguridad (35 días), los eventos de
-    PostHog y los informes de Sentry con el id de la cuenta, y el registro de compras de Apple y RevenueCat.
-    `deleteAccount` no pide a PostHog, Sentry ni RevenueCat que borren nada: decidir si hay que añadirlo
+    un tiempo» dice lo que no se borra en ese momento: las copias de seguridad (35 días), los informes de
+    Sentry con el id de la cuenta, y el registro de compras de Apple y RevenueCat.
+    `deleteAccount` no pide a Sentry ni a RevenueCat que borren nada: decidir si hay que añadirlo
     (sus API lo permiten) o si basta con esos plazos.
 17. **Iniciar sesión con Apple**: hecho. Al borrar la cuenta, la app envía un código de autorización nuevo
     y la API revoca la autorización de Apple (REST `auth/revoke`), como pide Apple (commits `36b99c1` y

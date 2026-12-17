@@ -1,7 +1,7 @@
 # DressIt en Neon (diciembre de 2026)
 
 PostgreSQL dejó Supabase y está en **Neon (plan Free, 0 $)**. Supabase Auth desapareció: las cuentas vuelven a ser
-de la propia API. Todo lo demás (Worker y contenedores de Cloudflare, R2, Workers AI, RevenueCat, PostHog,
+de la propia API. Todo lo demás (Worker y contenedores de Cloudflare, R2, Workers AI, RevenueCat,
 Sentry) sigue igual. Resultados de la migración y de las pruebas: [§6](#6-resultados).
 
 ## 1. Qué cambió y por qué
@@ -125,5 +125,5 @@ reales. Las migraciones 0007 y 0008 lo nombran porque son historia aplicada (tie
 2. **Correo de recuperación**: un dominio propio dado de alta en Cloudflare Email Service; después
    `"send_email": [{ "name": "EMAIL" }]` en `wrangler.jsonc` y las variables `MAIL_URL=http://mail.internal/send` y
    `MAIL_FROM=DressIt <no-reply@tu-dominio>`.
-3. Lo pendiente de antes y ajeno a esta migración (claves de RevenueCat, PostHog y Sentry, Sign in with Apple
+3. Lo pendiente de antes y ajeno a esta migración (claves de RevenueCat y Sentry, Sign in with Apple
    `.p8` para revocar): [CONDOM-REPORT.md](../CONDOM-REPORT.md).

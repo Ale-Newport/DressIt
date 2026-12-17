@@ -147,7 +147,6 @@ export type ConsentKind =
   | 'calendar'
   | 'email_import'
   | 'ai_assistant_external'
-  | 'analytics'
   | 'marketing'
   /** Generate studio-style photos of the user's garments with an image model (our servers). */
   | 'ai_image_generation'
