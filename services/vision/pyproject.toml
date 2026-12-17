@@ -24,6 +24,10 @@ dependencies = [
     "pymatting>=1.1.12",  # MIT; foreground colour at cutout edges (already a rembg dependency)
     "onnxruntime>=1.20",
     "easyocr>=1.7.2",
+    "posthog>=8,<9",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "opentelemetry-exporter-otlp>=1.46.1",
 ]
 
 [dependency-groups]

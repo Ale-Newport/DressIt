@@ -9,6 +9,7 @@ only: nothing is written to disk or sent to third parties.
 
 from __future__ import annotations
 
+import atexit
 import dataclasses
 import io
 import json
@@ -35,6 +36,7 @@ from .pipeline.masks import clean_mask, decontaminate_cutout, make_cutout
 from .pipeline.refine_points import segment_with_points
 from .pipeline.classify import get_heads
 from .pipeline.search import embed_text_queries, embed_whole_image
+from .posthog_logs import flush_posthog_logs, posthog_log, setup_posthog_logs
 from .schemas import (
     AnalyzeResponse,
     EmbedResponse,
@@ -70,8 +72,45 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     log.info(
         "vision %s backend=%s device=%s", VERSION, settings.backend, backend.device
     )
+    posthog_log.info(
+        "vision service started",
+        extra={"version": VERSION, "backend": settings.backend, "device": str(backend.device)},
+    )
     yield
+    posthog_log.info("vision service shutting down")
+    flush_posthog_logs()
 
+    # Flush queued PostHog events before shutdown; analytics must never block or fail it.
+    if posthog_client is not None:
+        try:
+            posthog_client.flush()
+        except Exception:
+            pass
+
+
+# One PostHog client per process, built at app build time (middleware cannot be added once the app
+# starts) and only when a token is configured: reach it as ``app.state.posthog`` or ``posthog_client``.
+# posthog is imported here so the service still boots (and tests run) without it installed/configured.
+posthog_client = None
+_posthog_token = (get_settings().posthog_project_token or "").strip()
+if _posthog_token:
+    from posthog import Posthog
+    from posthog.integrations.asgi import PosthogASGIMiddleware
+
+    posthog_client = Posthog(
+        _posthog_token,
+        host=get_settings().posthog_host,
+        enable_exception_autocapture=True,
+    )
+    atexit.register(posthog_client.shutdown)
+elif os.environ.get("NODE_ENV", "development") != "production":
+    log.warning(
+        "POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, "
+        "this causes events to be silently missed. This error stops appearing once "
+        "POSTHOG_PROJECT_TOKEN is configured"
+    )
+
+setup_posthog_logs()  # exports only the dedicated ``vision.posthog`` logger; no-op without a token
 
 app = FastAPI(
     title="DressIt Vision",
@@ -79,6 +118,9 @@ app = FastAPI(
     description="Recorte, atributos, colores, embeddings y OCR de prendas. Las imágenes se procesan en memoria y no se guardan.",
     lifespan=lifespan,
 )
+app.state.posthog = posthog_client
+if posthog_client is not None:
+    app.add_middleware(PosthogASGIMiddleware, client=posthog_client)
 _slots = threading.BoundedSemaphore(get_settings().max_concurrency)
 ERRORS = {
     413: {"model": ErrorResponse},
@@ -100,6 +142,16 @@ async def _decode_error(_: Request, exc: ImageDecodeError) -> JSONResponse:
     return JSONResponse(
         status_code=415, content={"error": {"code": exc.code, "message": exc.message}}
     )
+
+
+def _capture(event: str, properties: dict) -> None:
+    """Send a PostHog event from a request; the ASGI middleware attributes it. Never fails the request."""
+    if posthog_client is None:
+        return
+    try:
+        posthog_client.capture(event, properties=properties)
+    except Exception:
+        log.debug("posthog capture failed", exc_info=True)
 
 
 def _read_upload(file: UploadFile) -> bytes:
@@ -182,6 +234,20 @@ def analyze(
             settings=settings,
             boxes=located,
         )
+    posthog_log.info(
+        "garment photo analyzed",
+        extra={"mode": mode, "items_detected": len(result.get("items", []))},
+    )
+    _capture(
+        "garment_photo_analyzed",
+        {
+            "mode": mode,
+            "max_items": max_items,
+            "items_detected": len(result.get("items", [])),
+            "boxes_provided": located is not None,
+            "normalize": normalize,
+        },
+    )
     return JSONResponse(result)
 
 
@@ -209,6 +275,10 @@ def segment_points(
             )  # type: ignore[arg-type]
     except ValueError as exc:
         raise ApiError(422, "segmentation_failed", str(exc)) from exc
+    _capture(
+        "garment_segmentation_corrected",
+        {"point_count": len(pts), "box_provided": bx is not None},
+    )
     return JSONResponse(result)
 
 
@@ -306,6 +376,26 @@ def catalog_check(
             light=light,
             extra_check=extra_check,
         )
+    if not (result.presentation.passed and result.fidelity.passed):
+        posthog_log.warning(
+            "catalog photo check failed",
+            extra={
+                "kind": kind,
+                "failure_codes": ",".join(result.presentation.codes + result.fidelity.codes),
+            },
+        )
+    _capture(
+        "catalog_photo_checked",
+        {
+            "kind": kind,
+            "category": category or None,
+            "presentation_passed": result.presentation.passed,
+            "fidelity_passed": result.fidelity.passed,
+            "passed": result.presentation.passed and result.fidelity.passed,
+            "similarity": result.fidelity.similarity,
+            "failure_codes": result.presentation.codes + result.fidelity.codes,
+        },
+    )
     return JSONResponse(result.to_dict())
 
 

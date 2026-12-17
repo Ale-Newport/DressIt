@@ -147,6 +147,9 @@ class Settings:
     ocr_languages: tuple[str, ...] = ("es", "en")
     max_concurrency: int = 2
     thresholds: Thresholds = field(default_factory=Thresholds)
+    # PostHog: left unset (None) when not configured, so the client is simply not created.
+    posthog_project_token: str | None = None
+    posthog_host: str = "https://eu.i.posthog.com"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -204,6 +207,8 @@ class Settings:
                 1, _env_int("VISION_MAX_CONCURRENCY", d.max_concurrency)
             ),
             thresholds=Thresholds.from_env(),
+            posthog_project_token=_env_str("POSTHOG_PROJECT_TOKEN", "") or None,
+            posthog_host=_env_str("POSTHOG_HOST", d.posthog_host),
         )
 
 
