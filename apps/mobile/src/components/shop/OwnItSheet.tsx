@@ -29,6 +29,8 @@ export function OwnItSheet({ visible, product, onClose, onOwned, wishlistItemId 
   const addToWishlist = useAddToWishlist();
   const owned = useWishlistOwned();
   const linkToWardrobe = useLinkToWardrobe(product.kind === 'imported' ? product.id : '');
+  const [name, setName] = useState(product.title);
+  const [brand, setBrand] = useState(product.brand ?? '');
   const [size, setSize] = useState('');
   const [category, setCategory] = useState<Category | null>(product.category);
   const [subcategory, setSubcategory] = useState<string | null>(product.subcategory);
@@ -37,23 +39,25 @@ export function OwnItSheet({ visible, product, onClose, onOwned, wishlistItemId 
   useEffect(() => {
     if (visible) {
       setError(null);
+      setName(product.title);
+      setBrand(product.brand ?? '');
+      setSize('');
       setCategory(product.category);
       setSubcategory(product.subcategory);
     }
-  }, [visible, product.category, product.subcategory]);
+  }, [visible, product.category, product.subcategory, product.title, product.brand]);
 
-  const needsSubcategory = !product.subcategory;
   const busy = addToWishlist.isPending || owned.isPending || linkToWardrobe.isPending;
 
   const confirm = async () => {
     setError(null);
-    if (needsSubcategory && !subcategory) {
+    if (!subcategory) {
       setError(t('product.ownSubcategoryRequired'));
       return;
     }
     const body: LinkToWardrobeRequest = {
       size: size.trim() || null,
-      ...(subcategory && needsSubcategory ? { overrides: { category: category ?? undefined, subcategory } } : {}),
+      overrides: { name: name.trim() || product.title, brand: brand.trim() || null, category: category ?? undefined, subcategory },
     };
     try {
       let garment: GarmentDetailDto;
@@ -81,7 +85,8 @@ export function OwnItSheet({ visible, product, onClose, onOwned, wishlistItemId 
       testID="own-it-sheet"
       footer={<Button label={t('product.ownConfirm')} onPress={confirm} loading={busy} fullWidth testID="own-it-confirm" />}
     >
-      <Text variant="bodyStrong">{product.title}</Text>
+      <TextField label="Nombre" value={name} onChangeText={setName} maxLength={120} />
+      <TextField label="Marca" value={brand} onChangeText={setBrand} maxLength={60} />
       {sizeOptions.length ? (
         <View style={{ gap: space.sm }}>
           <Text variant="smallStrong">{t('product.ownSize')}</Text>
@@ -90,24 +95,22 @@ export function OwnItSheet({ visible, product, onClose, onOwned, wishlistItemId 
       ) : (
         <TextField label={t('product.ownSize')} value={size} onChangeText={setSize} autoCapitalize="characters" testID="own-size-input" />
       )}
-      {needsSubcategory ? (
-        <View style={{ gap: space.sm }}>
-          <Text variant="smallStrong">{t('product.ownSubcategory')}</Text>
-          <ChipGroup
-            options={options.categories}
-            value={category}
-            onChange={(v) => {
-              setCategory((v as Category) ?? null);
-              setSubcategory(null);
-            }}
-            scroll
-            testIDPrefix="own-category"
-          />
-          {category ? (
-            <ChipGroup options={options.subcategories(category)} value={subcategory} onChange={(v) => setSubcategory((v as string) ?? null)} testIDPrefix="own-subcategory" />
-          ) : null}
-        </View>
-      ) : null}
+      <View style={{ gap: space.sm }}>
+        <Text variant="smallStrong">{t('product.ownSubcategory')}</Text>
+        <ChipGroup
+          options={options.categories}
+          value={category}
+          onChange={(v) => {
+            setCategory((v as Category) ?? null);
+            setSubcategory(null);
+          }}
+          scroll
+          testIDPrefix="own-category"
+        />
+        {category ? (
+          <ChipGroup options={options.subcategories(category)} value={subcategory} onChange={(v) => setSubcategory((v as string) ?? null)} testIDPrefix="own-subcategory" />
+        ) : null}
+      </View>
       {error ? (
         <Text variant="small" tone="danger" accessibilityLiveRegion="polite">
           {error}

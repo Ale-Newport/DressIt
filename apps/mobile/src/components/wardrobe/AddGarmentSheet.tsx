@@ -13,9 +13,10 @@ export interface AddGarmentSheetProps {
 
 const SHEET_CLOSE_DELAY = 300;
 
-type Option = { key: 'camera' | 'gallery' | 'link' | 'scan' | 'text' | 'manual'; icon: IconName };
+type Option = { key: 'catalog' | 'camera' | 'gallery' | 'link' | 'scan' | 'text' | 'manual'; icon: IconName };
 
 const OPTIONS: Option[] = [
+  { key:'catalog',icon:'search' },
   { key: 'camera', icon: 'camera' },
   { key: 'gallery', icon: 'image' },
   { key: 'link', icon: 'link' },
@@ -53,6 +54,7 @@ export function AddGarmentSheet({ visible, onClose }: AddGarmentSheetProps) {
     // Let the sheet (an RN Modal) finish closing before presenting a native modal screen.
     setTimeout(() => {
       switch (key) {
+        case 'catalog': router.push('/shop/search'); break;
         case 'camera':
           router.push('/capture/camera');
           break;

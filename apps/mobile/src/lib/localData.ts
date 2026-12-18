@@ -3,7 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 
 /** AsyncStorage keys that hold one account's data: unsent forms and onboarding progress. Device settings stay. */
-const ACCOUNT_KEY_PREFIXES = ['dressit.draft.v1.', 'dressit.onboarding.v1.'];
+const ACCOUNT_KEY_PREFIXES = ['dressit.search.v1.', 'dressit.draft.v1.', 'dressit.onboarding.v1.'];
 
 /**
  * Files in the app's cache folder that hold the user's photos or data: picked and camera photos,

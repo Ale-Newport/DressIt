@@ -46,11 +46,11 @@ export function ProductCard({ product, onPress, layout = 'vertical', highlight, 
     product.title,
     product.brand,
     product.retailer.name,
-    price ?? 'sin precio',
-    fresh.label,
+    product.historical ? 'Archivo, sin venta confirmada' : (price ?? 'sin precio'),
+    product.historical ? product.season : fresh.label,
     product.isSponsored ? t('badges.sponsored') : null,
     product.isAffiliate ? t('badges.affiliate') : null,
-    product.availability !== 'in_stock' ? AVAILABILITY_LABELS[product.availability] : null,
+    !product.historical && product.availability !== 'in_stock' ? AVAILABILITY_LABELS[product.availability] : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -77,6 +77,13 @@ export function ProductCard({ product, onPress, layout = 'vertical', highlight, 
         ) : (
           <GarmentSilhouette category={product.category} subcategory={product.subcategory} color={colorHex(product.colorFamily)} />
         )}
+        {product.historical && !product.image ? (
+          <View style={styles.noImage}>
+            <Text variant="caption" tone="muted">
+              Sin fotografía
+            </Text>
+          </View>
+        ) : null}
         {product.discountPercent && product.discountPercent > 0 ? (
           <View style={styles.discount}>
             <Badge label={`−${Math.round(product.discountPercent)} %`} tone="accent" />
@@ -84,30 +91,38 @@ export function ProductCard({ product, onPress, layout = 'vertical', highlight, 
         ) : null}
       </View>
       <View style={[styles.body, horizontal && { flex: 1 }]}>
-        <Text variant="overline" tone="muted" numberOfLines={1} testID={`${testID}-store`}>
-          {product.retailer.name}
-          {product.brand && product.brand !== product.retailer.name ? ` · ${product.brand}` : ''}
+        <Text variant="overline" tone="muted" numberOfLines={1} testID={product.brand && product.brand !== product.retailer.name ? undefined : `${testID}-store`}>
+          {product.brand ?? product.retailer.name}
         </Text>
         <Text variant="smallStrong" numberOfLines={2}>
           {product.title}
         </Text>
-        <View style={styles.priceRow}>
-          <Text variant="bodyStrong" testID={`${testID}-price`}>
-            {price ?? '—'}
+        {product.brand && product.brand !== product.retailer.name ? (
+          <Text variant="caption" tone="muted" numberOfLines={1} testID={`${testID}-store`}>
+            {product.retailer.name}
           </Text>
-          {product.originalPrice && product.price && product.originalPrice.cents > product.price.cents ? (
-            <Text variant="small" tone="muted" style={styles.strike}>
-              {formatMoney(product.originalPrice)}
+        ) : null}
+        {product.reference ? (
+          <Text variant="caption" tone="muted" numberOfLines={1}>
+            {product.retailer.id === 'met_archive' ? 'Inv.' : 'Ref.'} {product.reference}
+          </Text>
+        ) : null}
+        {product.historical ? (
+          <Text variant="smallStrong">{product.season ?? 'Temporada desconocida'}</Text>
+        ) : (
+          <View style={styles.priceRow}>
+            <Text variant="bodyStrong" testID={`${testID}-price`}>
+              {price ?? '—'}
             </Text>
-          ) : null}
-        </View>
-        <Text
-          variant="caption"
-          tone={fresh.verified ? 'success' : 'warning'}
-          numberOfLines={2}
-          testID={fresh.verified ? `${testID}-verified` : `${testID}-unverified`}
-        >
-          {fresh.label}
+            {product.originalPrice && product.price && product.originalPrice.cents > product.price.cents ? (
+              <Text variant="small" tone="muted" style={styles.strike}>
+                {formatMoney(product.originalPrice)}
+              </Text>
+            ) : null}
+          </View>
+        )}
+        <Text variant="caption" tone={fresh.verified ? 'success' : 'warning'} numberOfLines={2} testID={fresh.verified ? `${testID}-verified` : `${testID}-unverified`}>
+          {product.historical ? 'Archivo · Sin venta confirmada' : fresh.label}
         </Text>
         {highlight ? (
           <Text variant="caption" tone="accent" numberOfLines={2}>
@@ -118,7 +133,7 @@ export function ProductCard({ product, onPress, layout = 'vertical', highlight, 
           {matchLabel ? <Badge label={matchLabel} tone="info" /> : null}
           {product.isSponsored ? <Badge label={t('badges.sponsored')} tone="inverse" testID={`${testID}-sponsored`} /> : null}
           {product.isAffiliate ? <Badge label={t('badges.affiliate')} tone="neutral" testID={`${testID}-affiliate`} /> : null}
-          {product.availability !== 'in_stock' ? (
+          {!product.historical && product.availability !== 'in_stock' ? (
             <Badge label={AVAILABILITY_LABELS[product.availability] ?? product.availability} tone={product.availability === 'out_of_stock' ? 'danger' : 'neutral'} />
           ) : null}
         </View>
@@ -132,6 +147,7 @@ const styles = StyleSheet.create({
   rowCard: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   media: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.md, overflow: 'hidden' },
   rowMedia: { width: 96, aspectRatio: 4 / 5, borderRadius: radius.md, overflow: 'hidden' },
+  noImage: { position: 'absolute', bottom: space.xs, alignSelf: 'center' },
   discount: { position: 'absolute', top: space.sm, left: space.sm },
   body: { gap: 3 },
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },

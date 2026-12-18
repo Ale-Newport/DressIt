@@ -125,3 +125,11 @@ export function useWishlistOwned() {
 export function findWishlistItem(list: WishlistItemDto[] | undefined, ref: ProductRef): WishlistItemDto | undefined {
   return list?.find((w) => w.product.id === ref.id && w.product.kind === ref.kind);
 }
+
+export function useBrandSuggestions(q:string){
+  return useQuery({
+    queryKey:['catalog','suggestions',q],
+    queryFn:({signal})=>api.get<Array<{brand:string;count:string}>>('/v1/catalog/suggestions',{q},{signal}),
+    enabled:q.length<=60, staleTime:300_000
+  });
+}

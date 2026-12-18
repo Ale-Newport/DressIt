@@ -23,8 +23,9 @@ export function useQuickAdd(): { open: () => void } {
 /** Let the sheet finish closing before presenting the next modal screen. */
 const SHEET_CLOSE_DELAY = 350;
 
-type Secondary = { key: 'look' | 'link' | 'scan' | 'text' | 'manual'; icon: IconName; href: Href };
+type Secondary = { key: 'catalog' | 'look' | 'link' | 'scan' | 'text' | 'manual'; icon: IconName; href: Href };
 const SECONDARY: Secondary[] = [
+  { key:'catalog',icon:'search',href:'/shop/search' },
   { key: 'look', icon: 'layers', href: '/outfit/builder' },
   { key: 'link', icon: 'link', href: '/import/link' },
   { key: 'scan', icon: 'maximize', href: '/capture/scan' },

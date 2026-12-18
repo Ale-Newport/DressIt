@@ -1,10 +1,11 @@
+import { SearchMemory, useSearchMemory } from '@/components/shop/SearchMemory';
 import type { CatalogSearchQuery, Category, StyleId } from '@dressit/shared';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useCatalogSearch, useRetailers } from '@/api/hooks';
+import { useBrandSuggestions, useCatalogSearch, useRetailers } from '@/api/hooks';
 import { parseEuros } from '@/components/shop/money';
 import { openProduct } from '@/components/shop/ProductRail';
 import {
@@ -18,6 +19,7 @@ import {
   OfflineBanner,
   ProductCard,
   Sheet,
+  SegmentedControl,
   SkeletonGrid,
   Text,
   TextField,
@@ -28,6 +30,11 @@ import { space, useTheme } from '@/theme';
 type Sort = NonNullable<CatalogSearchQuery['sort']>;
 
 interface Filters {
+  gender?: string;
+  collection?: string;
+  season?: string;
+  withImage?: boolean;
+  semantic?: boolean;
   retailer?: string;
   brand?: string;
   category?: Category;
@@ -60,7 +67,16 @@ export default function CatalogSearchScreen() {
   const { t } = useTranslation('shop');
   const { colors } = useTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string; category?: string; subcategory?: string; color?: string; brand?: string; retailer?: string; maxPrice?: string }>();
+  const params = useLocalSearchParams<{
+    q?: string;
+    scope?: 'all' | 'current' | 'archive';
+    category?: string;
+    subcategory?: string;
+    color?: string;
+    brand?: string;
+    retailer?: string;
+    maxPrice?: string;
+  }>();
   const [q, setQ] = useState(params.q ?? '');
   const [filters, setFilters] = useState<Filters>(() => ({
     category: (params.category as Category | undefined) || undefined,
@@ -71,11 +87,20 @@ export default function CatalogSearchScreen() {
     maxPrice: params.maxPrice || undefined,
   }));
   const [sheetOpen, setSheetOpen] = useState(false);
-  const debouncedQ = useDebounced(q.trim());
+  const debouncedQ = useDebounced(q.trim(), 250);
+  const [scope, setScope] = useState(params.scope ?? 'all');
+  const suggestions = useBrandSuggestions(debouncedQ);
+  const memory = useSearchMemory();
 
   const query = useMemo<CatalogSearchQuery>(
     () => ({
       q: debouncedQ || undefined,
+      scope,
+      gender: filters.gender,
+      season: filters.season || undefined,
+      collection: filters.collection || undefined,
+      withImage: filters.withImage || undefined,
+      semantic: filters.semantic || undefined,
       retailer: filters.retailer,
       brand: filters.brand?.trim() || undefined,
       category: filters.category,
@@ -88,7 +113,7 @@ export default function CatalogSearchScreen() {
       inStock: filters.inStock || undefined,
       sort: filters.sort,
     }),
-    [debouncedQ, filters],
+    [debouncedQ, filters, scope],
   );
   const search = useCatalogSearch(query);
   const items = useMemo(() => search.data?.pages.flatMap((p) => p.items) ?? [], [search.data]);
@@ -97,6 +122,11 @@ export default function CatalogSearchScreen() {
 
   // Chips summarising active filters (tap to remove).
   const activeChips: Array<{ key: keyof Filters; label: string }> = [];
+  if (filters.season) activeChips.push({ key: 'season', label: filters.season });
+  if (filters.collection) activeChips.push({ key: 'collection', label: filters.collection });
+  if (filters.gender) activeChips.push({ key: 'gender', label: filters.gender === 'female' ? 'Mujer' : filters.gender === 'male' ? 'Hombre' : 'Unisex' });
+  if (filters.withImage) activeChips.push({ key: 'withImage', label: 'Con foto' });
+  if (filters.semantic) activeChips.push({ key: 'semantic', label: 'Por significado' });
   if (filters.category) activeChips.push({ key: 'category', label: categoryLabel(filters.category) });
   if (filters.subcategory) activeChips.push({ key: 'subcategory', label: options.subcategories().find((s) => s.id === filters.subcategory)?.label ?? filters.subcategory });
   if (filters.color) activeChips.push({ key: 'color', label: colorLabel(filters.color) });
@@ -114,7 +144,9 @@ export default function CatalogSearchScreen() {
         <View style={styles.searchRow}>
           <View style={{ flex: 1 }}>
             <TextField
-              placeholder={t('search.placeholder')}
+              placeholder="Marca, prenda o referencia"
+              maxLength={100}
+              onSubmitEditing={() => memory.record(q)}
               value={q}
               onChangeText={setQ}
               onClear={() => setQ('')}
@@ -125,6 +157,7 @@ export default function CatalogSearchScreen() {
               testID="shop-search-input"
             />
           </View>
+          <IconButton icon="camera" label="Buscar por fotografía" onPress={() => router.push('/shop/visual-search')} />
           <IconButton
             icon="sliders"
             label={t('search.filtersA11y', { count })}
@@ -134,18 +167,53 @@ export default function CatalogSearchScreen() {
             testID="shop-search-filters"
           />
         </View>
+        <SegmentedControl
+          accessibilityLabel="Catálogo"
+          value={scope}
+          onChange={setScope}
+          segments={[
+            { id: 'all', label: 'Todo' },
+            { id: 'current', label: 'Tiendas' },
+            { id: 'archive', label: 'Archivo' },
+          ]}
+        />
+        <View style={styles.searchRow}>
+          <SearchMemory
+            memory={memory}
+            select={(v) => {
+              setQ(v);
+              setFilters({});
+            }}
+          />
+          {q.trim() ? (
+            <Chip
+              size="sm"
+              icon="bookmark"
+              selected={memory.saved.includes(q.trim())}
+              label={memory.saved.includes(q.trim()) ? 'Guardada' : 'Guardar búsqueda'}
+              onPress={() => memory.record(q, true)}
+            />
+          ) : null}
+        </View>
+        {!filters.brand && suggestions.data?.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
+            {suggestions.data.map(({ brand }) => (
+              <Chip
+                key={brand}
+                label={brand}
+                size="sm"
+                onPress={() => {
+                  setQ('');
+                  setFilters((f) => ({ ...f, brand }));
+                }}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
         {activeChips.length ? (
           <View style={styles.chips}>
             {activeChips.map((c) => (
-              <Chip
-                key={c.key}
-                label={c.label}
-                icon="x"
-                size="sm"
-                selected
-                onPress={() => setFilters((f) => ({ ...f, [c.key]: undefined }))}
-                accessibilityHint="Quitar filtro"
-              />
+              <Chip key={c.key} label={c.label} icon="x" size="sm" selected onPress={() => setFilters((f) => ({ ...f, [c.key]: undefined }))} accessibilityHint="Quitar filtro" />
             ))}
           </View>
         ) : null}
@@ -172,11 +240,18 @@ export default function CatalogSearchScreen() {
           onRefresh={() => search.refetch()}
           renderItem={({ item }) => (
             <View style={styles.cell}>
-              <ProductCard product={item} onPress={() => openProduct(router, item)} testID={`search-product-${item.id}`} />
+              <ProductCard
+                product={item}
+                onPress={() => {
+                  memory.record(q);
+                  openProduct(router, item);
+                }}
+                testID={`search-product-${item.id}`}
+              />
             </View>
           )}
           ListEmptyComponent={
-            unfiltered ? (
+            unfiltered && scope !== 'archive' ? (
               <EmptyState
                 icon="shopping-bag"
                 title={t('search.emptyTitle')}
@@ -247,6 +322,26 @@ function FiltersSheet({ visible, initial, onClose, onApply }: { visible: boolean
         </View>
       }
     >
+      <ListRow title="Solo con fotografía" switchValue={!!draft.withImage} onSwitchChange={(v) => set('withImage', v)} />
+      <ListRow
+        title="Buscar por significado"
+        subtitle="Ordena por similitud con tu descripción. Puede incluir otras marcas."
+        switchValue={!!draft.semantic}
+        onSwitchChange={(v) => set('semantic', v)}
+      />
+      <TextField label="Temporada o año" value={draft.season ?? ''} onChangeText={(v) => set('season', v)} maxLength={60} />
+      <TextField label="Colección" value={draft.collection ?? ''} onChangeText={(v) => set('collection', v)} maxLength={100} />
+      <Section title="Género">
+        <ChipGroup
+          options={[
+            { id: 'female', label: 'Mujer' },
+            { id: 'male', label: 'Hombre' },
+            { id: 'unisex', label: 'Unisex' },
+          ]}
+          value={draft.gender ?? null}
+          onChange={(v) => set('gender', (v as string) ?? undefined)}
+        />
+      </Section>
       <Section title={t('search.sort')}>
         <ChipGroup
           options={SORTS.map((s) => ({ id: s, label: t(`search.sortOptions.${s}`) }))}
@@ -276,7 +371,14 @@ function FiltersSheet({ visible, initial, onClose, onApply }: { visible: boolean
         <ChipGroup options={options.styles} value={draft.style ?? null} onChange={(v) => set('style', (v as StyleId) ?? undefined)} scroll testIDPrefix="filter-style" />
       </Section>
       <TextField label={t('search.brand')} placeholder={t('search.brandPlaceholder')} value={draft.brand ?? ''} onChangeText={(v) => set('brand', v)} testID="filter-brand" />
-      <TextField label={t('search.size')} placeholder={t('search.sizePlaceholder')} value={draft.size ?? ''} onChangeText={(v) => set('size', v)} autoCapitalize="characters" testID="filter-size" />
+      <TextField
+        label={t('search.size')}
+        placeholder={t('search.sizePlaceholder')}
+        value={draft.size ?? ''}
+        onChangeText={(v) => set('size', v)}
+        autoCapitalize="characters"
+        testID="filter-size"
+      />
       <Section title={t('search.price')}>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}>
@@ -287,7 +389,13 @@ function FiltersSheet({ visible, initial, onClose, onApply }: { visible: boolean
           </View>
         </View>
       </Section>
-      <ListRow title={t('search.inStockOnly')} subtitle={t('search.availability')} switchValue={!!draft.inStock} onSwitchChange={(v) => set('inStock', v)} testID="filter-in-stock" />
+      <ListRow
+        title={t('search.inStockOnly')}
+        subtitle={t('search.availability')}
+        switchValue={!!draft.inStock}
+        onSwitchChange={(v) => set('inStock', v)}
+        testID="filter-in-stock"
+      />
     </Sheet>
   );
 }

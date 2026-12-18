@@ -142,7 +142,7 @@ export default {
     history: 'Historial',
     trips: 'Viajes',
     newTrip: 'Nuevo viaje',
-    shopSearch: 'Buscar en tiendas',
+    shopSearch: 'Buscar prendas',
     simulate: 'Con tu ropa',
     wishlist: 'Lista de deseos',
     visualSearch: 'Búsqueda visual',

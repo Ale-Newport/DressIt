@@ -1,24 +1,14 @@
 import type { ShoppingSection, ShoppingSectionDto } from '@dressit/shared';
+import { Image } from 'expo-image';
 import { Stack, useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useShoppingSections, useWardrobeGaps } from '@/api/hooks';
+import { useCatalogSearch, useShoppingSections, useWardrobeGaps } from '@/api/hooks';
 import { GapCard } from '@/components/shop/GapCard';
 import { ProductRail } from '@/components/shop/ProductRail';
-import {
-  Card,
-  Chip,
-  ErrorState,
-  Icon,
-  OfflineBanner,
-  Screen,
-  SectionHeader,
-  Skeleton,
-  SkeletonGroup,
-  Text,
-} from '@/components/ui';
+import { Button, Card, Chip, ErrorState, Icon, OfflineBanner, Screen, SectionHeader, Skeleton, SkeletonGroup, Text } from '@/components/ui';
 import { radius, space, useTheme } from '@/theme';
 
 const SECTION_ORDER: ShoppingSection[] = ['para_ti', 'completa_armario', 'combina_favoritos', 'novedades', 'versatiles', 'ofertas_marcas', 'bajo_presupuesto'];
@@ -26,19 +16,14 @@ const SECTION_ORDER: ShoppingSection[] = ['para_ti', 'completa_armario', 'combin
 export default function DiscoverScreen() {
   const { t } = useTranslation('shop');
   const router = useRouter();
+  const archive = useCatalogSearch({ scope: 'archive', withImage: true, limit: 1 });
+  const cover = archive.data?.pages[0]?.items[0];
   const sections = useShoppingSections();
   const gaps = useWardrobeGaps();
 
-  const ordered = useMemo(
-    () => [...(sections.data ?? [])].sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section)),
-    [sections.data],
-  );
+  const ordered = useMemo(() => [...(sections.data ?? [])].sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section)), [sections.data]);
   // The API returns the same `emptyReason` for every section when no licensed catalog exists.
-  const noCatalog =
-    !!sections.data &&
-    sections.data.length > 0 &&
-    sections.data.every((s) => s.items.length === 0) &&
-    new Set(sections.data.map((s) => s.emptyReason)).size === 1;
+  const noCatalog = !!sections.data && sections.data.length > 0 && sections.data.every((s) => s.items.length === 0) && new Set(sections.data.map((s) => s.emptyReason)).size === 1;
   const catalogReason = noCatalog ? (ordered.find((s) => s.section === 'para_ti')?.emptyReason ?? ordered[0]?.emptyReason ?? null) : null;
 
   const refresh = () => {
@@ -71,7 +56,33 @@ export default function DiscoverScreen() {
         ))}
       </ScrollView>
 
-      {noCatalog ? <NoCatalogNotice reason={catalogReason} /> : null}
+      {cover?.image ? (
+        <Card tone="sunken" style={{ gap: space.md }}>
+          <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
+            <Image source={{ uri: cover.image.thumbUrl }} contentFit="contain" style={{ width: 108, height: 148, borderRadius: radius.sm }} accessibilityLabel={cover.title} />
+            <View style={{ flex: 1, gap: space.xs }}>
+              <Text variant="overline" tone="muted">
+                Archivo de moda
+              </Text>
+              <Text variant="quote">{cover.brand}</Text>
+              <Text variant="smallStrong">
+                {cover.title} · {cover.season}
+              </Text>
+              <Text variant="caption" tone="muted">
+                {cover.image.attribution}
+              </Text>
+            </View>
+          </View>
+          <Button label="Explorar el archivo" icon="search" onPress={() => router.push({ pathname: '/shop/search', params: { scope: 'archive' } })} />
+          {noCatalog ? (
+            <Text variant="caption" tone="muted">
+              Sin catálogos de venta conectados. Puedes buscar prendas históricas o importar un enlace.
+            </Text>
+          ) : null}
+        </Card>
+      ) : noCatalog ? (
+        <NoCatalogNotice reason={catalogReason} />
+      ) : null}
 
       {/* Wardrobe gaps come from the user's own wardrobe: useful even without a catalog. */}
       <View>

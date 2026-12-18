@@ -3,13 +3,13 @@ export default {
   discover: {
     overline: 'Tu personal shopper',
     title: 'Descubrir',
-    subtitle: 'Solo lo que encaja con lo que ya tienes.',
+    subtitle: 'Busca por marca, fotografía o temporada.',
     search: 'Buscar',
     visualSearch: 'Por foto',
     importLink: 'Enlace',
     wishlist: 'Deseos',
     retailers: 'Tiendas',
-    searchA11y: 'Buscar en tiendas',
+    searchA11y: 'Buscar prendas',
     wishlistA11y: 'Abrir lista de deseos',
     noCatalogTitle: 'Todavía no hay un catálogo de tiendas conectado',
     noCatalogBody: 'Las tiendas que bloquean la lectura automática también se pueden capturar desde el navegador de la app. Cuando haya catálogos con licencia aparecerán aquí.',
@@ -37,7 +37,7 @@ export default {
     bajo_presupuesto: 'Bajo tu presupuesto',
   },
   search: {
-    title: 'Buscar en tiendas',
+    title: 'Buscar prendas',
     placeholder: 'Abrigo de lana, zapatillas blancas…',
     filters: 'Filtros',
     filtersA11y: 'Abrir filtros, {{count}} activos',
@@ -61,7 +61,7 @@ export default {
     results_other: '{{count}} resultados',
     emptyTitle: 'Sin resultados',
     emptyBody: 'Prueba con otras palabras o quita algún filtro.',
-    noCatalogBody: 'Aún no hay catálogos de tiendas con licencia conectados, así que la búsqueda no puede devolver productos. Puedes importar cualquier prenda pegando su enlace.',
+    noCatalogBody: 'Todavía no hay ofertas de tiendas conectadas. Prueba en Archivo o importa un enlace.',
     sortOptions: {
       relevance: 'Relevancia',
       price_asc: 'Precio: de menor a mayor',

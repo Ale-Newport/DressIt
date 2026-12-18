@@ -169,7 +169,7 @@ function Results({ result, onOpen }: { result: VisualSearchResponse; onOpen: (p:
             <View key={`${r.product.kind}-${r.product.id}`} style={styles.cell}>
               <ProductCard
                 product={r.product}
-                matchLabel={r.match === 'exact' ? t('visual.exact') : t('visual.similar')}
+                matchLabel={r.match === 'exact' ? 'Misma fotografía' : t('visual.similar')}
                 highlight={t('visual.similarityA11y', { percent: Math.round(r.similarity * 100) })}
                 onPress={() => onOpen(r.product)}
                 testID={`visual-result-${r.product.id}`}

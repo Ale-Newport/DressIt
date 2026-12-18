@@ -1,3 +1,4 @@
+import { openWebLink } from '@/lib/urls';
 import type { ProductSummaryDto } from '@dressit/shared';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,20 +11,7 @@ import { findWishlistItem, useAddToWishlist, useCatalogProduct, useImportedProdu
 import { importedToSummary } from '@/components/shop/importedSummary';
 import { OutboundButton } from '@/components/shop/OutboundButton';
 import { OwnItSheet } from '@/components/shop/OwnItSheet';
-import {
-  Badge,
-  Button,
-  Card,
-  Divider,
-  ErrorState,
-  GarmentSilhouette,
-  OfflineBanner,
-  priceFreshness,
-  Screen,
-  SkeletonCard,
-  Text,
-  useToast,
-} from '@/components/ui';
+import { Chip, Badge, Button, Card, Divider, ErrorState, GarmentSilhouette, OfflineBanner, priceFreshness, Screen, SkeletonCard, Text, useToast } from '@/components/ui';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { AVAILABILITY_LABELS, categoryLabel, colorHex, colorLabel, subcategoryLabel } from '@/lib/vocab';
 import { radius, space, useTheme } from '@/theme';
@@ -110,32 +98,43 @@ function ProductDetail({ product }: { product: ProductSummaryDto }) {
           {product.brand && product.brand !== store ? ` · ${product.brand}` : ''}
         </Text>
         <Text variant="title">{product.title}</Text>
-        <View style={styles.priceRow}>
-          <Text variant="heading" testID="product-detail-price">
-            {product.price ? formatMoney(product.price) : '—'}
-          </Text>
-          {product.originalPrice && product.price && product.originalPrice.cents > product.price.cents ? (
-            <Text variant="body" tone="muted" style={styles.strike}>
-              {formatMoney(product.originalPrice)}
+        {product.brand ? <Chip label={product.brand} size="sm" onPress={() => router.push({ pathname: '/shop/search', params: { brand: product.brand! } })} /> : null}
+        {product.historical ? (
+          <Text variant="body">Ficha histórica · Puede estar descatalogada. No hay venta confirmada.</Text>
+        ) : (
+          <View style={styles.priceRow}>
+            <Text variant="heading" testID="product-detail-price">
+              {product.price ? formatMoney(product.price) : '—'}
             </Text>
-          ) : null}
-          {product.discountPercent ? <Badge label={`−${Math.round(product.discountPercent)} %`} tone="accent" /> : null}
-        </View>
-        <Text variant="small" tone={fresh.verified ? 'success' : 'warning'} testID={fresh.verified ? 'product-detail-verified' : 'product-detail-unverified'}>
-          {fresh.label}
-        </Text>
+            {product.originalPrice && product.price && product.originalPrice.cents > product.price.cents ? (
+              <Text variant="body" tone="muted" style={styles.strike}>
+                {formatMoney(product.originalPrice)}
+              </Text>
+            ) : null}
+            {product.discountPercent ? <Badge label={`−${Math.round(product.discountPercent)} %`} tone="accent" /> : null}
+          </View>
+        )}
+        {!product.historical ? (
+          <Text variant="small" tone={fresh.verified ? 'success' : 'warning'} testID={fresh.verified ? 'product-detail-verified' : 'product-detail-unverified'}>
+            {fresh.label}
+          </Text>
+        ) : null}
         <View style={styles.badges}>
-          <Badge label={tc('badges.forSale')} tone="info" icon="shopping-bag" />
+          {product.historical ? (
+            <Badge label="Archivo" tone="neutral" />
+          ) : product.availability === 'in_stock' && !product.isStale ? (
+            <Badge label={tc('badges.forSale')} tone="info" icon="shopping-bag" />
+          ) : null}
           {wished ? <Badge label={t('product.inWishlist')} tone="accent" icon="heart" testID="product-detail-in-wishlist" /> : null}
           {product.isSponsored ? <Badge label={tc('badges.sponsored')} tone="inverse" testID="product-detail-sponsored" /> : null}
           {product.isAffiliate ? <Badge label={tc('badges.affiliate')} tone="neutral" testID="product-detail-affiliate" /> : null}
-          {product.availability !== 'in_stock' ? (
+          {!product.historical && product.availability !== 'in_stock' ? (
             <Badge label={AVAILABILITY_LABELS[product.availability] ?? product.availability} tone={product.availability === 'out_of_stock' ? 'danger' : 'neutral'} />
           ) : null}
         </View>
       </View>
 
-      {product.isStale ? (
+      {!product.historical && product.isStale ? (
         <Card tone="sunken">
           <Text variant="small" tone="warning">
             {t('product.staleWarning')}
@@ -152,7 +151,14 @@ function ProductDetail({ product }: { product: ProductSummaryDto }) {
           accessibilityHint={t('product.simulateHint')}
           testID="product-simulate"
         />
-        <OutboundButton product={ref} storeName={store} variant="secondary" context="product_detail" testID="product-outbound" />
+        {product.retailer.id === 'met_archive' ? (
+          <Button variant="secondary" label="Ver ficha en The Met" icon="external-link" onPress={() => void openWebLink(product.productUrl)} />
+        ) : !product.historical && product.availability !== 'out_of_stock' && /^https?:\/\//i.test(product.productUrl) ? (
+          <OutboundButton product={ref} storeName={store} variant="secondary" context="product_detail" testID="product-outbound" />
+        ) : null}
+        {product.otherStores?.map((s) => (
+          <Button key={s.id} variant="ghost" label={'Ver en ' + s.name} onPress={() => router.push({ pathname: '/shop/product/[id]', params: { id: s.id } })} />
+        ))}
         <Button
           label={wished ? t('product.removeWishlist') : t('product.addWishlist')}
           icon="heart"
@@ -163,7 +169,7 @@ function ProductDetail({ product }: { product: ProductSummaryDto }) {
           testID="product-wishlist-toggle"
         />
         <Button
-          label={t('product.alreadyOwn')}
+          label="Añadir a mi armario"
           icon="check-square"
           variant="ghost"
           onPress={() => setOwnOpen(true)}
@@ -183,6 +189,10 @@ function ProductDetail({ product }: { product: ProductSummaryDto }) {
         {product.colorName || product.colorFamily ? (
           <Detail label={t('product.color')} value={[product.colorName, product.colorFamily ? colorLabel(product.colorFamily) : null].filter(Boolean).join(' · ')} />
         ) : null}
+        {product.reference ? <Detail label={product.retailer.id === 'met_archive' ? 'Inventario del museo' : 'Referencia'} value={product.reference} /> : null}
+        {product.season ? <Detail label="Temporada o fecha" value={product.season} /> : null}
+        {product.collection ? <Detail label="Colección" value={product.collection} /> : null}
+        {product.composition ? <Detail label="Composición" value={product.composition} /> : null}
         <Detail label={t('product.availability')} value={AVAILABILITY_LABELS[product.availability] ?? product.availability} />
         <Detail label={t('product.lastVerified')} value={product.verifiedAt ? formatDateTime(product.verifiedAt) : t('product.never')} />
         {product.sizes.length ? (
