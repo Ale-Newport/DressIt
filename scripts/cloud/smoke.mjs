@@ -6,6 +6,7 @@
  *   node scripts/cloud/smoke.mjs [https://dressit-api-staging.anewportd.workers.dev] [photo.jpg]
  *   SMOKE_LOGIN_EMAIL=… SMOKE_LOGIN_PASSWORD=… node scripts/cloud/smoke.mjs   # also checks an existing account
  *   SMOKE_FULL=0 …    # skips recognition and the studio photo (vision + Workers AI, a few minutes cold)
+ *   SMOKE_ARCHIVE=1 … # verify the Met index and measure authenticated search with a disposable tester
  *
  * Exits non-zero on the first failed check. Prints timings, never tokens or passwords.
  */
@@ -74,6 +75,16 @@ check(api.status === 200, 'API container up');
 
 const a = await register('a');
 const b = await register('b');
+if (process.env.SMOKE_ARCHIVE === '1') {
+  const hidden = await call('GET', '/internal/catalog');
+  check(hidden.status === 404, 'catalog operations private');
+  const brands = await call('GET', '/v1/catalog/suggestions?q=Nik', { token: b.token });
+  check(brands.status === 200 && brands.json.some((item) => item.brand === 'Nike'), 'archive brand autocomplete');
+  process.env.API_PUBLIC_URL = BASE;
+  process.env.CATALOG_BENCH_TOKEN = b.token;
+  await import('../../services/api/scripts/bench-archive.ts');
+  delete process.env.CATALOG_BENCH_TOKEN;
+}
 const me = await call('GET', '/v1/me', { token: a.token });
 check(me.status === 200 && me.json.id === a.id && me.json.authProviders?.includes('password'), 'GET /v1/me (Neon, RLS scope)');
 const login = await call('POST', '/v1/auth/login', { body: { email: a.email, password: PASSWORD } });

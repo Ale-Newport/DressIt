@@ -10,6 +10,8 @@
 name: Deploy cloud
 
 on:
+  schedule:
+    - cron: '13 3 1 * *'
   push:
     branches: [main]
     paths:
@@ -52,13 +54,34 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Worker checks
+        if: github.event_name != 'schedule'
         run: pnpm --filter @dressit/cloudflare typecheck && pnpm --filter @dressit/cloudflare test
-      - name: Database migrations (additive; each runs once, in a transaction)
+      - name: Refresh the public museum index from both official bulk releases
+        if: github.event_name == 'schedule'
+        run: |
+          python3 services/api/scripts/met-archive.py --download "$RUNNER_TEMP/MetObjects.csv" --photo-index "$RUNNER_TEMP/openaccess.csv.gz"
+          python3 - <<'PY'
+          import json
+          rows = [json.loads(line) for line in open('services/api/data/met.jsonl')]
+          if len(rows) < 8000 or sum('image' in r for r in rows) < 250:
+              raise SystemExit('Unexpected change in museum coverage. Review both sources before applying.')
+          PY
+      - name: Index the verified monthly snapshot in staging
+        if: github.event_name == 'schedule'
         env:
           DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
-        run: node services/api/src/db/migrate.ts
+        run: node services/api/scripts/index-archive.ts
+      - name: Database migrations (additive; each runs once, in a transaction)
+        if: github.event_name != 'schedule'
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
+        run: |
+          node services/api/src/db/migrate.ts
+          node services/api/scripts/index-archive.ts --initial
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: github.event_name != 'schedule'
       - name: Deploy the Worker and its containers
+        if: github.event_name != 'schedule'
         working-directory: infra/cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -66,6 +89,7 @@ jobs:
         run: |
           if [ "$TARGET" = production ]; then npx wrangler deploy; else npx wrangler deploy --env staging; fi
       - name: Smoke test
+        if: github.event_name != 'schedule'
         run: |
           host=dressit-api$([ "$TARGET" = production ] || echo -staging).anewportd.workers.dev
           curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "https://$host/_edge/health"

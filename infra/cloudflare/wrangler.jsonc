@@ -94,7 +94,7 @@
           { "name": "AI_SERVER", "class_name": "AiServer" }
         ]
       },
-      "triggers": { "crons": [] },
+      "triggers": { "crons": ["37 4 * * *"] },
       "vars": {
         "NODE_ENV": "production",
         "LOG_LEVEL": "debug",
@@ -116,6 +116,7 @@
         // Testers get every Premium feature while there is no RevenueCat key; the spend caps below still apply.
         "BILLING_ENFORCED": "false",
         "SENTRY_ENVIRONMENT": "staging",
+        "API_INSTANCE": "catalog-v1",
         // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
         "IMAGEGEN_MLX_COST_CENTS": "0.9",
         "IMAGEGEN_MLX_LABEL": "DressIt IA",

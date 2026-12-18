@@ -314,27 +314,45 @@ async function runModel(env: Env, request: Request): Promise<Response> {
   }
 }
 
+// A new instance name drains the previous release without cancelling active requests.
+// Cron and public traffic must use the same API instance.
+function apiInstance(env: Env) {
+  return env.API.getByName(typeof env.API_INSTANCE === 'string' ? env.API_INSTANCE : 'main');
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const route = publicRoute(new URL(request.url).pathname);
     if (route === 'health') return Response.json({ status: 'ok', edge: true, time: new Date().toISOString() });
     if (route === 'blocked') return Response.json({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }, { status: 404 });
     const { success } = await env.PUBLIC_LIMIT.limit({ key: ipKey(request.headers.get('cf-connecting-ip') ?? 'unknown') });
-    if (!success) return Response.json({ error: { code: 'rate_limited', message: 'Demasiadas peticiones. Espera un momento.' } }, { status: 429, headers: { 'retry-after': '60' } });
+    if (!success)
+      return Response.json({ error: { code: 'rate_limited', message: 'Demasiadas peticiones. Espera un momento.' } }, { status: 429, headers: { 'retry-after': '60' } });
     try {
-      return await env.API.getByName('main').fetch(request);
+      return await apiInstance(env).fetch(request);
     } catch (e) {
       console.error('api container unavailable', e);
-      return Response.json({ error: { code: 'unavailable', message: 'DressIt se está iniciando. Inténtalo de nuevo en unos segundos.' } }, { status: 503, headers: { 'retry-after': '5' } });
+      return Response.json(
+        { error: { code: 'unavailable', message: 'DressIt se está iniciando. Inténtalo de nuevo en unos segundos.' } },
+        { status: 503, headers: { 'retry-after': '5' } },
+      );
     }
   },
 
   /**
-   * Daily (production only): wakes the API once, so its start-up recovers interrupted jobs. The health check
+   * Daily: wakes the API once, so its start-up recovers interrupted jobs. The health check
    * touches Neon, which resumes for it and suspends again after 5 idle minutes (a few CU-minutes a month).
    */
   async scheduled(_event, env): Promise<void> {
-    const res = await env.API.getByName('main').fetch('http://dressit.internal/ready');
-    if (!res.ok) throw new Error(`daily check: /ready answered ${res.status}`);
+    // The catalogue job already checks Postgres. Don't wake Vision just for a staging health check.
+    const res = env.SENTRY_ENVIRONMENT === 'staging' ? null : await apiInstance(env).fetch('http://dressit.internal/ready');
+    if (typeof env.CATALOG_SYNC_TOKEN === 'string' && env.CATALOG_SYNC_TOKEN) {
+      const sync = await apiInstance(env).fetch('http://dressit.internal/internal/catalog/sync', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + env.CATALOG_SYNC_TOKEN },
+      });
+      if (!sync.ok) throw new Error('catalog sync: HTTP ' + sync.status);
+    }
+    if (res && !res.ok) throw new Error(`daily check: /ready answered ${res.status}`);
   },
 } satisfies ExportedHandler<Env>;
