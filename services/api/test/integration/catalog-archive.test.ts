@@ -6,6 +6,7 @@ import { parseMerchant } from '../../src/modules/catalog/sources/merchant.ts';
 import { searchCatalog } from '../../src/modules/catalog/service.ts';
 import { parseFashionQuery } from '../../src/modules/catalog/query.ts';
 import { validGtin } from '../../src/modules/catalog/write.ts';
+import { sql } from 'kysely';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -26,6 +27,15 @@ it('searches real archive records and rejects historical purchase links', async 
   const res = await t.app.inject({ method: 'GET', url: '/v1/catalog/search?scope=archive&q=Nike%20Shox%20R4', headers: auth });
   const item = res.json().items[0];
   expect(item).toMatchObject({ brand: 'Nike', historical: true, season: '2000', reference: '2002.163a, b', availability: 'unknown', price: null, image: null });
+  await sql`insert into catalog_semantics(key,model,embedding)
+    select semantic_key,'test',array_fill(1, array[768])::vector from catalog_products where id=${item.id}
+    on conflict do nothing`.execute(db);
+  const related = await searchCatalog(db, { scope: 'archive', q: 'Nike Shox', semantic: true }, 24, {
+    embedText: async () => {
+      throw new Error('Should reuse indexed vectors');
+    },
+  });
+  expect(related.items[0]?.id).toBe(item.id);
   expect((await searchCatalog(db, { scope: 'current', q: 'Nike Shox' }, 24)).items).toHaveLength(0);
   expect((await t.app.inject({ method: 'POST', url: '/v1/shopping/outbound', headers: auth, payload: { product: { id: item.id, kind: 'catalog' } } })).statusCode).toBe(404);
   expect((await t.app.inject({ method: 'POST', url: '/internal/catalog/sync' })).statusCode).toBe(404);

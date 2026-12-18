@@ -185,7 +185,7 @@ export function importedSummary(row: Selectable<ImportedProducts>, freshnessHour
   };
 }
 
-export async function searchCatalog(db: Database | Tx, input: CatalogSearchQuery, freshnessHours: number, vision?: VisionClient): Promise<Paginated<ProductSummaryDto>> {
+export async function searchCatalog(db: Database | Tx, input: CatalogSearchQuery, freshnessHours: number, vision?: Pick<VisionClient, 'embedText'>): Promise<Paginated<ProductSummaryDto>> {
   const { q, text, raw } = parseFashionQuery(input);
   const limit = Math.min(Math.max(q.limit ?? 30, 1), 100);
   const offset = Math.max(0, Math.min(1000000, Number.parseInt(q.cursor ?? '0', 10) || 0));
@@ -195,10 +195,31 @@ export async function searchCatalog(db: Database | Tx, input: CatalogSearchQuery
   const terms = sql`plainto_tsquery('spanish',immutable_unaccent(${text}))`;
   let rank = sql<number>`ts_rank(p.search_document,${terms}) + case when ${exact} then 5 else 0 end + case when lower(p.brand)=lower(${raw}) then 2 else 0 end`;
   if (q.semantic && text && vision) {
-    const { model, embeddings } = await vision.embedText([text]);
-    const v = toVectorLiteral(embeddings[0]!);
+    // Relevance feedback: use the centroid of indexed examples before starting
+    // Vision. Keep model spaces separate and only use visible examples.
+    const material: Record<string, string> = { lana: 'wool', algodon: 'cotton', lino: 'linen', seda: 'silk', cuero: 'leather' };
+    const translated = text.replace(/\b(lana|algodon|lino|seda|cuero)\b/g, (w) => material[w]!);
+    const alternate = sql`plainto_tsquery('spanish', immutable_unaccent(${translated}))`;
+    const seed = query
+      .clearSelect()
+      .innerJoin('catalog_semantics as s', 's.key', 'p.semantic_key')
+      .select(['s.model', 's.embedding'])
+      .where(sql<boolean>`p.search_document @@ (${terms} || ${alternate})`)
+      .orderBy(sql`ts_rank(p.search_document,${terms} || ${alternate})`, 'desc')
+      .orderBy('p.id')
+      .limit(48);
+    const centroid = await db
+      .selectFrom(seed.as('examples'))
+      .select(['model', sql<string>`avg(embedding)::text`.as('vector')])
+      .groupBy('model')
+      .orderBy(sql`count(*)`, 'desc')
+      .orderBy('model')
+      .executeTakeFirst();
+    const inferred = centroid ? null : await vision.embedText([text]);
+    const v = centroid?.vector ?? toVectorLiteral(inferred!.embeddings[0]!);
+    const model = centroid?.model ?? inferred!.model;
     query = query.innerJoin('catalog_semantics as sem', 'sem.key', 'p.semantic_key').where('sem.model', '=', model);
-    rank = sql<number>`1-(sem.embedding <=> ${v}::vector)`;
+    rank = sql<number>`1-(sem.embedding <=> ${v}::vector) + ${rank} + case when p.search_document @@ (${terms} || ${alternate}) then 1 else 0 end`;
   } else if (text) {
     const fuzzy = text.length >= 4 && !/\d/.test(text) ? sql<boolean>`(${text} <% p.title or ${text} <% p.brand)` : sql<boolean>`false`;
     query = query.where(sql<boolean>`(${exact} or p.search_document @@ ${terms} or ${fuzzy})`);

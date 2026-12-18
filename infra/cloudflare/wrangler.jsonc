@@ -116,7 +116,7 @@
         // Testers get every Premium feature while there is no RevenueCat key; the spend caps below still apply.
         "BILLING_ENFORCED": "false",
         "SENTRY_ENVIRONMENT": "staging",
-        "API_INSTANCE": "catalog-v1",
+        "API_INSTANCE": "catalog-v2",
         // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
         "IMAGEGEN_MLX_COST_CENTS": "0.9",
         "IMAGEGEN_MLX_LABEL": "DressIt IA",

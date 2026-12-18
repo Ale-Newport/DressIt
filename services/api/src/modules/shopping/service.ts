@@ -28,7 +28,7 @@ import {
   type EngineGarment,
 } from '@dressit/stylist-engine';
 import type { AppContext } from '../../context.ts';
-import type { Tx } from '../../db/index.ts';
+import { parseVector, type Tx } from '../../db/index.ts';
 import { badRequest, notFound } from '../../lib/errors.ts';
 import { engineDuration } from '../../lib/metrics.ts';
 import { catalogBase, catalogDto, catalogSize, getCatalogProduct, importedSummary, nearestProducts, type CatalogRow } from '../catalog/service.ts';
@@ -264,17 +264,20 @@ export async function visualSearch(app: AppContext, trx: Tx, body: { imageId: st
   if (!size) return { results: [], searchedProducts: 0, sources: [], message: 'Todavía no hay fotografías de catálogo indexadas.' };
   const img = await loadImageBytes(app, trx, body.imageId);
   const original = await trx.selectFrom('garment_images').select('sha256').where('id', '=', body.imageId).executeTakeFirstOrThrow();
-  const { embedding, model } = await app.vision.embedImage(img.body, img.mime, { segment: true });
-  const near = await nearestProducts(trx, embedding, Math.min(body.limit ?? 20, 50), body.category, model);
   const identical = await trx
     .selectFrom('product_embeddings as e')
     .innerJoin('catalog_products as p', 'p.id', 'e.product_id')
-    .select('e.product_id')
+    .select(['e.product_id', 'e.embedding', 'e.model'])
     .where('e.image_sha256', '=', original.sha256)
     .where(sql<boolean>`(p.is_active or p.archive_until>now())`)
     .$if(!!body.category, (q) => q.where('p.category', '=', body.category!))
     .limit(10)
     .execute();
+  const known = identical[0];
+  const { embedding, model } = known
+    ? { embedding: parseVector(known.embedding)!, model: known.model }
+    : await app.vision.embedImage(img.body, img.mime, { segment: true });
+  const near = await nearestProducts(trx, embedding, Math.min(body.limit ?? 20, 50), body.category, model);
   const same = new Set(identical.map((i) => i.product_id));
   const candidates = [...identical.map((i) => ({ id: i.product_id, cos: 1 })), ...near.filter((n) => !same.has(n.id))].slice(0, body.limit ?? 20);
   if (!candidates.length) return { results: [], searchedProducts: size, sources: [], message: 'Sin coincidencias para esta categoría.' };
