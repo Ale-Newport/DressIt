@@ -154,7 +154,7 @@ export default {
     category: 'Categoría (opcional)',
     search: 'Buscar parecidos',
     uploading: 'Subiendo foto… {{percent}} %',
-    searching: 'Buscando parecidos…',
+    searching: 'Buscando parecidos… La primera búsqueda por foto puede tardar unos minutos.',
     newPhoto: 'Otra foto',
     results: 'Resultados',
     similar: 'Parecido',
@@ -166,7 +166,7 @@ export default {
     emptyTitle: 'Sin resultados parecidos',
     emptyBody: 'No hemos encontrado productos parecidos en los catálogos conectados.',
     cameraDenied: 'Sin permiso de cámara. Actívalo en Ajustes o elige una foto de la galería.',
-    disclaimer: 'Los resultados son parecidos visualmente; no significa que sea la misma prenda salvo que se indique «Exacto».',
+    disclaimer: '«Misma fotografía» indica que el archivo coincide. Comprueba la referencia y la variante para identificar la prenda.',
   },
   retailers: {
     title: 'Tiendas e integraciones',

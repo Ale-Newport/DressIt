@@ -23,6 +23,9 @@ import { invalidateWardrobe } from './garments';
 
 export type ProductRef = { kind: 'catalog' | 'imported'; id: string };
 
+// The Cloudflare vision service may need a cold start before its first embedding.
+const EMBEDDING_TIMEOUT_MS = 430_000;
+
 export function useRetailers() {
   return useQuery({ queryKey: qk.retailers, queryFn: () => api.get<RetailerIntegrationDto[]>('/v1/retailers'), staleTime: 30 * 60_000 });
 }
@@ -31,7 +34,10 @@ export function useCatalogSearch(query: CatalogSearchQuery, enabled = true) {
   return useInfiniteQuery({
     queryKey: qk.catalog.search(query),
     queryFn: ({ pageParam, signal }) =>
-      api.get<Paginated<ProductSummaryDto>>('/v1/catalog/search', { ...query, limit: query.limit ?? 30, cursor: pageParam ?? undefined }, { signal }),
+      api.get<Paginated<ProductSummaryDto>>('/v1/catalog/search', { ...query, limit: query.limit ?? 30, cursor: pageParam ?? undefined }, {
+        signal,
+        timeoutMs: query.semantic ? EMBEDDING_TIMEOUT_MS : undefined,
+      }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled,
@@ -70,7 +76,7 @@ export function useSimulation(req: SimulationRequest | null) {
 
 export function useVisualSearch() {
   return useMutation({
-    mutationFn: (body: VisualSearchRequest) => api.post<VisualSearchResponse>('/v1/shopping/visual-search', body, { timeoutMs: 45_000 }),
+    mutationFn: (body: VisualSearchRequest) => api.post<VisualSearchResponse>('/v1/shopping/visual-search', body, { timeoutMs: EMBEDDING_TIMEOUT_MS }),
   });
 }
 

@@ -277,6 +277,11 @@ export default function CatalogSearchScreen() {
         <ErrorState error={search.error} onRetry={() => search.refetch()} />
       ) : (
         <View style={styles.list}>
+          {filters.semantic && debouncedQ ? (
+            <Text variant="small" tone="muted" accessibilityLiveRegion="polite">
+              Buscando por significado… La primera consulta puede tardar unos minutos. Quita el filtro para buscar solo por texto.
+            </Text>
+          ) : null}
           <SkeletonGrid columns={2} items={6} testID="shop-search-loading" />
         </View>
       )}
