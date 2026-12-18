@@ -117,8 +117,9 @@ export const RETAILERS: RetailerDef[] = [
   inditex('pullandbear', 'Pull&Bear', 'pullandbear.com'),
   inditex('bershka', 'Bershka', 'bershka.com', [
     affiliate('tradedoubler', {
-      requires: 'Localizar «Bershka ES» en Tradedoubler y solicitarlo. El programa equivalente de EE. UU. marca las apps móviles como «condicionales».',
-      notes: 'Un agregador de terceros lista «Bershka ES» en Tradedoubler; no verificado en el directorio oficial.',
+      programId: '302404',
+      requires: 'Aprobación de Bershka ES en Tradedoubler para app móvil y acceso al catálogo de productos.',
+      notes: 'El programa español condiciona el uso en apps. El ID de programa no es el ID del catálogo. https://directory.tradedoubler.com/en/programs/302404-Bershka-ES',
     }),
   ]),
   inditex('massimodutti', 'Massimo Dutti', 'massimodutti.com', [
@@ -162,7 +163,7 @@ export const RETAILERS: RetailerDef[] = [
       blocked('HTTP 429, Vercel Security Checkpoint; publica microdatos schema.org en lugar de JSON-LD'),
       pageCapture,
       affiliate('rakuten', {
-        requires: 'Aprobación en el programa de Mango en Rakuten Advertising (su página oficial de afiliados remite a Rakuten) y su MID en RAKUTEN_ADVERTISERS.',
+        requires: 'Aprobación en el programa de Mango en Rakuten Advertising (su página oficial de afiliados remite a Rakuten) y permiso de catálogo para apps. RAKUTEN_ADVERTISERS admite mango=auto o el MID aprobado.',
         notes: 'Programa exclusivo en Rakuten Advertising. Que Mango exponga su catálogo a publishers en España está por confirmar con Rakuten/Mango.',
       }),
     ],

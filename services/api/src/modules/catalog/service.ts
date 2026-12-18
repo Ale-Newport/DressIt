@@ -222,7 +222,13 @@ export async function searchCatalog(db: Database | Tx, input: CatalogSearchQuery
     rank = sql<number>`1-(sem.embedding <=> ${v}::vector) + ${rank} + case when p.search_document @@ (${terms} || ${alternate}) then 1 else 0 end`;
   } else if (text) {
     const fuzzy = text.length >= 4 && !/\d/.test(text) ? sql<boolean>`(${text} <% p.title or ${text} <% p.brand)` : sql<boolean>`false`;
-    query = query.where(sql<boolean>`(${exact} or p.search_document @@ ${terms} or ${fuzzy})`);
+    // A retailer can be known even when the publisher feed omits the brand.
+    // Match store and item together without claiming the store manufactured it.
+    const shops = RETAILERS.filter((r) => text.includes(r.name.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, ''))).map((r) => r.id);
+    const storeMatch = shops.length
+      ? sql<boolean>`(p.retailer_id in (${sql.join(shops)}) and (p.search_document || to_tsvector('spanish',immutable_unaccent(r.name))) @@ ${terms})`
+      : sql<boolean>`false`;
+    query = query.where(sql<boolean>`(${exact} or p.search_document @@ ${terms} or ${fuzzy} or ${storeMatch})`);
   }
   if (q.gender) query = query.where('p.audience', '=', q.gender);
   if (q.season) query = query.where('p.season', 'ilike', '%' + q.season.replace(/[%_]/g, '') + '%');

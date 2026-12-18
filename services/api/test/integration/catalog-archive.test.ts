@@ -75,6 +75,10 @@ it('retains permitted history, avoids phantom changes and merges GTIN offers', a
     });
   expect((await run('mango')).ok).toBe(true);
   await run('mango');
+  const byStore = await searchCatalog(db, { q: 'camisa Mango', scope: 'current' }, 24);
+  expect(byStore.items).toHaveLength(1);
+  expect(byStore.items[0]).toMatchObject({ retailer: { id: 'mango' }, brand: null });
+  expect((await searchCatalog(db, { brand: 'Mango', scope: 'current' }, 24)).items).toHaveLength(0);
   await run('adidas', products.slice(0, 1));
   const found = await searchCatalog(db, { q: '4006381333931' }, 24);
   expect(found.items).toHaveLength(1);

@@ -14,6 +14,7 @@
  *  - Errors: 400 missing token, 403 invalid token, PF_xxx codes as HTTP 400. No search rate limit is
  *    documented; we stay polite at one request per second.
  */
+import { RETAILERS } from '../../retail/registry.ts';
 import { RateLimitedClient, defaultHttpDeps, type HttpDeps } from './http.ts';
 import { availabilityToStock, currencyOf, httpUrl, parseMapping, priceToCents, type CatalogSource, type FeedProduct, type IngestJob } from './types.ts';
 
@@ -43,7 +44,7 @@ function toIso(v: unknown): string | null {
 
 export function mapTradedoublerProduct(product: Obj, feedId?: string): FeedProduct | null {
   const offers = arr(product.offers);
-  const offer = offers.find((o) => feedId !== undefined && String(o.feedId) === feedId) ?? offers[0];
+  const offer = feedId === undefined ? offers[0] : offers.find((o) => String(o.feedId) === feedId);
   if (!offer) return null;
   const name = str(product.name);
   const tracked = httpUrl(offer.productUrl);
@@ -104,6 +105,30 @@ export async function fetchTradedoublerFeed(client: RateLimitedClient, token: st
   return { products: [...seen.values()], warnings, ...(total > seen.size ? {incomplete:true} : {}) };
 }
 
+// productFeeds lists the feeds assigned to the publisher token. An app grant is
+// still required, so discovery is opt-in for each approved retailer.
+async function discoverFeed(client: RateLimitedClient, token: string, retailerId: string, images: boolean) {
+  const store = RETAILERS.find((r) => r.id === retailerId);
+  const program = store?.integrations.find((i) => i.provider === 'tradedoubler')?.programId;
+  if (!program) throw new Error('Tradedoubler: programa español sin verificar');
+  const response = await client.request('https://api.tradedoubler.com/1.0/productFeeds.json?token=' + encodeURIComponent(token), { headers: { Accept: 'application/json' } });
+  const feeds = arr(obj(await response.json()).feeds);
+  const ids = new Set<string>();
+  for (const feed of feeds) {
+    if (feed.active !== true || feed.visible !== true || feed.currencyISOCode !== 'EUR' || feed.languageISOCode !== 'es') continue;
+    if (!arr(feed.programs).some((p) => String(p.programId) === program)) continue;
+    if (/^[1-9][0-9]*$/.test(String(feed.feedId))) ids.add(String(feed.feedId));
+  }
+  // Never select a random subset (e.g. women's or outlet) as a full snapshot.
+  if (ids.size !== 1) throw new Error('Tradedoubler: sin catálogo único ES autorizado para el programa ' + program);
+  const data = await fetchTradedoublerFeed(client, token, [...ids][0]!);
+  for (const p of data.products) {
+    if (p.currency !== 'EUR') throw new Error('Tradedoubler: divisa de producto inesperada');
+    if (!images) p.imageUrls = [];
+  }
+  return data;
+}
+
 export interface TradedoublerEnv {
   TRADEDOUBLER_PRODUCTS_TOKEN?: string | undefined;
   TRADEDOUBLER_FEEDS?: string | undefined;
@@ -135,7 +160,9 @@ export function tradedoublerSource(env: TradedoublerEnv, deps: HttpDeps = defaul
         provenance: 'api',
         retailerId,
         label: `tradedoubler:fid=${feedId}`,
-        fetch: () => fetchTradedoublerFeed(client, env.TRADEDOUBLER_PRODUCTS_TOKEN!, feedId),
+        fetch: () => feedId === 'auto' || feedId === 'auto+images'
+          ? discoverFeed(client, env.TRADEDOUBLER_PRODUCTS_TOKEN!, retailerId, feedId === 'auto+images')
+          : fetchTradedoublerFeed(client, env.TRADEDOUBLER_PRODUCTS_TOKEN!, feedId),
       }));
     },
   };

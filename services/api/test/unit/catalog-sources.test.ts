@@ -283,3 +283,72 @@ describe('affiliate commission never reaches ranking', () => {
     expect(productScore.toString()).not.toMatch(/commission|comisi[oó]n/i);
   });
 });
+
+describe('Spanish app catalog discovery with explicit grants', () => {
+  const feed = { feedId: 777, active: true, visible: true, currencyISOCode: 'EUR', languageISOCode: 'es', programs: [{ programId: 302404 }] };
+  const td = { TRADEDOUBLER_PRODUCTS_TOKEN: 'one+two', TRADEDOUBLER_FEEDS: 'bershka=auto' };
+  it('uses only the feed for the Spanish programme, never another offer or unlicensed photos', async () => {
+    const { deps, calls } = mockHttp((url) => url.includes('productFeeds')
+      ? json({ feeds: [feed, { ...feed, feedId: 778, currencyISOCode: 'GBP' }, { ...feed, feedId: 779, programs: [{ programId: 358628 }] }] })
+      : new Response(fx(url.includes(';page=0;') ? 'tradedoubler-page-0.json' : 'tradedoubler-page-1.json')));
+    const [job] = await tradedoublerSource(td, deps).jobs();
+    const result = await job!.fetch();
+    expect(calls[0]!.url).toBe('https://api.tradedoubler.com/1.0/productFeeds.json?token=one%2Btwo');
+    expect(calls[1]!.url).toContain(';fid=777;');
+    expect(result.products).toHaveLength(3);
+    expect(result.products.flatMap((p) => p.imageUrls)).toEqual([]);
+    expect(mapTradedoublerProduct(JSON.parse(fx('tradedoubler-page-0.json')).products[0], '778')).toBeNull();
+  });
+  it('stops on missing, hidden or ambiguous feeds and never starts on token alone', async () => {
+    for (const feeds of [[], [{ ...feed, visible: false }], [{ ...feed, active: false }], [feed, { ...feed, feedId: 888 }]]) {
+      const { deps, calls } = mockHttp(() => json({ feeds }));
+      expect(await tradedoublerSource({ TRADEDOUBLER_PRODUCTS_TOKEN: 'token' }, deps).jobs()).toEqual([]);
+      const [job] = await tradedoublerSource(td, deps).jobs();
+      await expect(job!.fetch()).rejects.toThrow(/sin catálogo único/);
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  const rk = { RAKUTEN_CLIENT_ID: 'cid', RAKUTEN_CLIENT_SECRET: 'sec', RAKUTEN_ACCOUNT_ID: '3456', RAKUTEN_ADVERTISERS: 'mango=auto' };
+  const partner = { status: 'active', advertiser: { id: 99001, name: 'MANGO ES', status: 'active' } };
+  const advertiser = { id: 99001, url: 'https://shop.mango.com/es/es', features: { product_feed: true } };
+  it('checks active Spanish partnerships, verifies the domain, and gets fresh credentials on the next daily run', async () => {
+    const { deps, calls } = mockHttp((url) => {
+      if (url.endsWith('/token')) return json({ access_token: 'ACCESS' });
+      if (url.includes('/partnerships?')) {
+        const page = Number(new URL(url).searchParams.get('page'));
+        const other = { ...partner, advertiser: { ...partner.advertiser, name: 'Mango US', id: 123 } };
+        return json({ metadata: { page, limit: 1, total: 2 }, partnerships: [page === 1 ? other : partner] });
+      }
+      if (url.endsWith('/advertisers/99001')) return json({ advertiser });
+      return new Response(fx(url.includes('pagenumber=1') ? 'rakuten-page-1.xml' : 'rakuten-page-2.xml'));
+    });
+    const source = rakutenSource(rk, deps);
+    for (let run = 0; run < 2; run++) {
+      const [job] = await source.jobs();
+      const result = await job!.fetch();
+      expect(result.products).toHaveLength(3);
+      expect(result.products.flatMap((p) => p.imageUrls)).toEqual([]);
+    }
+    expect(calls.filter((c) => c.url.endsWith('/token'))).toHaveLength(2);
+    expect(calls[4]!.url).toContain('mid=99001');
+  });
+  it('refuses pending, ambiguous, unrelated and feedless advertisers before product search', async () => {
+    for (const scenario of [
+      { partners: [{ ...partner, status: 'pending' }], advertiser },
+      { partners: [partner, { ...partner, advertiser: { ...partner.advertiser, id: 123 } }], advertiser },
+      { partners: [partner], advertiser: { ...advertiser, url: 'https://mango.com.example.test' } },
+      { partners: [partner], advertiser: { ...advertiser, features: { product_feed: false } } },
+    ]) {
+      const { deps, calls } = mockHttp((url) => {
+        if (url.endsWith('/token')) return json({ access_token: 'ACCESS' });
+        if (url.includes('/partnerships?')) return json({ metadata: { page: 1, limit: 100, total: scenario.partners.length }, partnerships: scenario.partners });
+        return json({ advertiser: scenario.advertiser });
+      });
+      const [job] = await rakutenSource(rk, deps).jobs();
+      await expect(job!.fetch()).rejects.toThrow(/Rakuten/);
+      expect(calls.some((c) => c.url.includes('productsearch'))).toBe(false);
+    }
+    expect(() => parseRakutenProductSearch(fx('rakuten-page-1.xml'), '1')).toThrow(/anunciante/);
+  });
+});
