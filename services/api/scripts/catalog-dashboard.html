@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DressIt · Cobertura de catálogo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f8f7f3;
+      color: #202723;
+      margin: auto;
+      padding: clamp(16px, 4vw, 64px);
+      font: 15px/1.45 system-ui;
+      max-width: 1600px;
+    }
+    h1 {
+      font: clamp(32px, 5vw, 60px)/1.08 Georgia;
+      margin: 12px 0;
+    }
+    header {
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #31594d;
+    }
+    section,
+    form {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 24px 0;
+    }
+    section div {
+      flex: 1;
+      min-width: 134px;
+      padding: 16px;
+      background: #e2ebe5;
+      border-radius: 12px;
+    }
+    b {
+      display: block;
+      font: 32px Georgia;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      background: white;
+      text-align: left;
+      font-size: 14px;
+    }
+    th,
+    td {
+      padding: 14px;
+      border-bottom: 1px solid #e8e6df;
+      vertical-align: top;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #23463b;
+      color: white;
+      font-weight: 500;
+      z-index: 1;
+    }
+    td:first-child {
+      min-width: 184px;
+      font-weight: 600;
+    }
+    td:nth-child(6) {
+      min-width: 210px;
+    }
+    td:nth-child(7) {
+      min-width: 210px;
+    }
+    main {
+      max-height: 62vh;
+      overflow: auto;
+      border-radius: 12px;
+    }
+    input,
+    select,
+    button,
+    a {
+      font: inherit;
+      background: white;
+      border: 1px solid #c4ccc5;
+      border-radius: 8px;
+      color: inherit;
+      padding: 10px;
+    }
+    input {
+      flex: 1;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    small {
+      display: block;
+      color: #526058;
+      font-weight: 400;
+    }
+    details {
+      max-width: 350px;
+    }
+    summary {
+      cursor: pointer;
+    }
+  </style>
+  <header>DressIt · Operaciones</header>
+  <h1>Cobertura del catálogo</h1>
+  <p id="updated"></p>
+  <p>Las fechas son discontinuas. Una atribución de museo puede corresponder a un taller, diseñador o fabricante. Las vías comerciales están pendientes de confirmación.</p>
+  <section id="metrics"></section>
+  <form onsubmit="return false;">
+    <input id="query" type="search" placeholder="Buscar por nombre, fecha, dominio o fuente" aria-label="Buscar" />
+    <select id="role" aria-label="Grupo">
+      <option value="">Todos los grupos</option>
+      <option>Marca prioritaria</option>
+      <option>Distribuidor</option>
+      <option>Otra atribución</option>
+    </select>
+    <select id="status" aria-label="Estado">
+      <option value="">Todos los estados</option>
+      <option>Con fichas</option>
+      <option>Con fotos</option>
+      <option>Activos</option>
+      <option>Pendiente</option>
+    </select>
+    <button type="reset">Limpiar</button><a href="coverage-es.csv" download>CSV completo</a>
+  </form>
+  <p id="counter" aria-live="polite"></p>
+  <main>
+    <table>
+      <thead>
+        <tr>
+          <th>Nombre</th>
+          <th>Estado</th>
+          <th>Activos</th>
+          <th>Archivo</th>
+          <th>Fotos</th>
+          <th>Fuente y permiso</th>
+          <th>Fechas documentadas</th>
+          <th>Última carga UTC</th>
+          <th>Vía candidata</th>
+          <th>Evidencia de selección</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </main>
+  <script id="snapshot" type="application/json">
+    __ROWS__
+  </script>
+  <script>
+    const rows = JSON.parse(document.getElementById('snapshot').textContent);
+    const el = (id) => document.getElementById(id);
+    const norm = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const fmt = (n) => Number(n).toLocaleString('es-ES');
+    const append = (parent, tag, s = '') => {
+      const child = document.createElement(tag);
+      child.textContent = s;
+      parent.append(child);
+      return child;
+    };
+    el('updated').textContent =
+      'Instantánea de la base de datos · Última carga ' +
+      rows
+        .map((r) => r[10])
+        .filter((x) => x !== '—')
+        .sort()
+        .at(-1);
+    function render() {
+      const matches = rows.filter(
+        (r) =>
+          (!el('role').value || r[1] === el('role').value) &&
+          [true, +r[5] + +r[6] > 0, +r[7] > 0, +r[5] > 0, r[11] === 'Pendiente'][el('status').selectedIndex] &&
+          norm(r.join(' ')).includes(norm(el('query').value)),
+      );
+      const sum = (i) => matches.reduce((n, r) => n + Number(r[i]), 0);
+      el('metrics').replaceChildren();
+      for (const [label, value] of [
+        ['Fichas activas', sum(5)],
+        ['Fichas de archivo', sum(6)],
+        ['Fichas con foto', sum(7)],
+        ['Prioritarias con datos', new Set(matches.filter((r) => r[1] === 'Marca prioritaria' && r[4] !== '—').map((r) => r[0])).size],
+      ]) {
+        const box = append(el('metrics'), 'div');
+        append(box, 'b', fmt(value));
+        box.append(label);
+      }
+      el('counter').textContent = fmt(matches.length) + ' filas · una por atribución y fuente';
+      const body = document.querySelector('tbody');
+      body.replaceChildren();
+      for (const r of matches) {
+        const row = append(body, 'tr'),
+          td = (s) => append(row, 'td', s);
+        append(td(r[0]), 'small', r[1]);
+        td(r[11]);
+        td(r[5]);
+        td(r[6]);
+        td(r[7]);
+        append(td(r[4]), 'small', r[9]);
+        if (r[8].length > 70) {
+          const more = append(td(), 'details');
+          append(more, 'summary', r[8].split(' | ').length + ' fechas');
+          more.append(r[8]);
+        } else td(r[8]);
+        td(r[10]);
+        append(td(r[2]), 'small', r[3]);
+        td(r[12]);
+      }
+    }
+    document.querySelector('form').oninput = render;
+    document.querySelector('form').onreset = () => setTimeout(render);
+    render();
+  </script>
+</html>
