@@ -58,8 +58,8 @@ Women'secret.
      **no** «cupones» ni «cashback»).
    - Espacio promocional: la URL de la web y, si existen, las de las tiendas de apps.
    - Pega el texto del Paso 0.
-   - Awin cobra un **pequeño depósito** que devuelve con el primer pago de comisiones (cláusula 7.1 de sus
-     condiciones en español; importe de 1 € según su ayuda, fuente secundaria).
+   - Las [preguntas frecuentes de Awin](https://www.awin.com/es/faq) indican que el alta es gratuita.
+     Si el formulario muestra un cargo o depósito, detener el alta antes de pagar.
    - Plazo: Awin indicaba como objetivo **24 h laborables** para revisar altas (página de 2019; puede
      haber cambiado).
 2. **Solicita los programas**: en *Anunciantes → Directorio* busca cada tienda por nombre o ID y pulsa
@@ -112,14 +112,14 @@ Dutti ES aparecen en Rakuten según fuentes secundarias (compruébalo dentro).
      Application*. Copia el **client id** y el **client secret**.
    - **ID de cuenta (SID)**: tu número de cuenta de publisher (se pide también al generar un token en esa
      misma página).
-   - **MID** de cada tienda: el ID del anunciante, visible en la ficha del programa en el panel.
+   - Para un programa español aprobado, el modo `auto` consulta [Partnerships](https://developers.rakutenadvertising.com/guides/partnerships) y [Advertisers](https://developers.rakutenadvertising.com/guides/advertisers). Exige un único socio activo con nombre de tienda y sufijo ES, Spain o España, dominio oficial y catálogo habilitado. Si el nombre es distinto, verifica el identificador MID en el panel antes de configurarlo manualmente.
 4. **Pégalos en `.env`**:
 
    ```dotenv
    RAKUTEN_CLIENT_ID=...
    RAKUTEN_CLIENT_SECRET=...
    RAKUTEN_ACCOUNT_ID=tu-SID
-   RAKUTEN_ADVERTISERS=mango=MID_DE_MANGO,asos=MID_DE_ASOS
+   RAKUTEN_ADVERTISERS=mango=auto
    ```
 
    Limitación documentada: esta API no da marca, disponibilidad ni tallas; la app las muestra como
@@ -127,31 +127,28 @@ Dutti ES aparecen en Rakuten según fuentes secundarias (compruébalo dentro).
 
 ---
 
-## Paso 3. Tradedoubler — Bershka (por confirmar) y otros
+## Paso 3. Tradedoubler y Bershka España
 
-**Tiendas:** Bershka ES (fuente secundaria), Intimissimi/Tezenis (secundaria). **Desigual ES está en
-Tradedoubler pero prohíbe apps móviles**: no lo solicites como app.
+[El programa español de Bershka](https://directory.tradedoubler.com/en/programs/302404-Bershka-ES)
+tiene el identificador **302404**. La publicación en aplicaciones móviles requiere permiso específico.
+Desigual ES prohíbe ese uso en Tradedoubler.
 
-1. **Alta**: https://publishers.tradedoubler.com/es/publishers/signup/ (enlazada desde
-   https://www.tradedoubler.com/es). Plazo: no publicado.
-2. Busca y solicita **Bershka ES**; lee si acepta apps (el programa de Bershka EE. UU. las marca como
-   «condicionales»).
-3. **Cuando te aprueben**: *Account → Manage tokens* → copia el token del sistema **PRODUCTS**
-   (40 caracteres).
-4. Averigua el **ID del feed** de la tienda. La forma oficial es pedir la lista de tus feeds (pon tu
-   token donde indica):
-
-   ```bash
-   curl "https://api.tradedoubler.com/1.0/productFeeds.json?token=TU_TOKEN"
-   ```
-
-   Cada feed trae `feedId`, `name` y `programs`.
-5. **Pégalos en `.env`**:
+1. [Alta de publisher](https://publishers.tradedoubler.com/es/publishers/signup/) y solicitud al programa español.
+2. Una vez autorizada la app y el catálogo, el token PRODUCTS de Account → Manage tokens permite consultar
+   [productFeeds](https://dev.tradedoubler.com/products/publisher/). El conector busca un único catálogo
+   activo y visible en castellano y euros que incluya el programa autorizado. Si hay varios, revisa su alcance
+   antes de seleccionar un `feedId`. El identificador de programa no sirve como `feedId`.
+3. Configuración tras la aprobación comercial
 
    ```dotenv
    TRADEDOUBLER_PRODUCTS_TOKEN=...
-   TRADEDOUBLER_FEEDS=bershka=FEED_ID
+   TRADEDOUBLER_FEEDS=bershka=auto
    ```
+
+   En Rakuten y Tradedoubler, `auto` excluye fotos. Solo se puede usar `auto+images` con autorización
+   para exhibición, armario y procesamiento visual. Los identificadores numéricos configurados manualmente
+   conservan el comportamiento previo e incluyen fotos. Las dos redes requieren comprobar los permisos
+   antes de activar una tienda. La mera posesión de un token no habilita ningún programa de estas dos redes.
 
    Limitación documentada: la búsqueda devuelve como máximo 1.000 productos por feed; la ingesta avisa si
    el feed es mayor.
@@ -219,8 +216,8 @@ Tradedoubler pero prohíbe apps móviles**: no lo solicites como app.
 
 ## Paso 7. Acuerdos directos con marcas (Inditex, H&M, Mango, El Corte Inglés…)
 
-Para Zara y el resto de Inditex, El Corte Inglés/Sfera, H&M y Uniqlo **no hay hoy ninguna vía de
-afiliación ni API pública**. Lo único legítimo es pedirlo. Canales oficiales encontrados:
+Para Zara y Pull&Bear no se ha podido verificar una vía pública de acceso al catálogo español para apps.
+Los [borradores de solicitud](solicitudes-comerciales/README.md) cubren el grupo Inditex, Mango y Bershka ES.
 
 - **Inditex**: `inditexinfo@inditex.com` (contacto general de https://www.inditex.com/itxcomweb/es/en/info/contact-us).
   No hay canal específico de partners o de API.

@@ -46,7 +46,7 @@ secundaria (agregadores como affi.io, fragmentos de buscador): es una pista, **n
 | Zara | Ninguna abierta. API de Inditex despublicada [V]; «Zara Ambassadors» es solo por invitación para creadores [S] | — | — | Contacto institucional con Inditex (plantilla en la guía) |
 | Pull&Bear · Oysho · Zara Home | Ninguna encontrada para España [S] | — | — | Contacto con Inditex |
 | Stradivarius | Programa ES de Awin cerrado; abiertos en FR, IT, DE, PT [S] | — | — | Contacto con Inditex |
-| Bershka | «Bershka ES» en Tradedoubler [S]. El de EE. UU. marca las apps como «condicionales» [V] | Products API de Tradedoubler [V] | ✅ `tradedoubler` | Alta en Tradedoubler, localizar el programa, confirmar que acepta apps |
+| Bershka | [Bershka ES 302404](https://directory.tradedoubler.com/en/programs/302404-Bershka-ES) en Tradedoubler [V]. Apps móviles condicionadas | Products API de Tradedoubler [V] | ✅ `tradedoubler` | Aprobación para app y acceso al catálogo español |
 | Massimo Dutti | «Massimo Dutti ES» en Rakuten [S] | Product Search API de Rakuten [V] | ✅ `rakuten` | Comprobarlo en el panel de Rakuten y solicitarlo |
 | Lefties | **Awin «Lefties ES» (25103), activo** [V]; menciona «catálogo de productos optimizado para afiliados» | Feeds de Awin [V] | ✅ `awin_feed` / `awin_enhanced` | Solicitar el programa en Awin |
 | El Corte Inglés · Sfera | Programa de Awin 13075 **inactivo** [V]; solo «Ticketing ECI» (13034), que no es moda | — | — | Esperar reapertura; contacto directo |
@@ -187,7 +187,7 @@ https://ui.awin.com/merchant-profile/37166 ·
 https://ui.awin.com/merchant-profile/13075 (inactivo, 404) ·
 https://ui.awin.com/merchant-profile/6771 (inactivo, 404) ·
 https://directory.tradedoubler.com/en/programs/261390-Desigual-ES ·
-https://directory.tradedoubler.com/en/programs/358628-Bershka-US ·
+https://directory.tradedoubler.com/en/programs/302404-Bershka-ES ·
 https://www.tradetracker.com/es/campaigns/moda-y-joyas-22/desigual-es-18521/ ·
 https://shop.mango.com/es/es/affiliate (verificada en la investigación anterior del mismo día; hoy devolvió 429) ·
 https://www.nike.com/fi/help/a/nike-affiliate-programme ·
