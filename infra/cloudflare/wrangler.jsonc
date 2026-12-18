@@ -113,7 +113,8 @@
         "VISION_PRELOAD": "all",
             "APPLE_TEAM_ID": "SM3MGV3PY8",
         "APPLE_CLIENT_ID": "com.alejandronewport.dressit",
-        "BILLING_ENFORCED": "true",
+        // Testers get every Premium feature while there is no RevenueCat key; the spend caps below still apply.
+        "BILLING_ENFORCED": "false",
         "SENTRY_ENVIRONMENT": "staging",
         // Spend cap on AI generation: ~0.9 cents per studio photo (docs/costes-nube.md); 5000 = 50 $/month.
         "IMAGEGEN_MLX_COST_CENTS": "0.9",

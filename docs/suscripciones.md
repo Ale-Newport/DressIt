@@ -41,7 +41,9 @@ StoreKit a través de RevenueCat. Sin productos configurados no se ofrece ningun
   margen.
 - Las compras de sandbox (TestFlight, revisión de App Store) se aceptan y se guardan marcadas como
   `SANDBOX`. Se pueden rechazar con `REVENUECAT_ACCEPT_SANDBOX=false`.
-- `BILLING_ENFORCED=true` solo en la nube. En un servidor de desarrollo todo está abierto.
+- `BILLING_ENFORCED=true` en producción. En staging (TestFlight) está en `false` desde el 18-12-2026 para que los
+  testers usen las funciones Premium mientras no haya RevenueCat: tampoco hay cupos por usuario, solo los topes de
+  gasto ([costes-nube.md §4](costes-nube.md)). En un servidor de desarrollo todo está abierto.
 
 ## Respuestas de la API
 
