@@ -85,7 +85,7 @@ export function tradedoublerPageUrl(token: string, feedId: string, page: number,
 }
 
 /** Downloads every page the API allows (max 1,000 products per search, as documented). */
-export async function fetchTradedoublerFeed(client: RateLimitedClient, token: string, feedId: string): Promise<{ products: FeedProduct[]; warnings: string[] }> {
+export async function fetchTradedoublerFeed(client: RateLimitedClient, token: string, feedId: string): Promise<{ products: FeedProduct[]; warnings: string[]; incomplete?: boolean }> {
   const seen = new Map<string, FeedProduct>();
   const warnings: string[] = [];
   let total = 0;
@@ -101,7 +101,7 @@ export async function fetchTradedoublerFeed(client: RateLimitedClient, token: st
     if (seen.size === before || seen.size >= Math.min(total, TRADEDOUBLER_MAX_RESULTS)) break;
   }
   if (total > TRADEDOUBLER_MAX_RESULTS) warnings.push(`El feed ${feedId} tiene ${total} productos y la API de búsqueda solo devuelve ${TRADEDOUBLER_MAX_RESULTS} por consulta; se han ingerido ${seen.size}.`);
-  return { products: [...seen.values()], warnings };
+  return { products: [...seen.values()], warnings, ...(total > seen.size ? {incomplete:true} : {}) };
 }
 
 export interface TradedoublerEnv {

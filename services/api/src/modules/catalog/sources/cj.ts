@@ -65,7 +65,7 @@ export function mapCjProduct(p: Obj): FeedProduct | null {
   };
 }
 
-export async function fetchCjAdvertiser(client: RateLimitedClient, token: string, companyId: string, pid: string, advertiserId: string): Promise<{ products: FeedProduct[]; warnings: string[] }> {
+export async function fetchCjAdvertiser(client: RateLimitedClient, token: string, companyId: string, pid: string, advertiserId: string): Promise<{ products: FeedProduct[]; warnings: string[]; incomplete?: boolean }> {
   const products: FeedProduct[] = [];
   const warnings: string[] = [];
   let total = 0;
@@ -91,7 +91,7 @@ export async function fetchCjAdvertiser(client: RateLimitedClient, token: string
     if (offset >= total) break;
   }
   if (total > CJ_MAX_OFFSET) warnings.push(`El anunciante ${advertiserId} tiene ${total} productos; la consulta shoppingProducts pagina por offset hasta ${CJ_MAX_OFFSET}.`);
-  return { products: groupVariants(products), warnings };
+  return { products: groupVariants(products), warnings, ...(total > products.length ? {incomplete:true} : {}) };
 }
 
 export interface CjEnv {

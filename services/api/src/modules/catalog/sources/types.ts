@@ -7,6 +7,11 @@
  */
 
 export interface FeedProduct {
+  season?: string | null;
+  collection?: string | null;
+  gender?: string | null;
+  reference?: string | null;
+  variants?: Array<{ label: string | null; available: boolean | null; sku: string; gtin: string | null }>;
   retailerHint: string;
   externalId: string;
   title: string;
@@ -31,10 +36,12 @@ export interface FeedProduct {
 }
 
 export type Provenance = 'feed' | 'api';
-export type SourceProvider = 'awin' | 'rakuten' | 'tradedoubler' | 'cj';
+export type SourceProvider = 'awin' | 'rakuten' | 'tradedoubler' | 'cj' | 'merchant';
 export type SourceStatus = 'pending_credentials' | 'configured' | 'error' | 'operational' | 'unsupported';
 
 export interface IngestJob {
+  archiveDays?: number;
+  partial?: boolean;
   sourceId: string;
   provider: SourceProvider;
   /** Value stored in affiliate_links.network. */
@@ -43,7 +50,7 @@ export interface IngestJob {
   retailerId: string;
   /** Description safe to store/log (never contains secrets). */
   label: string;
-  fetch(): Promise<{ products: FeedProduct[]; warnings: string[] }>;
+  fetch(): Promise<{ products: FeedProduct[]; warnings: string[]; incomplete?: boolean }>;
 }
 
 export interface RetailerSourceStatus {
@@ -84,7 +91,15 @@ export function parseMapping(raw: string | undefined): Map<string, string> {
 /** "15.00 GBP", "617.28", 49.9, "49,90 EUR" → cents (positive only). */
 export function priceToCents(v: unknown): number | null {
   if (v === null || v === undefined || v === '') return null;
-  const n = typeof v === 'number' ? v : Number.parseFloat(String(v).trim().replace(/[^\d.,-]/g, '').replace(',', '.'));
+  const n =
+    typeof v === 'number'
+      ? v
+      : Number.parseFloat(
+          String(v)
+            .trim()
+            .replace(/[^\d.,-]/g, '')
+            .replace(',', '.'),
+        );
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
 }
 
@@ -96,7 +111,10 @@ export function currencyOf(v: unknown, fallback = 'EUR'): string {
 /** Normalises availability strings from different specs to a boolean (null = unknown). */
 export function availabilityToStock(v: unknown): boolean | null {
   if (v === null || v === undefined) return null;
-  const s = String(v).trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const s = String(v)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
   if (['instock', 'yes', 'true', '1', 'available', 'disponible', 'enstock'].includes(s)) return true;
   if (['outofstock', 'no', 'false', '0', 'soldout', 'agotado', 'discontinued'].includes(s)) return false;
   return null;
@@ -124,13 +142,15 @@ export function groupVariants(products: FeedProduct[]): FeedProduct[] {
       out.push(p);
       continue;
     }
+    const variants = (p.sizes.length ? p.sizes : [{ label: null, available: p.inStock }]).map((s) => ({ ...s, sku: p.externalId, gtin: p.gtin }));
     const g = byGroup.get(p.groupId);
     if (!g) {
-      const first: FeedProduct = { ...p, externalId: p.groupId, sizes: [...p.sizes], imageUrls: [...p.imageUrls] };
+      const first: FeedProduct = { ...p, variants, externalId: p.groupId, sizes: [...p.sizes], imageUrls: [...p.imageUrls] };
       byGroup.set(p.groupId, first);
       out.push(first);
       continue;
     }
+    g.variants!.push(...variants);
     for (const s of p.sizes) if (!g.sizes.some((x) => x.label === s.label)) g.sizes.push(s);
     for (const u of p.imageUrls) if (!g.imageUrls.includes(u)) g.imageUrls.push(u);
     if (p.priceCents !== null && (g.priceCents === null || p.priceCents < g.priceCents)) {

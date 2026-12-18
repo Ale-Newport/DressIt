@@ -27,7 +27,8 @@ import { recommend, todayIn } from '../outfits/service.ts';
 import { garmentSelect } from '../wardrobe/service.ts';
 import { toGarmentDto, type GarmentRow } from '../wardrobe/mappers.ts';
 import { searchCatalog } from '../catalog/service.ts';
-import { gaps, productToCandidate } from '../shopping/service.ts';
+import { spain } from '../catalog/brands.ts';
+import { gaps, productToCandidate, rankSearch } from '../shopping/service.ts';
 import { createTrip } from '../trips/service.ts';
 import { colorFamilyFromText } from '@dressit/shared';
 
@@ -265,27 +266,55 @@ export async function handleMessage(app: AppContext, trx: Tx, userId: string, te
   }
 
   // 2. Shopping: product search in authorised catalogs
-  const ruleShopping = /encuentra|busca|b[uú]scame|quiero comprar|d[oó]nde comprar/.test(t);
+  const ruleShopping = /encuentra|encontrar|busca|b[uú]scame|quiero comprar|d[oó]nde comprar/.test(t);
   if (ruleShopping || d.kind === 'shopping') {
     if (!ruleShopping) usedDevice = true;
-    const guess = inferSubcategory(t)?.subcategory ?? d.subcategory;
+    const target = t.split(/que combin|para combinar/)[0]!;
+    const guess = inferSubcategory(target)?.subcategory ?? d.subcategory;
     const color = colorFamilyFromText(t) ?? d.color;
     const maxMatch = /(?:menos de|m[aá]ximo|hasta)\s*(\d{1,4})\s*(?:€|euros)/.exec(t);
     const maxPrice = maxMatch ? Number(maxMatch[1]) : d.maxPrice;
     if ((!inferSubcategory(t) && guess) || (!colorFamilyFromText(t) && color) || (!maxMatch && maxPrice)) usedDevice = true;
-    const query = { subcategory: guess ?? undefined, color: color ?? undefined, maxPrice: maxPrice ?? undefined, inStock: true, limit: 30 };
+    const historical = /antigu[ao]|descatalogad|ya no venden|temporada pasada/.test(t);
+    const brand = spain.find((b) => !b.distributor && (' ' + fold(t).replace(/[.,?!]/g, ' ') + ' ').includes(' ' + fold(b.name) + ' '))?.name;
+    const query = {
+      subcategory: guess ?? undefined,
+      brand,
+      season: historical ? t.match(/\b(?:19|20)\d{2}\b/)?.[0] : undefined,
+      scope: historical ? ('archive' as const) : ('current' as const),
+      color: color ?? undefined,
+      maxPrice: maxPrice ?? undefined,
+      inStock: !historical,
+      limit: 30,
+    };
     toolCalls.push({ name: 'search_catalog', args: query });
     const res = await searchCatalog(trx, query, app.cfg.PRICE_FRESHNESS_HOURS);
     if (!res.items.length) {
-      const total = await trx.selectFrom('catalog_products').select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst();
+      const total = await trx
+        .selectFrom('catalog_products')
+        .select((eb) => eb.fn.countAll<number>().as('n'))
+        .executeTakeFirst();
       return {
-        reply: Number(total?.n ?? 0) === 0 ? 'Todavía no hay catálogos de tiendas autorizados conectados, así que no puedo buscar productos reales. Puedes pegar el enlace de un producto que te guste y te digo cómo combina con tu ropa.' : 'No he encontrado productos que cumplan esos criterios en los catálogos conectados.',
+        reply:
+          Number(total?.n ?? 0) === 0
+            ? 'Todavía no hay catálogos de tiendas autorizados conectados, así que no puedo buscar productos reales. Puedes pegar el enlace de un producto que te guste y te digo cómo combina con tu ropa.'
+            : 'No he encontrado productos que cumplan esos criterios en los catálogos conectados.',
         cards: [{ type: 'products', products: [], emptyReason: 'Sin resultados en catálogos autorizados.' }],
         toolCalls,
       };
     }
-    const ranked = res.items.filter((p) => productToCandidate(p).garment).slice(0, 8);
-    return { reply: `He encontrado ${res.items.length} producto${res.items.length === 1 ? '' : 's'} en catálogos autorizados${maxPrice ? ` por menos de ${maxPrice} €` : ''}. Pulsa «Ver cómo combinarlo» para simularlo con tu armario.`, cards: [{ type: 'products', products: ranked, emptyReason: null }], toolCalls };
+    if (historical)
+      return {
+        reply: 'Estas fichas de archivo documentan prendas anteriores. No hay venta confirmada.',
+        cards: [{ type: 'products', products: res.items.slice(0, 8), emptyReason: null }],
+        toolCalls,
+      };
+    const ranked = (await rankSearch(trx, userId, res.items, /parecid|similar/.test(t))).filter((p) => productToCandidate(p).garment).slice(0, 8);
+    return {
+      reply: `He encontrado ${res.items.length} producto${res.items.length === 1 ? '' : 's'} en catálogos autorizados${maxPrice ? ` por menos de ${maxPrice} €` : ''}. Pulsa «Ver cómo combinarlo» para simularlo con tu armario.`,
+      cards: [{ type: 'products', products: ranked, emptyReason: null }],
+      toolCalls,
+    };
   }
 
   // 3. What to buy / wardrobe gaps

@@ -183,6 +183,7 @@ export function mapAwinEnhanced(line: Obj): FeedProduct | null {
     retailerHint: str(meta.advertiser_name) ?? str(meta.advertiser_id) ?? '',
     externalId: id,
     title,
+    season: str(f.season), collection: str(f.collection), reference: str(f.mpn) ?? id, gender: str(f.gender),
     brand: str(f.brand),
     description: str(f.description)?.slice(0, 1000) ?? null,
     category: productType ?? str(f.google_product_category),
@@ -203,7 +204,7 @@ export function mapAwinEnhanced(line: Obj): FeedProduct | null {
 }
 
 /** Parses an Enhanced JSONL download; throws if the last line is Awin's error object (incomplete download). */
-export function parseAwinEnhancedJsonl(text: string): { products: FeedProduct[]; warnings: string[] } {
+export function parseAwinEnhancedJsonl(text: string): { products: FeedProduct[]; warnings: string[]; incomplete?: boolean } {
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
   const warnings: string[] = [];
   const last = lines.at(-1);
@@ -228,7 +229,7 @@ export function parseAwinEnhancedJsonl(text: string): { products: FeedProduct[];
     }
   }
   if (bad) warnings.push(`${bad} línea(s) sin los campos mínimos (id, title, link) se ignoraron`);
-  return { products: groupVariants(products), warnings };
+  return { products: groupVariants(products), warnings, ...(bad > 0 ? {incomplete:true} : {}) };
 }
 
 // --- Sources ---------------------------------------------------------------------------------

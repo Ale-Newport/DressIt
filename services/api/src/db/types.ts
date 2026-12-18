@@ -63,6 +63,9 @@ export interface AuthIdentities {
   failed_attempts: Generated<number>;
   id: Generated<string>;
   locked_until: Timestamp | null;
+  /**
+   * argon2id
+   */
   password_hash: string | null;
   provider: string;
   subject: string;
@@ -78,14 +81,6 @@ export interface AuthSessions {
   revoked_at: Timestamp | null;
   rotated_at: Timestamp | null;
   user_agent: string | null;
-  user_id: string;
-}
-
-export interface PasswordResetCodes {
-  attempts: Generated<number>;
-  code_hash: string;
-  created_at: Generated<Timestamp>;
-  expires_at: Timestamp;
   user_id: string;
 }
 
@@ -108,6 +103,13 @@ export interface AvatarProfiles {
   face_image_id: string | null;
   updated_at: Generated<Timestamp>;
   user_id: string;
+}
+
+export interface BillingEvents {
+  id: string;
+  received_at: Generated<Timestamp>;
+  type: string;
+  user_id: string | null;
 }
 
 export interface CalendarEvents {
@@ -155,18 +157,23 @@ export interface CatalogPhotoJobs {
 }
 
 export interface CatalogProducts {
+  archive_until: Timestamp | null;
   audience: string | null;
   brand: string | null;
   category: string | null;
+  collection: string | null;
   color_family: string | null;
   color_hexes: Generated<string[]>;
   color_name: string | null;
+  composition: string | null;
+  content_hash: string | null;
   currency: Generated<string>;
   data_quality: Generated<Numeric>;
   description: string | null;
   external_id: string;
   first_seen_at: Generated<Timestamp>;
   id: Generated<string>;
+  identity_key: string | null;
   integration_id: string | null;
   is_active: Generated<boolean>;
   is_sponsored: Generated<boolean>;
@@ -176,11 +183,22 @@ export interface CatalogProducts {
   materials: Generated<string[]>;
   product_url: string;
   raw: Json | null;
+  reference: string | null;
   retailer_id: string;
+  retired_at: Timestamp | null;
+  search_document: Generated<string | null>;
   search_text: Generated<string | null>;
+  season: string | null;
+  semantic_key: Generated<string | null>;
   styles: Generated<string[]>;
   subcategory: string | null;
   title: string;
+}
+
+export interface CatalogSemantics {
+  embedding: string;
+  key: string;
+  model: string;
 }
 
 export interface CatalogSyncRuns {
@@ -457,6 +475,14 @@ export interface OutfitUsageHistory {
   worn_on: string;
 }
 
+export interface PasswordResetCodes {
+  attempts: Generated<number>;
+  code_hash: string;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  user_id: string;
+}
+
 export interface ProductAvailability {
   availability: string;
   id: Generated<Int8>;
@@ -469,6 +495,7 @@ export interface ProductAvailability {
 export interface ProductEmbeddings {
   created_at: Generated<Timestamp>;
   embedding: string;
+  image_sha256: string | null;
   image_url: string | null;
   model: string;
   product_id: string;
@@ -495,6 +522,7 @@ export interface ProductPrices {
 }
 
 export interface ProductVariants {
+  available: boolean | null;
   color_name: string | null;
   external_variant_id: string;
   gtin: string | null;
@@ -587,6 +615,18 @@ export interface StyleProfiles {
   style_weights: Generated<Json>;
   updated_at: Generated<Timestamp>;
   user_id: string;
+}
+
+export interface Subscriptions {
+  active: Generated<boolean>;
+  entitlement: Generated<string>;
+  environment: Generated<string>;
+  expires_at: Timestamp | null;
+  product_id: string | null;
+  store: string | null;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  will_renew: boolean | null;
 }
 
 export interface Tags {
@@ -718,38 +758,19 @@ export interface Wishlists {
   user_id: string;
 }
 
-export interface BillingEvents {
-  id: string;
-  received_at: Generated<Timestamp>;
-  type: string;
-  user_id: string | null;
-}
-
-export interface Subscriptions {
-  active: Generated<boolean>;
-  entitlement: Generated<string>;
-  environment: Generated<string>;
-  expires_at: Timestamp | null;
-  product_id: string | null;
-  store: string | null;
-  updated_at: Generated<Timestamp>;
-  user_id: string;
-  will_renew: boolean | null;
-}
-
 export interface DB {
   affiliate_links: AffiliateLinks;
   assistant_messages: AssistantMessages;
   audit_events: AuditEvents;
   auth_identities: AuthIdentities;
   auth_sessions: AuthSessions;
-  password_reset_codes: PasswordResetCodes;
   avatar_bases: AvatarBases;
-  billing_events: BillingEvents;
   avatar_profiles: AvatarProfiles;
+  billing_events: BillingEvents;
   calendar_events: CalendarEvents;
   catalog_photo_jobs: CatalogPhotoJobs;
   catalog_products: CatalogProducts;
+  catalog_semantics: CatalogSemantics;
   catalog_sync_runs: CatalogSyncRuns;
   consents: Consents;
   external_api_usage: ExternalApiUsage;
@@ -769,6 +790,7 @@ export interface DB {
   outfit_ratings: OutfitRatings;
   outfit_usage_history: OutfitUsageHistory;
   outfits: Outfits;
+  password_reset_codes: PasswordResetCodes;
   product_availability: ProductAvailability;
   product_embeddings: ProductEmbeddings;
   product_images: ProductImages;
@@ -780,12 +802,12 @@ export interface DB {
   retailers: Retailers;
   shopping_recommendations: ShoppingRecommendations;
   style_profiles: StyleProfiles;
+  subscriptions: Subscriptions;
   tags: Tags;
   trip_items: TripItems;
   trips: Trips;
   tryon_cache: TryonCache;
   user_preferences: UserPreferences;
-  subscriptions: Subscriptions;
   users: Users;
   visual_search_cache: VisualSearchCache;
   wardrobe_spaces: WardrobeSpaces;

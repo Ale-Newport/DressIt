@@ -486,7 +486,11 @@ describe('catalogue photo: one garment per photo, the same one for the crop, the
     // The beanie's crop keeps the beanie's name, and the coat's preview is not its studio photo.
     expect(visionState.analyses).toEqual([{ mode: 'single' }]);
     expect(det.predicted.vlm?.name).toBe(beanie.name);
-    expect(await previewOf(det.id)).toBeNull();
+    // Since 3349d5c the final generation can already have published its own preview.
+    // The discarded express preview (the coat) must never be attached to the beanie.
+    const preview = await previewOf(det.id);
+    if (preview !== null) expect(preview).toMatchObject({ name: beanie.name, model: 'fake-packshot' });
+    expect(catalogState.mlxEditPrompts![0]).toMatch(/beige trench coat/);
   });
 
   it('keeps the vision service’s cut-out when it is the kind of garment the quick look named', async () => {

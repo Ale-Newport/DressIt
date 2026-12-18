@@ -1,3 +1,4 @@
+import {syncCatalog} from './modules/catalog/sync.ts';
 import { flushSentry, initSentry, reportError } from './lib/sentry.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -88,7 +89,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   const opsToken = cfg.METRICS_TOKEN ? createHash('sha256').update(`Bearer ${cfg.METRICS_TOKEN}`).digest() : null;
   app.addHook('onRequest', async (req) => {
     const route = req.routeOptions.url ?? '';
-    if (route !== '/metrics' && route !== '/docs' && !route.startsWith('/docs/')) return;
+    if (route !== '/internal/catalog' && route !== '/metrics' && route !== '/docs' && !route.startsWith('/docs/')) return;
     if (opsToken && timingSafeEqual(opsToken, createHash('sha256').update(req.headers.authorization ?? '').digest())) return;
     const viaInternet = req.headers['cf-connecting-ip'] !== undefined || req.headers['cf-ray'] !== undefined;
     if (cfg.NODE_ENV === 'production' || viaInternet) throw new AppError(404, 'not_found', 'Ruta no encontrada.');
@@ -147,6 +148,34 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     checks.storage = ctx.storage.kind;
     return reply.status(checks.database === 'ok' ? 200 : 503).send({ status: checks.database === 'ok' ? 'ok' : 'degraded', checks });
   });
+  let syncing = false;
+  app.post('/internal/catalog/sync', async (req, reply) => {
+    const digest = (s: string) => createHash('sha256').update(s).digest();
+    if (!cfg.CATALOG_SYNC_TOKEN || !timingSafeEqual(digest(req.headers.authorization ?? ''), digest('Bearer ' + cfg.CATALOG_SYNC_TOKEN)))
+      throw new AppError(404, 'not_found', 'Ruta no encontrada.');
+    if (syncing) return reply.status(409).send({ busy: true });
+    syncing = true;
+    try {
+      const report = await syncCatalog(ctx);
+      if (report.failures.length) req.log.error(report, 'Fuentes de catálogo con errores');
+      return reply.status(report.failures.length ? 503 : 200).send(report);
+    } finally {
+      syncing = false;
+    }
+  });
+  app.get('/internal/catalog', async () => ({
+    runs: await ctx.db
+      .selectFrom('catalog_sync_runs')
+      .select(['status', 'started_at', 'finished_at', 'integration_id', 'stats'])
+      .orderBy('started_at', 'desc')
+      .limit(100)
+      .execute(),
+    coverage: (
+      await pool.query(`select brand,retailer_id,count(*) filter(where is_active) as current,count(*) filter(where not is_active) as archived,
+      max(last_seen_at) as last_seen,count(e.product_id) as images_indexed from catalog_products p left join product_embeddings e on e.product_id=p.id
+      where p.is_active or p.archive_until>now() group by brand,retailer_id order by brand`)
+    ).rows,
+  }));
   app.get('/metrics', async (_req, reply) => reply.type(registry.contentType).send(await registry.metrics()));
 
   await routes(app, ctx, requireAuth);

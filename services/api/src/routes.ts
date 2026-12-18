@@ -840,6 +840,19 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
       };
     });
   });
+  app.get('/v1/catalog/suggestions', authed, async (req) => {
+    const { q } = parse(z.object({ q: z.string().max(60).default('') }), req.query);
+    return ctx.db
+      .selectFrom('catalog_products')
+      .select(['brand', (eb) => eb.fn.countAll().as('count')])
+      .where((eb) => eb.or([eb('is_active', '=', true), eb('archive_until', '>', new Date())]))
+      .where('brand', 'ilike', q.replace(/[%_]/g, '') + '%')
+      .groupBy('brand')
+      .orderBy('count', 'desc')
+      .orderBy('brand')
+      .limit(12)
+      .execute();
+  });
   app.get('/v1/catalog/search', authed, async (req) =>
     catalog.searchCatalog(
       ctx.db,
@@ -855,7 +868,13 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
           size: z.string().max(10).optional(),
           minPrice: z.coerce.number().min(0).optional(),
           maxPrice: z.coerce.number().min(0).optional(),
-          inStock: z.coerce.boolean().optional(),
+          scope: z.enum(['current', 'archive', 'all']).optional(),
+          gender: z.string().max(30).optional(),
+          season: z.string().max(60).optional(),
+          collection: z.string().max(100).optional(),
+          semantic: z.stringbool().optional(),
+          withImage: z.stringbool().optional(),
+          inStock: z.stringbool().optional(),
           sort: z.enum(['relevance', 'price_asc', 'price_desc', 'newest', 'discount']).optional(),
           cursor: z.string().max(12).optional(),
           limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -863,6 +882,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
         req.query,
       ),
       ctx.cfg.PRICE_FRESHNESS_HOURS,
+      ctx.vision,
     ),
   );
   app.get('/v1/catalog/products/:id', authed, async (req) => catalog.getCatalogProduct(ctx.db, parse(uuid, (req.params as { id: string }).id), ctx.cfg.PRICE_FRESHNESS_HOURS));

@@ -84,7 +84,7 @@ export async function rakutenAccessToken(client: RateLimitedClient, env: Rakuten
   return json.access_token;
 }
 
-export async function fetchRakutenAdvertiser(client: RateLimitedClient, accessToken: string, mid: string): Promise<{ products: FeedProduct[]; warnings: string[] }> {
+export async function fetchRakutenAdvertiser(client: RateLimitedClient, accessToken: string, mid: string): Promise<{ products: FeedProduct[]; warnings: string[]; incomplete?: boolean }> {
   const products = new Map<string, FeedProduct>();
   const warnings: string[] = [];
   let totalPages = 1;
@@ -102,7 +102,7 @@ export async function fetchRakutenAdvertiser(client: RateLimitedClient, accessTo
   }
   if (totalPages > maxPages || totalMatches > RAKUTEN_MAX_RESULTS) warnings.push(`El anunciante ${mid} tiene más productos de los que la API devuelve (${RAKUTEN_MAX_RESULTS} como máximo); se han ingerido ${products.size}.`);
   warnings.push('Rakuten Product Search no documenta marca, disponibilidad ni tallas: se muestran como desconocidas.');
-  return { products: [...products.values()], warnings };
+  return { products: [...products.values()], warnings, ...(totalMatches > products.size || totalPages > maxPages ? {incomplete:true} : {}) };
 }
 
 export function rakutenSource(env: RakutenEnv, deps: HttpDeps = defaultHttpDeps): CatalogSource {

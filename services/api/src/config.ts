@@ -226,6 +226,8 @@ const schema = z.object({
   LINK_IMPORT_TIMEOUT_MS: z.coerce.number().default(10_000),
   LINK_IMPORT_MAX_BYTES: z.coerce.number().default(3_000_000),
   PRICE_FRESHNESS_HOURS: z.coerce.number().default(24),
+  CATALOG_FEEDS: z.string().optional(),
+  CATALOG_SYNC_TOKEN: z.string().min(32).optional(),
   AWIN_PUBLISHER_ID: z.string().optional(),
   AWIN_PRODUCTDATA_API_KEY: z.string().optional(),
   AWIN_FEED_URLS: z.string().optional(),

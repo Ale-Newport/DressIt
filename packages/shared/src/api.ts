@@ -850,6 +850,14 @@ export interface CatalogSourceStatusDto {
 }
 
 export interface ProductSummaryDto {
+  historical?: boolean;
+  reference?: string | null;
+  season?: string | null;
+  collection?: string | null;
+  composition?: string | null;
+  materials?: string[];
+  otherStores?: Array<{id:string;name:string}>;
+
   id: string;
   kind: 'catalog' | 'imported';
   retailer: RetailerSummaryDto;
@@ -875,6 +883,12 @@ export interface ProductSummaryDto {
 }
 
 export interface CatalogSearchQuery {
+  scope?: 'all'|'current'|'archive';
+  season?: string;
+  collection?: string;
+  gender?: string;
+  semantic?: boolean;
+  withImage?: boolean;
   q?: string;
   retailer?: string;
   brand?: string;

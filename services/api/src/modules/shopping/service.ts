@@ -1,3 +1,5 @@
+import { sql } from 'kysely';
+import { webUrl } from '../catalog/write.ts';
 import {
   COLOR_FAMILIES,
   getOccasion,
@@ -76,6 +78,7 @@ export function productToCandidate(p: ProductSummaryDto, embedding: number[] | n
       category: sub.category,
       subcategory: sub.id,
       colors: [{ hex: fam?.hex ?? '#8c8c8c', share: 1, family: fam?.id ?? 'gris' }],
+      materials: p.materials,
       pattern: 'liso',
       isCandidate: true,
       embedding,
@@ -254,18 +257,48 @@ export async function simulate(app: AppContext, trx: Tx, userId: string, body: {
 }
 
 export async function visualSearch(app: AppContext, trx: Tx, body: { imageId: string; category?: string; limit?: number }): Promise<VisualSearchResponse> {
-  const size = await catalogSize(trx);
-  if (size === 0) return { results: [], searchedProducts: 0, sources: [], message: NO_CATALOG };
+  const count = await sql<{
+    n: number;
+  }>`select count(*)::int n from product_embeddings e join catalog_products p on p.id=e.product_id where p.is_active or p.archive_until>now()`.execute(trx);
+  const size = count.rows[0]!.n;
+  if (!size) return { results: [], searchedProducts: 0, sources: [], message: 'Todavía no hay fotografías de catálogo indexadas.' };
   const img = await loadImageBytes(app, trx, body.imageId);
-  const { embedding } = await app.vision.embedImage(img.body, img.mime, { segment: true });
-  const near = await nearestProducts(trx, embedding, Math.min(body.limit ?? 20, 50), body.category);
-  if (!near.length) return { results: [], searchedProducts: size, sources: [], message: 'Los productos del catálogo aún no tienen análisis visual. Ejecuta la ingesta de catálogo con el servicio de visión activo.' };
-  const rows = (await catalogBase(trx).where('p.id', 'in', near.map((n) => n.id)).execute()) as CatalogRow[];
+  const original = await trx.selectFrom('garment_images').select('sha256').where('id', '=', body.imageId).executeTakeFirstOrThrow();
+  const { embedding, model } = await app.vision.embedImage(img.body, img.mime, { segment: true });
+  const near = await nearestProducts(trx, embedding, Math.min(body.limit ?? 20, 50), body.category, model);
+  const identical = await trx
+    .selectFrom('product_embeddings as e')
+    .innerJoin('catalog_products as p', 'p.id', 'e.product_id')
+    .select('e.product_id')
+    .where('e.image_sha256', '=', original.sha256)
+    .where(sql<boolean>`(p.is_active or p.archive_until>now())`)
+    .$if(!!body.category, (q) => q.where('p.category', '=', body.category!))
+    .limit(10)
+    .execute();
+  const same = new Set(identical.map((i) => i.product_id));
+  const candidates = [...identical.map((i) => ({ id: i.product_id, cos: 1 })), ...near.filter((n) => !same.has(n.id))].slice(0, body.limit ?? 20);
+  if (!candidates.length) return { results: [], searchedProducts: size, sources: [], message: 'Sin coincidencias para esta categoría.' };
+  const rows = (await catalogBase(trx, 'all')
+    .where(
+      'p.id',
+      'in',
+      candidates.map((n) => n.id),
+    )
+    .execute()) as CatalogRow[];
   const byId = new Map(rows.map((r) => [r.id, catalogDto(r, app.cfg.PRICE_FRESHNESS_HOURS)]));
-  const results = near
+  const results = candidates
     .filter((n) => byId.has(n.id) && n.cos >= 0.5)
-    .map((n) => ({ product: byId.get(n.id)!, similarity: Math.round(n.cos * 1000) / 1000, match: 'similar' as const }));
-  return { results, searchedProducts: size, sources: [...new Set(results.map((r) => r.product.retailer.name))], message: results.length ? 'Resultados visualmente parecidos: no son necesariamente el mismo producto.' : 'No hemos encontrado productos parecidos en los catálogos conectados.' };
+    .map((n) => ({ product: byId.get(n.id)!, similarity: Math.round(n.cos * 1000) / 1000, match: same.has(n.id) ? ('exact' as const) : ('similar' as const) }));
+  return {
+    results,
+    searchedProducts: size,
+    sources: [...new Set(results.map((r) => r.product.retailer.name))],
+    message: same.size
+      ? 'La misma fotografía aparece en el catálogo. Comprueba la referencia y la variante.'
+      : results.length
+        ? 'Resultados visualmente parecidos: no son necesariamente el mismo producto.'
+        : 'No hemos encontrado productos parecidos en los catálogos conectados.',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -332,13 +365,64 @@ export async function wishlistOwned(app: AppContext, trx: Tx, userId: string, id
     garmentId = await createGarment(
       trx,
       userId,
-      { ...body.overrides, name: body.overrides?.name ?? p.title, subcategory, brand: body.overrides?.brand ?? p.brand, size: body.size ?? null, colors: body.overrides?.colors ?? (fam ? [{ hex: fam.hex }] : undefined), purchaseDate: body.purchaseDate ?? null, purchasePriceCents: body.purchasePriceCents ?? p.price?.cents ?? null, imageId: body.imageId ?? null },
+      {
+        materials: p.materials,
+        notes: [p.reference, p.season, p.composition].filter(Boolean).join(' · ').slice(0, 1000) || null,
+        ...body.overrides,
+        name: body.overrides?.name ?? p.title,
+        subcategory,
+        brand: body.overrides?.brand ?? p.brand,
+        size: body.size ?? null,
+        colors: body.overrides?.colors ?? (fam ? [{ hex: fam.hex }] : undefined),
+        purchaseDate: body.purchaseDate ?? null,
+        purchasePriceCents: body.purchasePriceCents ?? (p.historical ? null : (p.price?.cents ?? null)),
+        imageId: body.imageId ?? null,
+      },
       { source: 'link', sourceUrl: p.productUrl, catalogProductId: p.id, attributeSource: `retailer:${p.retailer.id}` },
     );
-    await trx.insertInto('purchases').values({ user_id: userId, garment_id: garmentId, catalog_product_id: p.id, retailer_id: p.retailer.id, purchased_on: body.purchaseDate ?? null, price_cents: body.purchasePriceCents ?? p.price?.cents ?? null, size_label: body.size ?? null, source: 'wishlist' }).execute();
+    if (!body.imageId && p.image) {
+      const photo = await trx
+        .insertInto('garment_images')
+        .values({
+          user_id: userId,
+          garment_id: garmentId,
+          kind: 'product_reference',
+          license: 'retailer_link_preview',
+          source_url: p.image.url,
+          attribution: p.image.attribution,
+          storage_key: '',
+          mime: 'image/*',
+          sha256: sql`encode(digest(${p.image.url}::text,'sha256'),'hex')`,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await trx.updateTable('garments').set({ primary_image_id: photo.id }).where('id', '=', garmentId).execute();
+    }
+    await trx
+      .insertInto('purchases')
+      .values({
+        user_id: userId,
+        garment_id: garmentId,
+        catalog_product_id: p.id,
+        retailer_id: p.retailer.id,
+        purchased_on: body.purchaseDate ?? null,
+        price_cents: body.purchasePriceCents ?? (p.historical ? null : (p.price?.cents ?? null)),
+        size_label: body.size ?? null,
+        source: 'wishlist',
+      })
+      .execute();
   }
   await trx.deleteFrom('wishlist_items').where('id', '=', id).execute();
-  await trx.insertInto('recommendation_events').values({ user_id: userId, kind: 'purchase_confirmed', garment_id: garmentId, product_ref: item.catalog_product_id ? `catalog:${item.catalog_product_id}` : `imported:${item.imported_product_id}`, context: '{}' }).execute();
+  await trx
+    .insertInto('recommendation_events')
+    .values({
+      user_id: userId,
+      kind: 'purchase_confirmed',
+      garment_id: garmentId,
+      product_ref: item.catalog_product_id ? `catalog:${item.catalog_product_id}` : `imported:${item.imported_product_id}`,
+      context: '{}',
+    })
+    .execute();
   return garmentId;
 }
 
@@ -346,7 +430,7 @@ export async function outbound(app: AppContext, trx: Tx, userId: string, ref: { 
   let url: string;
   let isAffiliate = false;
   if (ref.kind === 'catalog') {
-    const p = await trx.selectFrom('catalog_products').select(['product_url']).where('id', '=', ref.id).executeTakeFirst();
+    const p = await trx.selectFrom('catalog_products').select(['product_url']).where('is_active', '=', true).where('id', '=', ref.id).executeTakeFirst();
     if (!p) throw notFound('Producto');
     const aff = await trx.selectFrom('affiliate_links').select('url').where('product_id', '=', ref.id).executeTakeFirst();
     url = aff?.url ?? p.product_url;
@@ -355,6 +439,44 @@ export async function outbound(app: AppContext, trx: Tx, userId: string, ref: { 
     const row = await getImported(trx, ref.id);
     url = row.canonical_url ?? row.url;
   }
-  await trx.insertInto('recommendation_events').values({ user_id: userId, kind: 'product_click', product_ref: `${ref.kind}:${ref.id}`, context: JSON.stringify({ context: context ?? null, affiliate: isAffiliate }) }).execute();
-  return { url, isAffiliate, disclosure: isAffiliate ? 'Enlace de afiliado: si compras, DressIt puede recibir una comisión sin coste para ti. No influye en el orden de las recomendaciones.' : null };
+  if (!webUrl(url)) throw badRequest('Enlace no válido');
+  await trx
+    .insertInto('recommendation_events')
+    .values({ user_id: userId, kind: 'product_click', product_ref: `${ref.kind}:${ref.id}`, context: JSON.stringify({ context: context ?? null, affiliate: isAffiliate }) })
+    .execute();
+  return {
+    url,
+    isAffiliate,
+    disclosure: isAffiliate ? 'Enlace de afiliado: si compras, DressIt puede recibir una comisión sin coste para ti. No influye en el orden de las recomendaciones.' : null,
+  };
+}
+
+/** Rerank a bounded set of matching offers with the same wardrobe and preferences as Discover. */
+export async function rankSearch(trx: Tx, userId: string, items: ProductSummaryDto[], similar = false) {
+  const wardrobe = await loadEngineWardrobe(trx, { statuses: ['available', 'laundry', 'stored', 'lent'] });
+  const { contexts, profile, prefs, date } = await shoppingContexts(trx, userId);
+  const history = await loadHistory(trx, date);
+  return items
+    .map((p, index) => {
+      const { garment } = productToCandidate(p);
+      if (!garment) return { p, score: -1 };
+      const ev = evaluateCandidate(wardrobe, garment, contexts.slice(0, 2), profile, history, { perContext: 3 });
+      const likeness = findSimilarOwned(wardrobe, garment, 1)[0]?.similarity ?? 0;
+      const { score } = productScore({
+        newOutfits: ev.newOutfits,
+        partners: ev.partners.length,
+        styleMatch: ev.outfits[0] ? styleMatchOf(ev.outfits[0], profile) : 0.5,
+        redundancy: similar ? 0 : likeness,
+        priceEur: p.price?.currency === 'EUR' ? p.price.cents / 100 : null,
+        budget: { min: prefs.budget_min_eur, max: prefs.budget_max_eur },
+        brand: p.brand,
+        favoriteBrands: prefs.favorite_brands,
+        sizeAvailable: null,
+        dataQuality: 1,
+        isStale: p.isStale,
+      });
+      return { p, score: score + (similar ? likeness : 0) - index * 0.001 };
+    })
+    .sort((a, b) => b.score - a.score)
+    .map((i) => i.p);
 }
