@@ -4,7 +4,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Card, Chip, EmptyState, Icon, OfflineBanner, Text, TextField } from '@/components/ui';
-import { directory } from '@/lib/storefronts';
+import { directory, liveStores } from '@/lib/storefronts';
 import { space, useTheme } from '@/theme';
 
 export default function StoresScreen() {
@@ -12,20 +12,22 @@ export default function StoresScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { tab } = useLocalSearchParams<{ tab?: string }>();
-  const [featured, setFeatured] = useState(tab === 'selection');
+  const [mode, setMode] = useState(tab === 'selection' ? 'selection' : 'all');
+  const featured = mode === 'selection';
   const [query, setQuery] = useState('');
-  const entries = useMemo(() => directory(query, featured), [query, featured]);
+  const entries = useMemo(() => directory(query, featured).filter(item => mode !== 'live' || liveStores[item.store]), [query, featured, mode]);
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <OfflineBanner />
       <View style={styles.tabs}>
-        <Chip selected={!featured} label={t('stores.directory')} onPress={() => setFeatured(false)} testID="stores-directory" />
-        <Chip selected={featured} label={t('stores.picks')} onPress={() => setFeatured(true)} testID="stores-picks" />
+        <Chip selected={mode === 'all'} label={t('stores.directory')} onPress={() => setMode('all')} testID="stores-directory" />
+        <Chip selected={mode === 'live'} label={t('live.native')} onPress={() => setMode('live')} testID="stores-live" />
+        <Chip selected={featured} label={t('stores.picks')} onPress={() => setMode('selection')} testID="stores-picks" />
       </View>
       <TextField value={query} onChangeText={setQuery} onClear={() => setQuery('')} icon="search" autoCorrect={false}
         accessibilityLabel={t('stores.find')} placeholder={t(featured ? 'stores.findProduct' : 'stores.find')} testID="stores-query" />
       <FlatList
-        key={String(featured)}
+        key={mode}
         data={entries}
         keyExtractor={(item) => item.url}
         keyboardShouldPersistTaps="handled"
@@ -34,11 +36,13 @@ export default function StoresScreen() {
         ListHeaderComponent={<Text variant="small" tone="muted">{t('stores.hint')}</Text>}
         ListEmptyComponent={<EmptyState icon="search" title={t('stores.empty')} actionLabel={t('stores.reset')} onAction={() => setQuery('')} />}
         renderItem={({ item }) => (
-          <Card style={styles.row} onPress={() => router.push({ pathname: '/import/browser', params: { url: item.url } })}
+          <Card style={styles.row} onPress={() => !featured && liveStores[item.store]
+            ? router.push({ pathname: '/shop/live', params: { store: item.store } })
+            : router.push({ pathname: '/import/browser', params: { url: item.url } })}
             testID={`store-${item.store}`}>
             <View style={styles.label}>
               <Text variant="subheading">{featured ? item.title : item.store}</Text>
-              <Text variant="small" tone="muted">{featured ? item.store : item.title}{item.collection ? t('stores.collection') : ''}</Text>
+              <Text variant="small" tone="muted">{featured ? item.store : liveStores[item.store] ? t('live.native') : item.title}{item.collection ? t('stores.collection') : ''}</Text>
             </View>
             <Icon name="chevron-right" color={colors.inkMuted} size={18} />
           </Card>

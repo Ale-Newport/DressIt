@@ -35,7 +35,7 @@ export const persister = createAsyncStoragePersister({
 });
 
 /** Queries that must never be written to disk. */
-const NON_PERSISTED_ROOTS = new Set(['export', 'geo', 'assistant', 'clipboard']);
+const NON_PERSISTED_ROOTS = new Set(['export', 'geo', 'assistant', 'clipboard', 'shop-live']);
 
 export function shouldPersistQuery(queryKey: readonly unknown[]): boolean {
   const root = queryKey[0];

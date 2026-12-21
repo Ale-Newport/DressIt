@@ -1,13 +1,8 @@
 # Conectar tiendas de forma oficial: guía paso a paso
 
-Esta guía es para ti, como responsable de DressIt. Explica qué tienes que hacer **tú** (darte de alta,
-solicitar programas, copiar claves) para que el catálogo de tiendas funcione por vías oficiales. El
-código ya está preparado: en cuanto pegues las credenciales y te aprueben, basta con un comando.
+El [catálogo de Shop en la app](catalogo-universal.md) funciona sin credenciales de afiliado. Las tiendas sin resultados propios conservan su web dentro de DressIt.
 
-> **Importante: nada funciona hasta que lleguen las aprobaciones.** Las redes de afiliación revisan tu
-> alta y, después, **cada tienda** decide si te acepta. Mientras tanto la app lo muestra con honestidad
-> en *Perfil → Integraciones* («Catálogo awin: pendiente de credenciales», etc.) y Descubrir explica que
-> no hay catálogo autorizado conectado.
+Esta guía cubre la importación de ofertas al servidor para búsqueda avanzada y recomendaciones. Las redes de afiliación revisan el alta y cada tienda decide si acepta el programa. En **Perfil → Integraciones** puedes ver qué fuentes siguen pendientes de credenciales.
 
 El orden de los pasos va de **más tiendas por menos esfuerzo** a menos. Detalle de cada tienda y
 fuentes: [comercios.md](comercios.md).

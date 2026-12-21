@@ -133,12 +133,56 @@ describe('main screens render real API data', () => {
     expect(screen.queryByTestId('error-state')).toBeNull();
   });
 
-  it('Descubrir explains honestly that no catalogue is configured', async () => {
+  it('keeps the web directory when Shop is down and local sections are empty', async () => {
     const Descubrir = require('@/app/(app)/(tabs)/descubrir/index').default;
     await renderScreen(<Descubrir />);
-    const reason = (sections as Array<{ emptyReason: string | null }>)[0]!.emptyReason!;
-    await waitFor(() => expect(screen.getAllByText(reason, { exact: false }).length).toBeGreaterThan(0), { timeout: 5000 });
+    await screen.findByText(/no podemos consultar Shop/);
+    await fireEvent.press(screen.getByTestId('discover-stores'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/shop/stores');
     expect(screen.queryByTestId('error-state')).toBeNull();
+  });
+
+  it('opens native offers for a verified seller instead of the browser', async () => {
+    const Stores = require('@/app/(app)/shop/stores').default;
+    await renderScreen(<Stores />);
+    await fireEvent.press(screen.getByTestId('stores-live'));
+    await fireEvent.changeText(screen.getByTestId('stores-query'), 'scalpers');
+    await fireEvent.press(screen.getByTestId('store-Scalpers'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/shop/live', params: { store: 'Scalpers' } });
+  });
+
+  it('shows native prices and sizes and checks a new selection without opening a website', async () => {
+    const Live = require('@/app/(app)/shop/live').default;
+    const original = globalThis.fetch;
+    const requests: string[] = [];
+    globalThis.fetch = jest.fn(async (_url, init) => {
+      const { name, arguments: { catalog } } = JSON.parse(init.body).params;
+      requests.push(name);
+      const size = catalog.selected?.[0]?.label ?? 'S';
+      const product = {
+        id: 'p1', title: 'Polo con rayas',
+        options: [{ name: 'Size', values: [{ label: 'S' }, { label: 'M' }] }],
+        variants: [{
+          id: 'v' + size, seller: { id: 'gid://shopify/Shop/3', name: 'Tienda', url: 'https://tienda.example' },
+          media: [{ type: 'image', url: 'https://cdn.shopify.com/s/files/polo.jpg' }],
+          url: 'https://tienda.example/products/polo', price: { amount: size === 'M' ? 2345 : 2100, currency: 'EUR' },
+          availability: { available: true }, options: [{ name: 'Size', label: size }],
+        }],
+      };
+      return new Response(JSON.stringify({ result: { structuredContent: name === 'search_catalog' ? { products: [product] } : { product } } }));
+    }) as unknown as typeof fetch;
+    try {
+      mockRouter.push.mockClear();
+      await renderScreen(<Live />);
+      await fireEvent.press(await screen.findByTestId('offer-vS'));
+      await screen.findByText(/21,00.*Disponible/);
+      await fireEvent.press(screen.getByTestId('option-Size-M'));
+      await screen.findByText(/23,45.*Disponible/);
+      expect(requests).toEqual(['search_catalog', 'get_product', 'get_product']);
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it('Perfil shows the account', async () => {

@@ -1,10 +1,24 @@
 # DressIt · Catálogo y archivo de moda
 
+## Prendas a la venta en la app
+
+En **Tienda** puedes buscar una prenda o marca, o entrar en **Tiendas y marcas → En la app** para navegar por vendedor. La lupa abre la búsqueda de prendas. La búsqueda avanzada y el archivo mantienen sus fuentes propias. La selección de enlaces abre páginas de las tiendas.
+
+El móvil consulta [Shop MCP de Shopify](https://shopify.dev/docs/agents/shop-mcp) directamente, sin iniciar sesión en Shop. Sigue el [protocolo de búsqueda](https://shop.dev/docs/quickstart) para España en EUR. El listado general puede incluir otros vendedores de la marca buscada. En cada tienda se filtra por identificador de vendedor y se descartan respuestas de otro vendedor aunque el servicio ignore el filtro. Cada tienda abre una categoría de ejemplo, no un inventario completo.
+
+El 21 de diciembre de 2026 comprobamos los 128 destinos iniciales. Ocho dieron oferta propia en Shop y se añadieron otros 42 vendedores. De los 170 destinos, 50 admiten consulta nativa y los otros 120 conservan la web integrada. En las primeras páginas de prueba obtuvimos 498 ofertas con foto y precio, 482 con opciones de talla. Comprobamos una variante y una URL de imagen por vendedor. Estas cifras cambian con el inventario.
+
+- La tarjeta refleja una variante del listado. Las opciones de talla no garantizan existencias. La ficha consulta de nuevo el producto y mantiene las demás opciones al cambiar una. Solo confirma una combinación si coinciden producto, vendedor y opciones. Los gastos de envío y la compra se consultan en la tienda.
+- Shop recibe las búsquedas enviadas, identificadores públicos y opciones de producto. Las fotos proceden del CDN de Shopify. El cliente no adjunta la sesión de DressIt, el armario ni fotos del usuario. La caché de consultas de Shop se excluye de la persistencia y las fotos usan la caché en memoria. La consulta no importa productos ni concede derechos para reutilizar las imágenes.
+- Para ampliar el directorio, verifica el dominio y el identificador con `search_catalog`, repite la búsqueda por vendedor y valida `get_product` con las opciones devueltas. Añade la URL pública a `storefronts` y la consulta verificada a `liveStores` en [el directorio móvil](../apps/mobile/src/lib/storefronts.ts). Si la tienda no devuelve artículos propios se conserva solo la web.
+
+## Archivo y ofertas indexadas en el servidor
+
 Corte de staging del 18 de diciembre de 2026. [Panel filtrable](catalogo.html) · [Matriz con permisos y periodos](coverage-es.csv) · [Código de los adaptadores](../services/api/src/modules/catalog/sources).
 
 ## Qué se puede buscar
 
-En Tienda, abre **Explorar el archivo** o usa la lupa. También se llega desde Añadir prenda. Prueba «Nike Shox R4», «1978.175.2» o «Adidas 1972». En Filtros, **Con foto** limita la selección a prendas con fotografía autorizada. **Por significado** activa la búsqueda vectorial. Si el modelo está frío, tarda más que la búsqueda de texto. En la ficha puedes guardar, combinar y confirmar la importación al armario. Para las fichas sin clasificación hay que indicar el tipo de prenda.
+En Tienda, abre **Explorar el archivo** o **Búsqueda avanzada**. También se llega desde Añadir prenda. Prueba «Nike Shox R4», «1978.175.2» o «Adidas 1972». En Filtros, **Con foto** limita la selección a prendas con fotografía autorizada. **Por significado** activa la búsqueda vectorial. Si el modelo está frío, tarda más que la búsqueda de texto. En la ficha puedes guardar, combinar y confirmar la importación al armario. Para las fichas sin clasificación hay que indicar el tipo de prenda.
 
 | Indicador de staging | Resultado |
 | --- | ---: |

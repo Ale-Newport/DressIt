@@ -6,11 +6,12 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useCatalogSearch, useShoppingSections, useWardrobeGaps } from '@/api/hooks';
+import { LivePreview } from '@/components/shop/LiveCatalog';
 import { GapCard } from '@/components/shop/GapCard';
 import { ProductRail } from '@/components/shop/ProductRail';
 import { Button, Card, Chip, ErrorState, Icon, OfflineBanner, Screen, SectionHeader, Skeleton, SkeletonGroup, Text } from '@/components/ui';
 import { selection, storefronts } from '@/lib/storefronts';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space } from '@/theme';
 
 const SECTION_ORDER: ShoppingSection[] = ['para_ti', 'completa_armario', 'combina_favoritos', 'novedades', 'versatiles', 'ofertas_marcas', 'bajo_presupuesto'];
 
@@ -25,25 +26,24 @@ export default function DiscoverScreen() {
   const ordered = useMemo(() => [...(sections.data ?? [])].sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section)), [sections.data]);
   // The API returns the same `emptyReason` for every section when no licensed catalog exists.
   const noCatalog = !!sections.data && sections.data.length > 0 && sections.data.every((s) => s.items.length === 0) && new Set(sections.data.map((s) => s.emptyReason)).size === 1;
-  const catalogReason = noCatalog ? (ordered.find((s) => s.section === 'para_ti')?.emptyReason ?? ordered[0]?.emptyReason ?? null) : null;
-
   const refresh = () => {
     sections.refetch();
     gaps.refetch();
   };
 
   const tools: Array<{ key: string; label: string; icon: 'search' | 'camera' | 'link' | 'heart' | 'shopping-bag'; onPress: () => void }> = [
-    { key: 'search', label: t('discover.search'), icon: 'search', onPress: () => router.push('/shop/search') },
+    { key: 'search', label: t('discover.search'), icon: 'search', onPress: () => router.push('/shop/live') },
     { key: 'visual', label: t('discover.visualSearch'), icon: 'camera', onPress: () => router.push('/shop/visual-search') },
     { key: 'link', label: t('discover.importLink'), icon: 'link', onPress: () => router.push('/import/link') },
     { key: 'wishlist', label: t('discover.wishlist'), icon: 'heart', onPress: () => router.push('/shop/wishlist') },
+    { key: 'archive', label: t('live.advanced'), icon: 'search', onPress: () => router.push('/shop/search') },
     { key: 'retailers', label: t('discover.retailers'), icon: 'shopping-bag', onPress: () => router.push('/shop/retailers') },
   ];
 
   return (
     <Screen edges={[]} testID="descubrir-screen" onRefresh={refresh} refreshing={sections.isRefetching || gaps.isRefetching}>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="magnifyingglass" accessibilityLabel={t('discover.searchA11y')} onPress={() => router.push('/shop/search')} />
+        <Stack.Toolbar.Button icon="magnifyingglass" accessibilityLabel={t('discover.searchA11y')} onPress={() => router.push('/shop/live')} />
         <Stack.Toolbar.Button icon="heart" accessibilityLabel={t('discover.wishlistA11y')} onPress={() => router.push('/shop/wishlist')} />
       </Stack.Toolbar>
       <Text variant="body" tone="muted" style={styles.intro}>
@@ -57,6 +57,7 @@ export default function DiscoverScreen() {
         ))}
       </ScrollView>
 
+      <LivePreview />
       <View style={{ gap: space.md }}>
         <Text variant="title">{t('stores.headline')}</Text>
         <Text variant="small" tone="muted">{t('stores.body')}</Text>
@@ -94,14 +95,7 @@ export default function DiscoverScreen() {
             </View>
           </View>
           <Button label="Explorar el archivo" icon="search" onPress={() => router.push({ pathname: '/shop/search', params: { scope: 'archive' } })} />
-          {noCatalog ? (
-            <Text variant="caption" tone="muted">
-              Las piezas del archivo son históricas. Las tiendas muestran sus precios y tallas en sus propias fichas.
-            </Text>
-          ) : null}
         </Card>
-      ) : noCatalog ? (
-        <NoCatalogNotice reason={catalogReason} />
       ) : null}
 
       {/* Wardrobe gaps come from the user's own wardrobe: useful even without a catalog. */}
@@ -163,25 +157,6 @@ function SectionRail({ section }: { section: ShoppingSectionDto }) {
         </Card>
       )}
     </View>
-  );
-}
-
-function NoCatalogNotice({ reason }: { reason: string | null }) {
-  const { t } = useTranslation('shop');
-  const { colors } = useTheme();
-  return (
-    <Card tone="accent" testID="descubrir-no-catalog" style={{ gap: space.sm }}>
-      <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-        <Icon name="info" size={18} color={colors.accent} />
-        <Text variant="subheading" style={{ flex: 1 }}>
-          {t('discover.noCatalogTitle')}
-        </Text>
-      </View>
-      {reason ? <Text variant="small">{reason}</Text> : null}
-      <Text variant="small" tone="muted">
-        {t('discover.noCatalogBody')}
-      </Text>
-    </Card>
   );
 }
 

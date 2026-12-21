@@ -256,8 +256,8 @@ export default function CatalogSearchScreen() {
                 icon="shopping-bag"
                 title={t('search.emptyTitle')}
                 body={t('search.noCatalogBody')}
-                actionLabel={t('wishlist.emptyAction')}
-                onAction={() => router.push('/import/link')}
+                actionLabel={t('live.browse')}
+                onAction={() => router.push('/shop/live')}
                 testID="shop-search-no-catalog"
               />
             ) : (
