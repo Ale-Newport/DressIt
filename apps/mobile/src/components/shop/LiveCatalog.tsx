@@ -158,13 +158,14 @@ export function OfferDetails({ offer, close }: { offer: LiveOffer; close: () => 
       <View style={styles.block}>
         <Photo offer={current} large />
         <Text variant="subheading">{current.title}</Text>
-        <Text variant="smallStrong">{t(`live.condition.${current.condition}`)}</Text>
+        <Text variant="smallStrong">{current.currency === 'USD' ? t('live.overstock') : t(`live.condition.${current.condition}`)}</Text>
         {confirmed ? (
           <Text variant="subheading" accessibilityLiveRegion="polite">
             {formatCents(current.cents, current.currency)} · {current.available ? t('live.available') : t('live.soldOut')}
           </Text>
         ) : detail.isError ? <LiveStatus message={t('live.unconfirmed')} retry={() => detail.refetch()} /> :
           <Text tone="muted">{t('live.checking')}</Text>}
+        {current.currency === 'USD' && <Text variant="small">{t('live.internationalDetail')}</Text>}
         {current.options.map(option => {
           const label = sizeOption(option.name) ? t('live.size') : option.name;
           return (

@@ -188,6 +188,33 @@ describe('main screens render real API data', () => {
     }
   });
 
+  it('keeps the international shipping notice visible in the outlet detail after verifying stock', async () => {
+    const { OfferDetails } = require('@/components/shop/LiveCatalog');
+    const original = globalThis.fetch;
+    const productId = 'gid://shopify/Product/99', variantId = 'gid://shopify/ProductVariant/100';
+    const shopId = 'gid://shopify/Shop/94792384812';
+    const url = 'https://beyondbrands.shop/products/top', image = 'https://cdn.shopify.com/s/files/top.jpg';
+    globalThis.fetch = jest.fn(async () => new Response(JSON.stringify({ data: {
+      shop: { id: shopId, name: 'BeyondBrands.Shop', primaryDomain: { host: 'beyondbrands.shop' } },
+      product: { id: productId, title: 'Bershka Top', vendor: 'Bershka', onlineStoreUrl: url, availableForSale: true,
+        featuredImage: { url: image }, options: [{ name: 'Size', values: ['S'] }],
+        variant: { id: variantId, availableForSale: true, selectedOptions: [{ name: 'Size', value: 'S' }],
+          price: { currencyCode: 'USD', amount: '33' } } },
+    } }))) as unknown as typeof fetch;
+    try {
+      await renderScreen(<OfferDetails offer={{
+        productId, variantId, shopId, url, image, seller: 'BeyondBrands.Shop', title: 'Bershka Top',
+        selected: [{ name: 'Size', label: 'S' }], options: [], cents: 3300, currency: 'USD',
+        condition: 'new', available: true, direct: { store: 'beyond', brand: 'Bershka', resale: false },
+      }} close={jest.fn()} />);
+      await screen.findByText(/Disponible/);
+      expect(screen.getByText('Outlet · USD')).toBeOnTheScreen();
+      expect(screen.getByText(/Líbano/)).toBeOnTheScreen();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('sorts independent offers, hides second hand and retains the official link', async () => {
     const Live = require('@/app/(app)/shop/live').default;
     const original = globalThis.fetch;
