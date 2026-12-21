@@ -9,6 +9,7 @@ import { useCatalogSearch, useShoppingSections, useWardrobeGaps } from '@/api/ho
 import { GapCard } from '@/components/shop/GapCard';
 import { ProductRail } from '@/components/shop/ProductRail';
 import { Button, Card, Chip, ErrorState, Icon, OfflineBanner, Screen, SectionHeader, Skeleton, SkeletonGroup, Text } from '@/components/ui';
+import { selection, storefronts } from '@/lib/storefronts';
 import { radius, space, useTheme } from '@/theme';
 
 const SECTION_ORDER: ShoppingSection[] = ['para_ti', 'completa_armario', 'combina_favoritos', 'novedades', 'versatiles', 'ofertas_marcas', 'bajo_presupuesto'];
@@ -56,6 +57,25 @@ export default function DiscoverScreen() {
         ))}
       </ScrollView>
 
+      <View style={{ gap: space.md }}>
+        <Text variant="title">{t('stores.headline')}</Text>
+        <Text variant="small" tone="muted">{t('stores.body')}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tools}>
+          {selection.slice(0, 6).map((item) => (
+            <Card key={item.url} tone="sunken" style={{ width: 172, gap: space.xs }}
+              onPress={() => router.push({ pathname: '/import/browser', params: { url: item.url } })} testID={`pick-${item.store}`}>
+              <Text variant="overline" tone="muted">{item.store}</Text>
+              <Text variant="subheading">{item.title}</Text>
+              <Icon name="arrow-up-right" size={18} />
+            </Card>
+          ))}
+        </ScrollView>
+        <Button label={t('stores.seeAll', { count: Object.keys(storefronts).length })} icon="shopping-bag"
+          onPress={() => router.push('/shop/stores')} testID="discover-stores" />
+        <Button label={t('stores.seePicks')} variant="secondary"
+          onPress={() => router.push({ pathname: '/shop/stores', params: { tab: 'selection' } })} testID="discover-picks" />
+      </View>
+
       {cover?.image ? (
         <Card tone="sunken" style={{ gap: space.md }}>
           <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
@@ -76,7 +96,7 @@ export default function DiscoverScreen() {
           <Button label="Explorar el archivo" icon="search" onPress={() => router.push({ pathname: '/shop/search', params: { scope: 'archive' } })} />
           {noCatalog ? (
             <Text variant="caption" tone="muted">
-              Sin catálogos de venta conectados. Puedes buscar prendas históricas o importar un enlace.
+              Las piezas del archivo son históricas. Las tiendas muestran sus precios y tallas en sus propias fichas.
             </Text>
           ) : null}
         </Card>

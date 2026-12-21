@@ -4,7 +4,7 @@
  */
 import type { CalendarDayDto, CalendarLookDto, CalendarLooksResponse } from '@dressit/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -48,6 +48,7 @@ function look(outfitId: string, over: Partial<CalendarLookDto> = {}): CalendarLo
 
 type Scenario = { avatarReady: boolean; render: CalendarLookDto['render']; pending: number };
 let scenario: Scenario;
+let calendarResponse: Promise<void> | undefined;
 const calls: Array<{ method: string; url: string; body?: unknown }> = [];
 
 /** Today worn, tomorrow planned, yesterday a garment logged alone. */
@@ -73,6 +74,7 @@ function calendarFor(from: string, to: string): CalendarLooksResponse {
 }
 
 beforeEach(() => {
+  calendarResponse = undefined;
   calls.length = 0;
   mockRouter.push.mockClear();
   scenario = { avatarReady: false, render: { status: 'none', image: null, generationId: null, error: null }, pending: 0 };
@@ -81,7 +83,10 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     calls.push({ method, url: url.pathname + url.search, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
-    if (url.pathname === '/v1/calendar/looks') return json(calendarFor(url.searchParams.get('from')!, url.searchParams.get('to')!));
+    if (url.pathname === '/v1/calendar/looks') {
+      if (calendarResponse) await calendarResponse;
+      return json(calendarFor(url.searchParams.get('from')!, url.searchParams.get('to')!));
+    }
     if (url.pathname.endsWith('/wear')) return json(withImages('plan'));
     if (method === 'DELETE') return new Response(null, { status: 204 });
     if (url.pathname === '/v1/weather/day') return json({ error: { code: 'bad_request', message: 'Configura tu ciudad.' } }, 400);
@@ -110,8 +115,12 @@ const Calendar = () => {
 
 describe('calendar screen', () => {
   it('shows the streak, the month and, without an avatar, the garments and an invitation to create it', async () => {
+    // Keep the response pending until the loading state has actually been observed.
+    let release!: () => void;
+    calendarResponse = new Promise<void>((resolve) => { release = resolve; });
     await renderScreen(<Calendar />);
     expect(screen.getByTestId('calendar-skeleton')).toBeOnTheScreen();
+    await act(async () => { release(); });
     await waitFor(() => expect(screen.getByTestId(`calendar-day-${TODAY}`)).toBeOnTheScreen());
     expect(screen.getByTestId('calendar-streak-count')).toHaveTextContent('7');
     expect(screen.getByTestId('calendar-avatar-banner')).toBeOnTheScreen();

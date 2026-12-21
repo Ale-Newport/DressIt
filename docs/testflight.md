@@ -1,12 +1,18 @@
 # Probar DressIt en el iPhone con TestFlight
 
-Las builds de TestFlight usan el backend en la nube ([cloud.md](cloud.md)): la API, la visión y la
-generación de imágenes corren en Cloudflare, y las cuentas y los datos en Neon Postgres (UE). El Mac no tiene que
-estar encendido.
+Las builds usan el Worker de staging de DressIt. Las cuentas y los datos están en Neon y las
+imágenes en R2. Comprobar tanto `/_edge/health` como `/health` en ese entorno. La primera ruta solo
+prueba el Worker. Si la segunda devuelve `503 budget_paused`, el contenedor de la API ha agotado
+su cupo. Volver a instalar la app no recupera el servicio. Véase el [respaldo opcional](cloud.md#respaldo-de-la-api-de-testflight).
 
-**Hasta la mudanza** (mientras la nube no esté desplegada), la API sigue en este Mac con su túnel
-(`scripts/hosting/dressit-host.sh`, en la rama `main`). Una build de esta rama sin backend en la nube no
-podrá iniciar sesión: no la subas antes de desplegar.
+En **Tienda → Ver las tiendas y marcas** se accede al directorio y a la selección de enlaces a
+fichas y colecciones. El precio, las imágenes y las tallas aparecen en la página del comercio, que
+puede pedir consentimiento, acceder con una cuenta o una comprobación adicional. El botón de
+navegador externo permite abrirla fuera de la app. Para importar una prenda, abrir su ficha y usar
+**Capturar**. La captura requiere la API y datos públicos legibles en la página. El directorio funciona
+también si el servidor de DressIt falla y el usuario tiene sesión iniciada. No acredita acuerdos de
+afiliación ni alimenta la búsqueda por fotografía o las recomendaciones. El archivo del museo sigue
+separado de la oferta comercial.
 
 ## 1. App para App Store Connect
 
@@ -66,6 +72,6 @@ e instala DressIt.
 
 ## 2. Comprobar una build antes de subirla
 
-- `/_edge/health` y `/health` de la API responden (`curl https://dressit-api.anewportd.workers.dev/health`).
+- `/_edge/health` y `/health` de la API responden (`curl https://dressit-api-staging.anewportd.workers.dev/health`).
 - En el simulador: iniciar sesión con Apple o con correo, importar una foto, abrir Premium (sin productos
   configurados, el paywall dice que todavía no está disponible) y eliminar una cuenta de prueba.

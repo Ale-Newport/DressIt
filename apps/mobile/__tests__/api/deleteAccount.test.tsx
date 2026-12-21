@@ -13,7 +13,7 @@ import { useDeleteAccount } from '@/api/hooks/me';
 import { qk } from '@/api/keys';
 
 async function run(authProviders: UserDto['authProviders'] | undefined, password?: string): Promise<boolean> {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { retry: false, gcTime: 0 } } });
   if (authProviders) qc.setQueryData(qk.me, { id: 'u1', authProviders } as Partial<UserDto>);
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
   const { result } = await renderHook(() => useDeleteAccount(), { wrapper });

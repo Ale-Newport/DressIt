@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { errorMessage } from '@/api/client';
+import { ApiError, errorMessage } from '@/api/client';
 import { useChangeGarmentStatus, useHome, useOutfitFeedback, useRecommendations, useWearOutfit } from '@/api/hooks';
 import {
   type AdjustmentKey,
@@ -88,8 +88,9 @@ export default function HomeScreen() {
   }, [date, occasion, suggested?.fromEventId, suggested?.id, adjustments, seed, exclude]);
 
   // Wait for /home (it tells us the suggested occasion) unless it failed.
+  const paused = home.error instanceof ApiError && home.error.code === 'budget_paused';
   const homeSettled = home.data !== undefined || home.isError;
-  const recs = useRecommendations(request, homeSettled && hasGarments);
+  const recs = useRecommendations(request, homeSettled && hasGarments && !paused);
 
   const feedback = useOutfitFeedback();
   const wear = useWearOutfit();
@@ -186,7 +187,9 @@ export default function HomeScreen() {
         <Greeting date={date} title={t('title')} />
         <OfflineBanner />
         <ErrorState error={home.error} onRetry={() => home.refetch()} title={t('errors.homeTitle')} />
-        <AssistantEntry />
+        {paused ? (
+          <Button icon="shopping-bag" label={t('stores.title', { ns: 'shop' })} onPress={() => router.push('/shop/stores')} testID="home-stores" />
+        ) : <AssistantEntry />}
       </Screen>
     );
   }

@@ -17,7 +17,7 @@ export const queryClient = new QueryClient({
       // Serve cached data offline instead of failing; refetch when back online.
       networkMode: 'offlineFirst',
       retry: (failureCount, error) => {
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+        if (error instanceof ApiError && (error.code === 'budget_paused' || (error.status >= 400 && error.status < 500))) return false;
         return failureCount < 2;
       },
     },

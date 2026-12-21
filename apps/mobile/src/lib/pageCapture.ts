@@ -69,10 +69,21 @@ export type CaptureMessage =
     }
   | { type: 'dressit:capture-error'; message: string };
 
+// WebKit reports the frame's request URL. Client-side store navigation can
+// change location.href without another request (product variants, fragments).
+export function matchesStoreFrame(frame: string, page: string): boolean {
+  const origin = (s: string) => /^https?:\/\/[a-z0-9.-]+(?::[0-9]+)?(?=[/?#]|$)/i.exec(s)?.[0].toLowerCase();
+  const expected = origin(frame);
+  return !!expected && expected === origin(page);
+}
+
 export function parseCaptureMessage(data: string): CaptureMessage | null {
   try {
     const msg = JSON.parse(data) as CaptureMessage;
-    if (msg && (msg.type === 'dressit:capture' || msg.type === 'dressit:capture-error')) return msg;
+    if (msg?.type === 'dressit:capture-error' && typeof msg.message === 'string') return msg;
+    if (msg?.type === 'dressit:capture' && typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url)
+      && Array.isArray(msg.jsonLd) && (msg.title === null || typeof msg.title === 'string')
+      && msg.meta && typeof msg.meta === 'object' && !Array.isArray(msg.meta)) return msg;
   } catch {
     // ignore unrelated messages
   }

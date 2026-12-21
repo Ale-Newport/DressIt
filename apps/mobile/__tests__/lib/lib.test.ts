@@ -2,7 +2,7 @@ import { levelsToWeights, weightsToLevels } from '@/components/profile/Preferenc
 import { roundCoord } from '@/api/hooks/me';
 import { addDays, monthGrid, startOfWeek } from '@/lib/dates';
 import { formatCents, timeAgo } from '@/lib/format';
-import { captureFromShareMeta, parseCaptureMessage, toPageCaptureRequest } from '@/lib/pageCapture';
+import { captureFromShareMeta, matchesStoreFrame, parseCaptureMessage, toPageCaptureRequest } from '@/lib/pageCapture';
 import { extractUrl, hostnameOf, looksLikeStoreUrl } from '@/lib/urls';
 import { slotForSubcategory, slotLabel } from '@/lib/vocab';
 
@@ -71,8 +71,16 @@ describe('page capture', () => {
       capturedAt: '2026-11-24T00:00:00.000Z',
     });
   });
+  it('allows same-store product navigation but refuses a different origin', () => {
+    expect(matchesStoreFrame('https://shop.example/', 'https://shop.example/p/1#red')).toBe(true);
+    expect(matchesStoreFrame('https://shop.example/', 'https://shop.example@other.example/')).toBe(false);
+    expect(matchesStoreFrame('https://shop.example/', 'https://shop.example.invalid/')).toBe(false);
+    expect(matchesStoreFrame('https://shop.example/', 'http://shop.example/')).toBe(false);
+  });
   it('ignores unrelated WebView messages', () => {
     expect(parseCaptureMessage('hello')).toBeNull();
+    expect(parseCaptureMessage('{"type":"dressit:capture","url":"https://shop.example"}')).toBeNull();
+    expect(parseCaptureMessage('{"type":"dressit:capture-error","message":{}}')).toBeNull();
     expect(parseCaptureMessage('{"type":"other"}')).toBeNull();
   });
   it('builds a capture from iOS share meta or returns null', () => {

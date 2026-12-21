@@ -8,7 +8,7 @@ import WebView, { type WebViewMessageEvent, type WebViewNavigation } from 'react
 import { errorMessage } from '@/api/client';
 import { usePageCapture } from '@/api/hooks';
 import { Button, EmptyState, Icon, IconButton, OfflineBanner, ProgressBar, Text, useToast } from '@/components/ui';
-import { CAPTURE_SCRIPT, parseCaptureMessage, toPageCaptureRequest } from '@/lib/pageCapture';
+import { CAPTURE_SCRIPT, matchesStoreFrame, parseCaptureMessage, toPageCaptureRequest } from '@/lib/pageCapture';
 import { hostnameOf, isHttpUrl, openWebLink, parseUrl } from '@/lib/urls';
 import { hairline, radius, space, useTheme } from '@/theme';
 
@@ -81,7 +81,8 @@ export default function InAppBrowserScreen() {
 
   const onMessage = (e: WebViewMessageEvent) => {
     const msg = parseCaptureMessage(e.nativeEvent.data);
-    if (!msg || !capturing) return;
+    if (!msg || !capturing || !timer.current) return;
+    if (msg.type === 'dressit:capture' && !matchesStoreFrame(e.nativeEvent.url, msg.url)) return;
     finishCapture();
     if (msg.type === 'dressit:capture-error') {
       setCapturing(false);
@@ -139,6 +140,7 @@ export default function InAppBrowserScreen() {
             ) : null}
           </View>
         </View>
+        <IconButton icon="external-link" label={t('browser.openExternal')} onPress={() => void openWebLink(nav.url || startUrl).catch(() => toast.show({ message: t('browser.loadError') }))} testID="browser-external" />
         <IconButton icon="rotate-cw" label={t('browser.reload')} onPress={() => webRef.current?.reload()} testID="browser-reload" />
       </View>
       {nav.loading && progress < 1 ? <ProgressBar value={progress} label={t('browser.loading')} style={styles.progress} /> : <View style={styles.progress} />}
@@ -193,7 +195,7 @@ export default function InAppBrowserScreen() {
           onLoadProgress={(e) => setProgress(e.nativeEvent.progress)}
           onLoadEnd={() => setProgress(1)}
           onError={(e) => setLoadError(e.nativeEvent.description || t('browser.loadError'))}
-          onHttpError={(e) => setHttpStatus(e.nativeEvent.statusCode)}
+          onHttpError={(e) => { if (e.nativeEvent.url === nav.url) setHttpStatus(e.nativeEvent.statusCode); }}
           onMessage={onMessage}
           allowsBackForwardNavigationGestures
           pullToRefreshEnabled
@@ -224,7 +226,7 @@ export default function InAppBrowserScreen() {
           variant="accent"
           onPress={startCapture}
           loading={capturing || capture.isPending}
-          disabled={!!loadError}
+          disabled={!!loadError || nav.loading || (httpStatus !== null && httpStatus >= 400)}
           style={{ flex: 1 }}
           accessibilityHint={t('browser.captureHint')}
           testID="browser-capture"

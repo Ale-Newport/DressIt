@@ -45,7 +45,7 @@ beforeEach(async () => {
 });
 
 function hook<T>(use: () => T) {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { retry: false, gcTime: 0 } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
   return { qc, rendered: renderHook(use, { wrapper }) };
 }

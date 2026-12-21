@@ -4,7 +4,7 @@
  * real data — not error states — is shown. Network is mocked at `fetch`.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -65,8 +65,17 @@ beforeAll(() => {
   }) as unknown as typeof fetch;
 });
 
+// Some screens override the default gcTime (e.g. the on-device summary).
+// Dispose the cache after unmount instead of keeping a 30-minute timer alive.
+let mountedClient: QueryClient | undefined;
+afterEach(() => {
+  mountedClient?.clear();
+  mountedClient = undefined;
+});
+
 async function renderScreen(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } });
+  mountedClient = client;
   return render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
       <ThemeProvider>
@@ -86,6 +95,34 @@ describe('main screens render real API data', () => {
     expect(screen.queryByTestId('error-state')).toBeNull();
     expect(screen.getByTestId('weather-credit')).toBeOnTheScreen();
     expect(requested.some((u) => u.includes('/v1/outfits/recommendations'))).toBe(true);
+  });
+
+  it('keeps the store directory usable when the container allowance is exhausted', async () => {
+    const Home = require('@/app/(app)/(tabs)/(hoy)/index').default;
+    const original = globalThis.fetch;
+    const offline = jest.fn(async () => new Response(JSON.stringify({ error: { code: 'budget_paused', message: 'En pausa' } }), { status: 503 }));
+    globalThis.fetch = offline as unknown as typeof fetch;
+    try {
+      await renderScreen(<Home />);
+      await fireEvent.press(await screen.findByTestId('home-stores'));
+      expect(mockRouter.push).toHaveBeenCalledWith('/shop/stores');
+      expect(screen.getByText('En pausa')).toBeOnTheScreen();
+      expect(JSON.stringify(offline.mock.calls)).not.toContain('outfits/recommendations');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('opens retailer and product URLs inside the app without requesting a feed', async () => {
+    const Stores = require('@/app/(app)/shop/stores').default;
+    await renderScreen(<Stores />);
+    await fireEvent.changeText(screen.getByTestId('stores-query'), 'zara');
+    await fireEvent.press(screen.getByTestId('store-Zara'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/import/browser', params: { url: 'https://www.zara.com/es/' } });
+    await fireEvent.press(screen.getByTestId('stores-picks'));
+    await fireEvent.changeText(screen.getByTestId('stores-query'), 'club nike');
+    await fireEvent.press(screen.getByTestId('store-Nike'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/import/browser', params: { url: expect.stringContaining('https://www.nike.com/es/t/') } });
   });
 
   it('Armario lists the garments', async () => {

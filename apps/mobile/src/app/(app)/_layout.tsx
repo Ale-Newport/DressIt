@@ -73,6 +73,7 @@ export default function AppLayout() {
       <Stack.Screen name="shop/simulate" options={{ title: t('nav.simulate') }} />
       <Stack.Screen name="shop/wishlist" options={{ title: t('nav.wishlist') }} />
       {sheet('shop/visual-search', t('nav.visualSearch'))}
+      <Stack.Screen name="shop/stores" options={{ title: t('stores.title', { ns: 'shop' }) }} />
       <Stack.Screen name="shop/retailers" options={{ title: t('nav.retailers') }} />
       {/* Profile */}
       <Stack.Screen name="profile/index" options={{ title: t('nav.profile') }} />
