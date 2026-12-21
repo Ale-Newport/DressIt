@@ -68,8 +68,9 @@ def install(name, args, cwd, **env):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("account")
-    parser.add_argument("tunnel")
+    parser.add_argument("account", nargs="?")
+    parser.add_argument("tunnel", nargs="?")
+    parser.add_argument("--staging-api-only", action="store_true")
     parser.add_argument("--tunnel-only", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
@@ -77,6 +78,16 @@ if __name__ == "__main__":
         folder.mkdir(parents=True, exist_ok=True)
     if not shutil.which("cloudflared") or not shutil.which("node"):
         raise SystemExit("Install cloudflared and Node first")
+    if args.staging_api_only:
+        if args.account or args.tunnel or args.tunnel_only:
+            parser.error("--staging-api-only uses an existing tunnel and takes no other arguments")
+        if not all((state / name).is_file() for name in ("mac-tunnel-token", "mac-secret")):
+            parser.error("Install the private Mac tunnel first")
+        install("staging-api", [shutil.which("node"), "scripts/hosting/staging-api.mjs"], root)
+        install("tunnel", [shutil.which("node"), "scripts/hosting/mac-gateway.mjs"], root)
+        raise SystemExit(0)
+    if not args.account or not args.tunnel:
+        parser.error("account and tunnel are required")
     provision(args.account, args.tunnel)
     if not args.tunnel_only:
         install("mlx", [str(root / "services/imagegen/.mflux-venv/bin/python"), "mlx/server.py"], root / "services/imagegen",

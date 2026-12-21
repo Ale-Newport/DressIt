@@ -10,6 +10,7 @@
  * this Worker (interceptOutboundHttp), which forwards them to the other container or to its own AI
  * binding. Only the Api container reaches the Internet (Neon Postgres, R2, weather, stores).
  */
+import { stagingOverflow } from './staging.ts';
 import { macFirst } from './mac.ts';
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { addContainerTime, aiCallCostCents, containerEnv, containerRequest, containersWithinBudget, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ContainerUsage, type InstanceType, type ServiceName } from './routing.ts';
@@ -70,6 +71,10 @@ abstract class Service extends DurableObject<Env> {
     const body = request.body ? await request.arrayBuffer() : null;
     const forContainer = () => containerRequest(new Request(request.url, { method: request.method, headers: request.headers, body }));
     if (!this.ctx.container?.running && !(await meter(this.env).containersAllowed(containerBudgetCents(this.env)))) {
+      if (this.name === 'api') {
+        const response = await stagingOverflow(this.env, request, body);
+        if (response) return response;
+      }
       console.warn(`${this.name}: monthly container allowance used up, not starting`);
       return Response.json(
         { error: { code: 'budget_paused', message: 'DressIt ha llegado a su límite de uso de este mes y está en pausa hasta el día 1.' } },

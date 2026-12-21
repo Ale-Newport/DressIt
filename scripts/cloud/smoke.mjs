@@ -5,17 +5,28 @@
  *
  *   node scripts/cloud/smoke.mjs [https://dressit-api-staging.anewportd.workers.dev] [photo.jpg]
  *   SMOKE_LOGIN_EMAIL=… SMOKE_LOGIN_PASSWORD=… node scripts/cloud/smoke.mjs   # also checks an existing account
- *   SMOKE_FULL=0 …    # skips recognition and the studio photo (vision + Workers AI, a few minutes cold)
+ *   SMOKE_FULL=0 …    # skips recognition and the studio photo
  *   SMOKE_ARCHIVE=1 … # verify the Met index and measure authenticated search with a disposable tester
  *
  * Exits non-zero on the first failed check. Prints timings, never tokens or passwords.
  */
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 
 const BASE = (process.argv[2] ?? process.env.SMOKE_URL ?? 'https://dressit-api-staging.anewportd.workers.dev').replace(/\/+$/, '');
-const PHOTO = process.argv[3] ?? resolve(import.meta.dirname, '../../docs/evidence/foto-catalogo/camiseta-arrugada-cama.jpg');
+// This test uploads to R2. Never implicitly use a wardrobe or evidence photo.
+async function testImage() {
+  if (process.argv[3]) return readFile(process.argv[3]);
+  const sharp = createRequire(new URL('../../services/api/package.json', import.meta.url))('sharp');
+  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1000">
+    <rect width="900" height="1000" fill="#faf8ef"/>
+    <path fill="#2253ad" d="M350 102 Q450 175 550 102 L720 165 853 369 704 443 650 380 669 907 Q460 930 231 907 L250 380 196 443 47 369 180 165Z"/>
+    <path fill="#15396e" d="M350 102 Q450 175 550 102 Q450 300 350 102"/>
+    <path stroke="#eee" stroke-width="16" d="M250 408H650 M249 449H651 M247 490H653"/>
+    <path stroke="#799abb" fill="none" stroke-width="3" d="M233 886 Q450 907 667 886 M335 106 Q450 339 565 106"/>
+  </svg>`)).jpeg().toBuffer();
+}
 const FULL = process.env.SMOKE_FULL !== '0';
 const t0 = Date.now();
 let passed = 0;
@@ -38,6 +49,7 @@ async function call(method, path, { token, body, form, timeout = 120_000, retrie
       const res = await fetch(`${BASE}${path}`, { method, headers, body: form ?? (body ? JSON.stringify(body) : undefined), signal: AbortSignal.timeout(timeout) });
       // 503 while a container starts: wait and repeat (the app does the same).
       if (res.status === 503 && i < retries && !path.includes('/password/forgot')) {
+        await res.body?.cancel();
         await sleep(10_000);
         continue;
       }
@@ -71,7 +83,7 @@ try {
 const edge = await call('GET', '/_edge/health');
 check(edge.status === 200, 'Worker answers');
 const api = await call('GET', '/health', { timeout: 120_000, retries: 8 });
-check(api.status === 200, 'API container up');
+check(api.status === 200, 'API answers', api.json?.error?.code);
 
 const a = await register('a');
 const b = await register('b');
@@ -87,6 +99,12 @@ if (process.env.SMOKE_ARCHIVE === '1') {
 }
 const me = await call('GET', '/v1/me', { token: a.token });
 check(me.status === 200 && me.json.id === a.id && me.json.authProviders?.includes('password'), 'GET /v1/me (Neon, RLS scope)');
+const home = await call('GET', '/v1/home', { token: a.token });
+check(home.status === 200 && home.json?.garmentCount === 0, 'Today opens with an empty wardrobe');
+for (const path of ['/v1/retailers', '/v1/shopping/sections', '/v1/shopping/gaps']) {
+  const page = await call('GET', path, { token: a.token });
+  check(page.status === 200 && Array.isArray(page.json), 'Shop ' + path);
+}
 const login = await call('POST', '/v1/auth/login', { body: { email: a.email, password: PASSWORD } });
 check(login.status === 200, 'login with password');
 const bad = await call('POST', '/v1/auth/login', { body: { email: a.email, password: 'wrong-password-123' } });
@@ -106,6 +124,8 @@ check(plan.status === 200, 'plan (RevenueCat state in Postgres)');
 // Wardrobe: manual garment, edit, isolation, delete.
 const g = await call('POST', '/v1/garments', { token: a.token, body: { name: 'Camiseta smoke', subcategory: 'camiseta', colors: [{ hex: '#ffffff' }] } });
 check(g.status === 201, 'create garment', g.text.slice(0, 200));
+const updatedHome = await call('GET', '/v1/home', { token: a.token });
+check(updatedHome.status === 200 && updatedHome.json?.garmentCount === 1, 'Today reflects the first garment');
 const edit = await call('PATCH', `/v1/garments/${g.json.id}`, { token: a.token, body: { name: 'Camiseta smoke editada' } });
 check(edit.status === 200 && edit.json.name === 'Camiseta smoke editada', 'edit garment');
 const steal = await call('GET', `/v1/garments/${g.json.id}`, { token: b.token });
@@ -118,7 +138,7 @@ check(listB.status === 200 && JSON.stringify(listB.json).indexOf(g.json.id) === 
 // Photo upload to R2, signed URL, isolation of the image.
 const form = new FormData();
 form.append('kind', 'garment_photo');
-form.append('file', new Blob([await readFile(PHOTO)], { type: 'image/jpeg' }), 'photo.jpg');
+form.append('file', new Blob([await testImage()], { type: 'image/jpeg' }), 'photo.jpg');
 const up = await call('POST', '/v1/uploads', { token: a.token, form, timeout: 120_000 });
 check(up.status === 201, 'upload photo (R2)', up.text.slice(0, 200));
 
@@ -137,13 +157,18 @@ if (FULL) {
   const det = j.detections[0];
   check(!!det, 'a garment was detected');
   if (det.cutout?.url) {
-    const img = await fetch(det.cutout.url);
-    check(img.ok && (img.headers.get('content-type') ?? '').startsWith('image/'), 'signed image URL serves the image');
+    const img = await fetch(det.cutout.url, { signal: AbortSignal.timeout(30_000) });
+    const bytes = await img.arrayBuffer();
+    check(img.ok && bytes.byteLength > 0 && (img.headers.get('content-type') ?? '').startsWith('image/'), 'signed image URL serves the image');
     const u = new URL(det.cutout.url);
     u.searchParams.set('u', b.id);
-    check((await fetch(u)).status === 401, 'the URL with another user id is refused');
+    const denied = await fetch(u, { signal: AbortSignal.timeout(30_000) });
+    await denied.body?.cancel();
+    check(denied.status === 401, 'the URL with another user id is refused');
     u.searchParams.delete('sig');
-    check((await fetch(u)).status >= 400, 'unsigned image URL refused');
+    const unsigned = await fetch(u, { signal: AbortSignal.timeout(30_000) });
+    await unsigned.body?.cancel();
+    check(unsigned.status >= 400, 'unsigned image URL refused');
   }
   // Like the app: when the model is not sure of the type, the user picks it (here: what the model guessed, or a T-shirt).
   const acc = await call('POST', `/v1/imports/${j.id}/detections/${det.id}/accept`, { token: a.token, body: { overrides: { subcategory: det.predicted?.subcategory?.value ?? 'camiseta' } } });
@@ -158,7 +183,7 @@ if (FULL) {
   }
   const gen = p?.generation ?? {};
   console.log(`  studio photo: ${p?.status} · ${p?.message ?? ''}`);
-  check(['ready', 'needs_user', 'confirmed'].includes(p?.status) && !gen.skipped && !/activa|ningún generador|No se ha podido generar/.test(p?.message ?? ''), `studio photo generated by Workers AI: ${p?.status}`, JSON.stringify(p ?? {}).slice(0, 400));
+  check(['ready', 'needs_user', 'confirmed'].includes(p?.status) && !gen.skipped && !/activa|ningún generador|No se ha podido generar/.test(p?.message ?? ''), `studio photo generation: ${p?.status}`, JSON.stringify(p ?? {}).slice(0, 400));
   const rec = await call('POST', '/v1/outfits/recommendations', { token: a.token, body: { count: 2 } });
   check(rec.status === 200 || rec.status === 400, `outfit recommendations answer (${rec.status})`);
 }

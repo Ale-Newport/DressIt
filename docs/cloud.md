@@ -1,8 +1,9 @@
 # DressIt en la nube
 
-DressIt funciona sin el Mac: la API, la visión y la generación de imágenes corren en Cloudflare, los datos en
-Neon Postgres (UE, Fráncfort) y las imágenes en R2 (UE). Costes: [costes-nube.md](costes-nube.md). Lo que aún no
-iguala al Mac: [limitaciones-nube.md](limitaciones-nube.md). La mudanza a Neon y la vuelta atrás: [neon.md](neon.md).
+Mientras haya cuota para los contenedores, Cloudflare puede servir la API, la visión y la generación
+de imágenes sin el Mac. Si se agota, TestFlight depende del [respaldo del Mac](#respaldo-de-la-api-de-testflight).
+Los datos están en Neon Postgres (UE, Fráncfort) y las imágenes en R2 (UE).
+Véanse [costes](costes-nube.md), [limitaciones](limitaciones-nube.md) y [migración a Neon](neon.md).
 
 ## El Mac como destino preferente
 
@@ -17,7 +18,7 @@ por falta de presupuesto, arranque en frío o vencimiento del plazo de la API.
 El servicio privado [Workers VPC](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/)
 `dressit-mac` apunta al túnel con nombre del mismo nombre y a `127.0.0.1:8190`. La dirección es estable
 y no hay DNS público. VPC es gratuito durante la beta. Revisar el precio antes de que termine.
-La pasarela exige el secreto incluso para salud, solo admite las rutas de inferencia y nunca lo entrega
+La pasarela exige el secreto incluso para salud, admite las rutas de inferencia y el respaldo opcional de staging. Nunca lo entrega
 a MLX, Vision ni los contenedores. Las llamadas directas locales siguen limitadas a loopback.
 
 Para reinstalar, con los entornos y pesos ya presentes, Node 24+, cloudflared y Wrangler autenticado,
@@ -33,6 +34,34 @@ desde `infra/cloudflare`, registrar la clave con
 (añadir `--env staging` para ese entorno) y desplegar el Worker correspondiente. Cambiar secretos
 puede publicar una versión. Nunca registrar el token del conector en el Worker. Para volver a usar
 solo la nube, retirar el binding o la clave en el siguiente despliegue.
+
+## Respaldo de la API de TestFlight
+
+Cuando el contador mensual impide iniciar el contenedor de API, el Worker puede entregar la
+petición al Mac. Solo admite el host HTTPS de staging, `/health` y `/v1/`, después de comprobar el
+límite de peticiones. El cron, la administración y producción quedan fuera. Sin túnel, secreto o
+servicio de staging persiste el 503. Una petición a la API no se repite al perder la conexión,
+porque podría haber modificado datos o rotado una sesión. El contador y las condiciones de cobro
+se mantienen. Con cupo vuelve a utilizarse el contenedor.
+
+Se requiere autorización para activar el servicio y desplegar el Worker. El agente opcional
+`com.dressit.staging-api` se instala con `python3 scripts/hosting/install-mac.py --staging-api-only`
+si el túnel ya está instalado. Se reinicia la pasarela y el agente nuevo escucha únicamente en
+`~/Library/Application Support/DressIt/staging.sock`. Utiliza las variables de staging de Wrangler,
+los secretos del Llavero de staging para Neon y R2, y claves de firma propias con permisos 0600.
+No lee el fichero de desarrollo. Al cambiar de origen, los tokens de acceso se renuevan con la sesión
+de Neon. Los enlaces firmados de imágenes en caché pueden requerir actualizar la vista. Vision y MLX
+se consultan en loopback mientras la cuota de contenedores está agotada. El Mac debe estar conectado
+y despierto para esta modalidad. El agente omite la recuperación automática de trabajos anteriores
+para no duplicar tareas de la nube. El despliegue exclusivo de Worker puede conservar las imágenes
+anteriores con `--containers-rollout none`. Antes de dar por buena una prueba comprobar la salud de
+la API, el inicio autenticado y las rutas de operador bloqueadas.
+
+Desde la raíz, `node scripts/cloud/smoke.mjs` prueba staging con dos cuentas desechables y una
+camiseta sintética generada en memoria. Una imagen explícita como segundo argumento se sube a R2.
+Con `SMOKE_FULL=0` se comprueban Inicio, Tienda, permisos y subida sin ejecutar los modelos.
+La prueba admite `503 mail_unavailable` si falta el envío de correo. En ese caso no se puede
+recuperar la contraseña por correo aunque el resto de las comprobaciones pase.
 
 ## 1. Arquitectura
 
