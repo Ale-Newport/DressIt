@@ -12,12 +12,32 @@ El directorio reúne 170 destinos. Hay 50 tiendas que venden directamente, seis 
 
 **Zara, Bershka, Pull&Bear, Mango, Nike y Adidas** se abren desde Tienda, la búsqueda por nombre y el directorio. La ficha identifica al vendedor y la pantalla de marca conserva el enlace a la web oficial. Los resultados son ofertas parciales. La cobertura depende del inventario de cada vendedor.
 
-El catálogo combina dos búsquedas de Shop con paginación independiente y comprueba los identificadores de vendedor y el nombre de marca del título. Las ofertas nuevas y nuevas con etiqueta se muestran primero. «Solo nuevas» oculta las de segunda mano y las de estado desconocido. La preferencia se guarda en el dispositivo y se aplica a la portada y los resultados de Shop. Si una tienda de segunda mano marca sus artículos como nuevos de forma genérica, prevalece la clasificación conservadora del vendedor. Para mostrar una oferta de reventa como nueva con etiqueta se exige tanto el estado nuevo como una indicación explícita de la etiqueta en el título. Los criterios y vendedores están en [shopBrands.ts](../apps/mobile/src/lib/shopBrands.ts).
+El móvil combina Shop con consultas públicas de la [Storefront API de Shopify](https://shopify.dev/docs/api/storefront/2026-07) dirigidas a vendedores concretos. Al acercarse al final de la lista, la app pide la página siguiente de cada fuente que aún tiene resultados. «Ver más prendas» permite avanzar también si una página se queda vacía tras los filtros. Cada fuente tiene su propio cursor. Los errores parciales permiten reintentar sin ocultar las demás ofertas. Dos tallas de un producto del mismo vendedor cuentan como una sola ficha.
 
-En una consulta con destino España, las primeras páginas de estas seis marcas devolvieron 25 ofertas nuevas o con etiqueta y 59 de segunda mano. Bershka y Pull&Bear solo dieron segunda mano. El muestreo incluyó una comprobación de precio, disponibilidad y URL de imagen por marca y tipo con resultados. Las tallas que aparecen únicamente en el título se identifican como tales, sin crear selectores de variantes.
+Las prendas de venta minorista, los excedentes y la reventa sin estrenar con etiqueta preceden a la segunda mano. «Solo nuevas» oculta las de segunda mano y las de estado desconocido. La preferencia se guarda en el dispositivo.
+
+- Shop usa listas de vendedores y comprueba la marca en el título. En reventa exige estado nuevo y mención explícita de la etiqueta.
+- Second Life Fashion exige marca y estado en la descripción de la pieza individual. Se descartan conjuntos y se distingue «como nuevo» de «sin estrenar con etiqueta». Refurbish Kleidung solo aporta segunda mano.
+- Rewear comprueba la marca de la variante, el estado y las existencias. Orarua exige etiqueta y coincidencia de talla entre descripción y variante.
+- Base, Stateside y WOW Concept se filtran por fabricante. [BeyondBrands](https://beyondbrands.shop/) vende excedentes en USD. La app muestra la moneda original y advierte que su [política de envío](https://beyondbrands.shop/policies/shipping-policy) solo detalla el Líbano. No se presupone entrega en España.
+- Los conectores están en [directCatalog.ts](../apps/mobile/src/lib/directCatalog.ts) y [shopBrands.ts](../apps/mobile/src/lib/shopBrands.ts). Las webs oficiales siguen accesibles desde cada marca.
+
+Muestra para España del 21 de diciembre de 2026. Se agotaron los cursores anteriores de Shop y se consultaron hasta cinco páginas por fuente adicional, sin imponer ese límite en la app. Cada fila cuenta fichas disponibles con imagen y precio, sin duplicar tallas. Las cifras dependen del inventario y de los índices de búsqueda del momento.
+
+| Marca | Antes, nuevas | Ahora, EUR | Outlet, USD | Ahora, total sin segunda mano |
+|---|---:|---:|---:|---:|
+| Zara | 13 | 67 | 16 | 83 |
+| Bershka | 0 | 6 | 31 | 37 |
+| Pull&Bear | 0 | 3 | 12 | 15 |
+| Mango | 2 | 18 | 0 | 18 |
+| Nike | 17 | 272 | 5 | 277 |
+| Adidas | 12 | 372 | 4 | 376 |
+| Total | 44 | 738 | 68 | 806 |
+
+La comprobación incluyó una ficha por fuente y marca con resultados, y una URL de imagen por marca y moneda disponible. El recuento no certifica el estado físico, la autenticidad, la entrega ni la disponibilidad de todas las tallas.
 
 - La tarjeta refleja una variante del listado. Las opciones de talla no garantizan existencias. La ficha consulta de nuevo el producto y mantiene las demás opciones al cambiar una. Solo confirma una combinación si coinciden producto, vendedor y opciones. Los gastos de envío y la compra se consultan en la tienda.
-- Shop recibe las búsquedas enviadas, identificadores públicos y opciones de producto. Las fotos proceden del CDN de Shopify. El cliente no adjunta la sesión de DressIt, el armario ni fotos del usuario. La caché de consultas de Shop se excluye de la persistencia y las fotos usan la caché en memoria. La consulta no importa productos ni concede derechos para reutilizar las imágenes.
+- Shop y las tiendas consultadas mediante Shopify reciben las búsquedas enviadas, identificadores públicos y opciones de producto. Las fotos proceden del CDN de Shopify. El cliente no adjunta la sesión de DressIt, el armario ni fotos del usuario. La caché de consultas de Shop se excluye de la persistencia y las fotos usan la caché en memoria. La consulta no importa productos ni concede derechos para reutilizar las imágenes.
 - Para ampliar el directorio, verifica el dominio y el identificador con `search_catalog`, repite la búsqueda por vendedor y valida `get_product` con las opciones devueltas. Añade la URL pública a `storefronts` y la consulta verificada a `liveStores` en [el directorio móvil](../apps/mobile/src/lib/storefronts.ts). Si la tienda no devuelve artículos propios se conserva solo la web.
 
 ## Archivo y ofertas indexadas en el servidor

@@ -59,11 +59,16 @@ export default function LiveScreen() {
           onPress={() => destination ? router.push({ pathname: '/import/browser', params: { url: storefronts[destination] } }) : router.push('/shop/stores')}
           testID="live-fallback" />
       </View>
-      <Text variant="caption" tone="muted">{brand ? t('live.independent', { brand }) : t('live.results', { query })}</Text>
-      <FlatList key={query} data={results.offers} keyExtractor={item => item.variantId} numColumns={2}
+      <Text variant="caption" tone="muted">{brand ? t('live.independent', { brand, count: results.offers.length }) : t('live.results', { query })}</Text>
+      <FlatList key={query + String(results.newOnly)} data={results.offers} keyExtractor={item => item.variantId} numColumns={2}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}
         columnWrapperStyle={{ justifyContent: 'space-between' }} refreshing={results.isRefetching}
         onRefresh={() => results.refetch()}
+        onEndReachedThreshold={0.65}
+        onEndReached={() => {
+          if (brand && results.offers.length && !results.isPending && !results.isFetchNextPageError &&
+              !results.isFetchingNextPage && !results.isRefetching && results.hasNextPage) results.fetchNextPage();
+        }}
         renderItem={({ item }) => (
           <View style={{ width: '48%' }}>
             <OfferCard offer={item} onPress={() => select(item)} />
@@ -73,12 +78,15 @@ export default function LiveScreen() {
           <LiveStatus message={t('live.partial')} retry={results.refetch} /> : results.warning ? <LiveStatus message={t('live.warning')} /> : undefined}
         ListEmptyComponent={results.isPending ? <ActivityIndicator /> : results.isError ?
           <LiveStatus message={t('live.unavailable')} retry={() => results.refetch()} /> :
+          results.hasNextPage ? <LiveStatus message={t('live.nextPage')} /> :
           results.newOnly ? <LiveStatus message={t('live.emptyNew')} /> : <LiveStatus message={t('live.empty')} />}
         ListFooterComponent={
           <View style={{ gap: space.md }}>
             {results.isPending && results.offers.length > 0 && <ActivityIndicator />}
             {results.hasNextPage && <Button variant="secondary" label={t(results.isFetchNextPageError ? 'live.retry' : 'live.more')}
               loading={results.isFetchingNextPage} onPress={() => results.fetchNextPage()} />}
+            {brand && !results.hasNextPage && !results.isPending && !results.isError && !results.warning && results.offers.length > 0 &&
+              <Text variant="smallStrong">{t('live.end')}</Text>}
             <Text variant="caption" tone="muted">{t('live.source')}</Text>
           </View>
         }

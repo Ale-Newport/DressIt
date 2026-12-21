@@ -1,17 +1,16 @@
+import { object, publicPost, rows, text, type RecordValue } from './catalogTransport';
+import { checkDirect, type DirectSource } from './directCatalog';
 import { brandSearch, type BrandSource, offerCondition, type OfferCondition } from './shopBrands';
 
 // Stateless, public Shop MCP. Never use DressIt's authenticated API client here.
 const version = '2026-07-28';
 const context = { address_country: 'ES', currency: 'EUR' };
-type RecordValue = Record<string, unknown>;
-const object = (v: unknown): RecordValue =>
-  v && typeof v === 'object' && !Array.isArray(v) ? v as RecordValue : {};
-const rows = (v: unknown) => Array.isArray(v) ? v.map(object) : [];
-const text = (v: unknown) => typeof v === 'string' ? v.trim() : '';
-
 export interface Selection { name: string; label: string }
 export interface LiveOffer {
   productId: string;
+  sellerProductId?: string;
+  direct?: DirectSource;
+  declaredSize?: string;
   variantId: string;
   shopId: string;
   seller: string;
@@ -20,6 +19,7 @@ export interface LiveOffer {
   image: string;
   url: string;
   cents: number;
+  currency?: 'EUR' | 'USD';
   available: boolean;
   selected: Selection[];
   options: { name: string; values: { label: string; disabled: boolean }[] }[];
@@ -28,39 +28,26 @@ export interface LiveOffer {
 export const sizeOption = (name: string) => /\b(size|talla|tamaño|taille|taglia|größe|tamanho)\b/i.test(name);
 
 async function call(name: 'search_catalog' | 'get_product', args: RecordValue, signal: AbortSignal) {
-  const request = new AbortController();
-  const cancel = () => request.abort();
-  if (signal.aborted) cancel();
-  signal.addEventListener('abort', cancel);
-  const timeout = setTimeout(cancel, 12000);
-  try {
-    const response = await fetch('https://mcp.shop.com/', {
-      method: 'POST', credentials: 'omit', signal: request.signal,
-      headers: {
-        'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-        'MCP-Protocol-Version': version, 'Mcp-Method': 'tools/call', 'Mcp-Name': name,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: {
-          name, arguments: { catalog: { context, ...args } },
-          _meta: {
-            'io.modelcontextprotocol/protocolVersion': version,
-            'io.modelcontextprotocol/clientInfo': { name: 'DressIt', version: '0.2.0' },
-            'io.modelcontextprotocol/clientCapabilities': {},
-          },
+  const rpc = await publicPost('https://mcp.shop.com/', signal, {
+    headers: {
+      'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': version, 'Mcp-Method': 'tools/call', 'Mcp-Name': name,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: {
+        name, arguments: { catalog: { context, ...args } },
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': version,
+          'io.modelcontextprotocol/clientInfo': { name: 'DressIt', version: '0.2.0' },
+          'io.modelcontextprotocol/clientCapabilities': {},
         },
-      }),
-    });
-    if (!response.ok) throw new Error('Shop HTTP ' + response.status);
-    const rpc = object(await response.json());
-    const result = object(rpc.result);
-    if (rpc.error || result.isError || !result.structuredContent) throw new Error('Shop unavailable');
-    return object(result.structuredContent);
-  } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener('abort', cancel);
-  }
+      },
+    }),
+  });
+  const result = object(rpc.result);
+  if (rpc.error || result.isError || !result.structuredContent) throw new Error('Shop unavailable');
+  return object(result.structuredContent);
 }
 
 function merchantHost(url: string) {
@@ -90,7 +77,7 @@ function parseOffer(product: RecordValue, variant: RecordValue): LiveOffer | nul
     })).filter(v => v.label),
   })).filter(o => o.name && o.values.length);
   return {
-    productId: text(product.id), variantId: text(variant.id), shopId: text(seller.id),
+    productId: text(product.id), sellerProductId: text(variant.seller_product_id), variantId: text(variant.id), shopId: text(seller.id),
     condition: offerCondition(text(seller.id), text(seller.name), title, variant.condition),
     seller: text(seller.name), title, image: text(image.url), url, cents: price.amount,
     available: object(variant.availability).available === true, selected, options,
@@ -118,6 +105,7 @@ export async function searchShop(query: string, shopId: string | undefined, curs
 // A search result only confirms one variant. Never silently accept a substituted
 // seller, colour or size if Shop relaxes a filter or suggests another offer.
 export async function checkVariant(seed: LiveOffer, selected: Selection[], signal: AbortSignal) {
+  if (seed.direct) return checkDirect(seed, seed.direct, selected, signal);
   const data = await call('get_product', {
     id: seed.productId, selected, filters: { shops: [seed.shopId] },
   }, signal);

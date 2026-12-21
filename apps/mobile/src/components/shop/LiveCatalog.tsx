@@ -2,11 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Button, Chip, Sheet, Text } from '@/components/ui';
+import { searchDirect, type Merchant } from '@/lib/directCatalog';
 import { formatCents } from '@/lib/format';
 import { checkVariant, type LiveOffer, searchShop, sizeOption } from '@/lib/liveCatalog';
 import { type BrandSource, type ShopBrand, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
@@ -18,12 +19,14 @@ const cache = { retry: false, gcTime: 5 * 60_000, staleTime: 60_000 };
 const filterKey = ['shop-live', 'new-only'];
 const preference = 'dressit.shop.new-only';
 
-function useFeed(query: string, shopId?: string, source?: BrandSource, enabled = true) {
+function useFeed(query: string, shopId?: string, source?: BrandSource, enabled = true, store?: Merchant) {
   return useInfiniteQuery({
     ...cache, enabled,
-    queryKey: ['shop-live', 'search', query, shopId, source],
+    queryKey: ['shop-live', 'search', query, shopId, source, store],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => searchShop(query, shopId, pageParam, signal, source),
+    queryFn: ({ pageParam, signal }) => store && source
+      ? searchDirect(query, { ...source, store }, pageParam, signal)
+      : searchShop(query, shopId, pageParam, signal, source),
     getNextPageParam: (last, _pages, _cursor, cursors) => cursors.includes(last.next) ? undefined : last.next,
   });
 }
@@ -42,13 +45,29 @@ export function useShopResults(query: string, shopId?: string, brand?: ShopBrand
 
   // Keep the cursors and errors separate. An unavailable seller should not hide the other results.
   const includeResale = !!brand && !newOnly && !preferenceQuery.isPending;
-  const primary = useFeed(query, shopId, brand && { brand, resale: false });
-  const resale = useFeed(query, undefined, brand && { brand, resale: true }, includeResale);
-  const feeds = includeResale ? [primary, resale] : [primary];
-  const offers = useMemo(() => {
-    const pages = [...(primary.data?.pages ?? []), ...(includeResale ? resale.data?.pages ?? [] : [])];
-    return sortedOffers(pages.flatMap(p => p.offers), newOnly);
-  }, [primary.data, resale.data, includeResale, newOnly]);
+  const fresh = brand && { brand, resale: false };
+  const used = brand && { brand, resale: true };
+  const sports = brand === 'Nike' || brand === 'Adidas';
+  const primary = useFeed(query, shopId, fresh);
+  const tagged = useFeed(query, undefined, fresh, !!brand, 'secondLife');
+  const outlet = useFeed(query, undefined, fresh, !!brand, 'rewear');
+  const beyond = useFeed(query, undefined, fresh, !!brand, 'beyond');
+  const spanishOutlet = brand === 'Zara' || brand === 'Mango';
+  const orarua = useFeed(query, undefined, fresh, spanishOutlet, 'orarua');
+  const base = useFeed(query, undefined, fresh, sports, 'base');
+  const stateside = useFeed(query, undefined, fresh, sports, 'stateside');
+  const wow = useFeed(query, undefined, fresh, sports, 'wow');
+  const resale = useFeed(query, undefined, used, includeResale);
+  const vintage = useFeed(query, undefined, used, includeResale, 'refurbish');
+  const secondHand = useFeed(query, undefined, used, includeResale, 'secondLife');
+  const feeds = [
+    ...(sports ? [base, stateside, wow] : []),
+    ...(brand ? [outlet, tagged] : []), primary,
+    ...(spanishOutlet ? [orarua] : []),
+    ...(brand ? [beyond] : []),
+    ...(includeResale ? [vintage, secondHand, resale] : []),
+  ];
+  const offers = sortedOffers(feeds.flatMap(feed => feed.data?.pages.flatMap(p => p.offers) ?? []), newOnly);
   return {
     offers, newOnly, setNewOnly, loadingFilter: preferenceQuery.isPending,
     warning: feeds.some(feed => feed.data?.pages.some(p => p.warning)),
@@ -58,7 +77,7 @@ export function useShopResults(query: string, shopId?: string, brand?: ShopBrand
     isFetchingNextPage: feeds.some(feed => feed.isFetchingNextPage),
     isFetchNextPageError: feeds.some(feed => feed.isFetchNextPageError),
     hasNextPage: feeds.some(feed => feed.hasNextPage),
-    fetchNextPage: () => feeds.filter(feed => feed.hasNextPage).forEach(feed => void feed.fetchNextPage()),
+    fetchNextPage: () => feeds.filter(feed => feed.hasNextPage && !feed.isFetching).forEach(feed => void feed.fetchNextPage()),
     refetch: () => feeds.forEach(feed => void feed.refetch()),
   };
 }
@@ -99,18 +118,19 @@ export function OfferCard({ offer, onPress }: { offer: LiveOffer; onPress: () =>
   const { t } = useTranslation('shop');
   const { colors } = useTheme();
   const sizes = offer.options.find(o => sizeOption(o.name))?.values.map(v => v.label).join(' · ');
-  const listed = sizeInTitle(offer);
+  const listed = offer.declaredSize ?? sizeInTitle(offer);
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.offer} testID={`offer-${offer.variantId}`}>
       <View>
         <Photo offer={offer} />
         <View style={[styles.badge, { backgroundColor: colors.background }]}>
-          <Text variant="caption">{t(`live.condition.${offer.condition}`)}</Text>
+          <Text variant="caption">{offer.currency === 'USD' ? t('live.overstock') : t(`live.condition.${offer.condition}`)}</Text>
         </View>
       </View>
       <Text variant="overline" tone="muted" numberOfLines={1}>{offer.seller}</Text>
       <Text variant="smallStrong" numberOfLines={2}>{offer.title}</Text>
-      <Text variant="subheading">{formatCents(offer.cents)}</Text>
+      <Text variant="subheading">{formatCents(offer.cents, offer.currency)}</Text>
+      {offer.currency === 'USD' && <Text variant="caption" tone="muted">{t('live.international')}</Text>}
       <Text variant="caption" tone="muted" numberOfLines={2}>{sizes ? t('live.sizes', { sizes }) : listed ? t('live.listedSize', { listed }) : t('live.noSize')}</Text>
     </Pressable>
   );
@@ -122,11 +142,11 @@ export function OfferDetails({ offer, close }: { offer: LiveOffer; close: () => 
   const [selected, select] = useState(offer.selected);
   const detail = useQuery({
     ...cache, staleTime: 0,
-    queryKey: ['shop-live', 'detail', offer.shopId, offer.productId, offer.variantId, selected],
+    queryKey: ['shop-live', 'detail', offer.shopId, offer.direct, offer.productId, offer.variantId, selected],
     queryFn: ({ signal }) => checkVariant(offer, selected, signal),
   });
   const current = detail.data ?? offer;
-  const listed = sizeInTitle(current);
+  const listed = current.declaredSize ?? sizeInTitle(current);
   const confirmed = !detail.isFetching && detail.isSuccess;
   const open = () => {
     close();
@@ -141,7 +161,7 @@ export function OfferDetails({ offer, close }: { offer: LiveOffer; close: () => 
         <Text variant="smallStrong">{t(`live.condition.${current.condition}`)}</Text>
         {confirmed ? (
           <Text variant="subheading" accessibilityLiveRegion="polite">
-            {formatCents(current.cents)} · {current.available ? t('live.available') : t('live.soldOut')}
+            {formatCents(current.cents, current.currency)} · {current.available ? t('live.available') : t('live.soldOut')}
           </Text>
         ) : detail.isError ? <LiveStatus message={t('live.unconfirmed')} retry={() => detail.refetch()} /> :
           <Text tone="muted">{t('live.checking')}</Text>}

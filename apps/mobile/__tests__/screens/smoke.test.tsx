@@ -192,6 +192,18 @@ describe('main screens render real API data', () => {
     const Live = require('@/app/(app)/shop/live').default;
     const original = globalThis.fetch;
     globalThis.fetch = jest.fn(async (_url, init) => {
+      if (String(_url).endsWith('/graphql.json')) {
+        const [api, host, id] = [
+          ['beyondbrands', 'beyondbrands.shop', '94792384812'], ['orarua', 'orarua.com', '55613030728'],
+          ['second-life-fashion', 'secondlifefashion.de', '9861890084'], ['rewearsh', 'rewearsh.com', '88043585873'],
+          ['stateside-es', 'stateside.es', '88153456987'], ['wowconcept', 'wowconcept.com', '69925929207'],
+          ['deportes-base', 'base.net', '89390874958'], ['92pwnr-de', 'refurbish-kleidung.de', '107304878419'],
+        ].find(([prefix]) => String(_url).includes('//' + prefix))!;
+        return new Response(JSON.stringify({ data: {
+          shop: { id: 'gid://shopify/Shop/' + id, name: api, primaryDomain: { host } },
+          products: { nodes: [], pageInfo: { hasNextPage: false } },
+        } }));
+      }
       const { filters } = JSON.parse(init.body).params.arguments.catalog;
       const isUsed = filters?.shops?.includes('gid://shopify/Shop/107304878419');
       const id = isUsed ? '107304878419' : '88153456987';

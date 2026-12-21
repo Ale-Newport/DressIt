@@ -9,7 +9,7 @@ export function isShopBrand(value?: string): value is ShopBrand {
   return shopBrands.some(brand => value === brand);
 }
 
-function pattern(brand: ShopBrand) {
+export function pattern(brand: ShopBrand) {
   return brand === 'Pull&Bear' ? /\bpull\s*(?:&(?:amp;)?|and|y)?\s*bear\b/i : new RegExp('\\b' + brand + '\\b', 'i');
 }
 
@@ -50,9 +50,18 @@ export function brandSearch(query: string, { brand, resale }: BrandSource) {
 
 export function sortedOffers(offers: LiveOffer[], newOnly: boolean) {
   const rank = { new: 0, tagged: 0, used: 1, unknown: 2 };
-  return Array.from(new Map(offers.map(o => [o.variantId, o])).values())
+  // Shop and Storefront can suggest different sizes of the same seller product.
+  const seen = new Set<string>();
+  return offers
     .filter(o => !newOnly || rank[o.condition] === 0)
-    .sort((a, b) => rank[a.condition] - rank[b.condition]);
+    .sort((a, b) => rank[a.condition] - rank[b.condition])
+    .filter(o => {
+      const key = o.sellerProductId ? o.shopId + '/' + o.sellerProductId : o.variantId;
+      if (seen.has(key) || seen.has(o.variantId)) return false;
+      seen.add(key);
+      seen.add(o.variantId);
+      return true;
+    });
 }
 
 // Some one-off listings put the size in their title and have no selectable variants.
