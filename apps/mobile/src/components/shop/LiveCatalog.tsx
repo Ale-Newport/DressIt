@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -8,24 +9,76 @@ import { useTranslation } from 'react-i18next';
 import { Button, Chip, Sheet, Text } from '@/components/ui';
 import { formatCents } from '@/lib/format';
 import { checkVariant, type LiveOffer, searchShop, sizeOption } from '@/lib/liveCatalog';
+import { type BrandSource, type ShopBrand, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
 import { space, radius, useTheme } from '@/theme';
 
 export const firstQuery = 'camiseta';
 const cache = { retry: false, gcTime: 5 * 60_000, staleTime: 60_000 };
 
-export function useShopResults(query: string, shopId?: string) {
-  const result = useInfiniteQuery({
-    ...cache,
-    queryKey: ['shop-live', 'search', query, shopId],
+const filterKey = ['shop-live', 'new-only'];
+const preference = 'dressit.shop.new-only';
+
+function useFeed(query: string, shopId?: string, source?: BrandSource, enabled = true) {
+  return useInfiniteQuery({
+    ...cache, enabled,
+    queryKey: ['shop-live', 'search', query, shopId, source],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => searchShop(query, shopId, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => searchShop(query, shopId, pageParam, signal, source),
     getNextPageParam: (last, _pages, _cursor, cursors) => cursors.includes(last.next) ? undefined : last.next,
   });
+}
+
+export function useShopResults(query: string, shopId?: string, brand?: ShopBrand) {
+  const client = useQueryClient();
+  const preferenceQuery = useQuery({
+    queryKey: filterKey, staleTime: Infinity,
+    queryFn: async () => (await AsyncStorage.getItem(preference).catch(() => null)) === 'true',
+  });
+  const newOnly = preferenceQuery.data === true;
+  function setNewOnly(value: boolean) {
+    client.setQueryData(filterKey, value);
+    void AsyncStorage.setItem(preference, String(value)).catch(() => {});
+  }
+
+  // Keep the cursors and errors separate. An unavailable seller should not hide the other results.
+  const includeResale = !!brand && !newOnly && !preferenceQuery.isPending;
+  const primary = useFeed(query, shopId, brand && { brand, resale: false });
+  const resale = useFeed(query, undefined, brand && { brand, resale: true }, includeResale);
+  const feeds = includeResale ? [primary, resale] : [primary];
   const offers = useMemo(() => {
-    const all = result.data?.pages.flatMap(page => page.offers) ?? [];
-    return Array.from(new Map(all.map(o => [o.variantId, o])).values());
-  }, [result.data]);
-  return { ...result, offers, warning: result.data?.pages.some(p => p.warning) };
+    const pages = [...(primary.data?.pages ?? []), ...(includeResale ? resale.data?.pages ?? [] : [])];
+    return sortedOffers(pages.flatMap(p => p.offers), newOnly);
+  }, [primary.data, resale.data, includeResale, newOnly]);
+  return {
+    offers, newOnly, setNewOnly, loadingFilter: preferenceQuery.isPending,
+    warning: feeds.some(feed => feed.data?.pages.some(p => p.warning)),
+    isPending: preferenceQuery.isPending || feeds.some(feed => feed.isPending),
+    isError: feeds.some(feed => feed.isError && !feed.isFetchNextPageError),
+    isRefetching: feeds.some(feed => feed.isRefetching),
+    isFetchingNextPage: feeds.some(feed => feed.isFetchingNextPage),
+    isFetchNextPageError: feeds.some(feed => feed.isFetchNextPageError),
+    hasNextPage: feeds.some(feed => feed.hasNextPage),
+    fetchNextPage: () => feeds.filter(feed => feed.hasNextPage).forEach(feed => void feed.fetchNextPage()),
+    refetch: () => feeds.forEach(feed => void feed.refetch()),
+  };
+}
+
+export function ConditionFilter({ results }: { results: ReturnType<typeof useShopResults> }) {
+  const { t } = useTranslation('shop');
+  return <Chip disabled={results.loadingFilter} label={t('live.onlyNew')} selected={results.newOnly} role="checkbox" size="sm"
+    onPress={() => results.setNewOnly(!results.newOnly)} testID="shop-new-only" />;
+}
+
+export function BrandLinks() {
+  const router = useRouter();
+  return (
+    <View style={styles.chips}>
+      {shopBrands.map(store => (
+        <Chip key={store} label={store} testID={`shop-brand-${store}`}
+          onPress={() => router.push({ pathname: '/shop/live', params: { store } })} />
+      ))}
+    </View>
+  );
 }
 
 function Photo({ offer, large = false }: { offer: LiveOffer; large?: boolean }) {
@@ -44,14 +97,21 @@ function Photo({ offer, large = false }: { offer: LiveOffer; large?: boolean }) 
 
 export function OfferCard({ offer, onPress }: { offer: LiveOffer; onPress: () => void }) {
   const { t } = useTranslation('shop');
+  const { colors } = useTheme();
   const sizes = offer.options.find(o => sizeOption(o.name))?.values.map(v => v.label).join(' · ');
+  const listed = sizeInTitle(offer);
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.offer} testID={`offer-${offer.variantId}`}>
-      <Photo offer={offer} />
+      <View>
+        <Photo offer={offer} />
+        <View style={[styles.badge, { backgroundColor: colors.background }]}>
+          <Text variant="caption">{t(`live.condition.${offer.condition}`)}</Text>
+        </View>
+      </View>
       <Text variant="overline" tone="muted" numberOfLines={1}>{offer.seller}</Text>
       <Text variant="smallStrong" numberOfLines={2}>{offer.title}</Text>
       <Text variant="subheading">{formatCents(offer.cents)}</Text>
-      <Text variant="caption" tone="muted" numberOfLines={2}>{sizes ? t('live.sizes', { sizes }) : t('live.noSize')}</Text>
+      <Text variant="caption" tone="muted" numberOfLines={2}>{sizes ? t('live.sizes', { sizes }) : listed ? t('live.listedSize', { listed }) : t('live.noSize')}</Text>
     </Pressable>
   );
 }
@@ -66,6 +126,7 @@ export function OfferDetails({ offer, close }: { offer: LiveOffer; close: () => 
     queryFn: ({ signal }) => checkVariant(offer, selected, signal),
   });
   const current = detail.data ?? offer;
+  const listed = sizeInTitle(current);
   const confirmed = !detail.isFetching && detail.isSuccess;
   const open = () => {
     close();
@@ -77,6 +138,7 @@ export function OfferDetails({ offer, close }: { offer: LiveOffer; close: () => 
       <View style={styles.block}>
         <Photo offer={current} large />
         <Text variant="subheading">{current.title}</Text>
+        <Text variant="smallStrong">{t(`live.condition.${current.condition}`)}</Text>
         {confirmed ? (
           <Text variant="subheading" accessibilityLiveRegion="polite">
             {formatCents(current.cents)} · {current.available ? t('live.available') : t('live.soldOut')}
@@ -99,7 +161,7 @@ export function OfferDetails({ offer, close }: { offer: LiveOffer; close: () => 
             </View>
           );
         })}
-        {!current.options.some(o => sizeOption(o.name)) && <Text variant="small" tone="muted">{t('live.noSize')}</Text>}
+        {!current.options.some(o => sizeOption(o.name)) && <Text variant="small" tone="muted">{listed ? t('live.listedSize', { listed }) : t('live.noSize')}</Text>}
         <Text variant="caption" tone="muted">{t('live.source')}</Text>
       </View>
     </Sheet>
@@ -123,7 +185,11 @@ export function LivePreview() {
   const shop = useShopResults(firstQuery);
   return (
     <View style={styles.block}>
-      <Text variant="title">{t('live.title')}</Text>
+      <View style={styles.heading}>
+        <Text variant="title" style={{ flex: 1 }}>{t('live.title')}</Text>
+        <ConditionFilter results={shop} />
+      </View>
+      <BrandLinks />
       {shop.isPending ? <ActivityIndicator /> : shop.offers.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
           {shop.offers.slice(0, 6).map(offer => (
@@ -141,6 +207,8 @@ export function LivePreview() {
 }
 
 const styles = StyleSheet.create({
+  heading: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+  badge: { position: 'absolute', top: space.sm, left: space.sm, maxWidth: '90%', paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: radius.sm },
   block: { gap: space.md },
   rail: { gap: space.md, alignItems: 'flex-start' },
   chips: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },

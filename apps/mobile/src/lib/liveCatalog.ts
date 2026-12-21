@@ -1,3 +1,5 @@
+import { brandSearch, type BrandSource, offerCondition, type OfferCondition } from './shopBrands';
+
 // Stateless, public Shop MCP. Never use DressIt's authenticated API client here.
 const version = '2026-07-28';
 const context = { address_country: 'ES', currency: 'EUR' };
@@ -13,6 +15,7 @@ export interface LiveOffer {
   variantId: string;
   shopId: string;
   seller: string;
+  condition: OfferCondition;
   title: string;
   image: string;
   url: string;
@@ -88,18 +91,21 @@ function parseOffer(product: RecordValue, variant: RecordValue): LiveOffer | nul
   })).filter(o => o.name && o.values.length);
   return {
     productId: text(product.id), variantId: text(variant.id), shopId: text(seller.id),
+    condition: offerCondition(text(seller.id), text(seller.name), title, variant.condition),
     seller: text(seller.name), title, image: text(image.url), url, cents: price.amount,
     available: object(variant.availability).available === true, selected, options,
   };
 }
 
-export async function searchShop(query: string, shopId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
+export async function searchShop(query: string, shopId: string | undefined, cursor: string | undefined, signal: AbortSignal, source?: BrandSource) {
+  const brand = source && brandSearch(query, source);
+  const shops = brand?.shops ?? (shopId ? [shopId] : undefined);
   const data = await call('search_catalog', {
-    query, pagination: { limit: 10, cursor }, ...(shopId && { filters: { shops: [shopId] } }),
+    query: brand?.query ?? query, pagination: { limit: 10, cursor }, ...(shops && { filters: { shops } }),
   }, signal);
   if (!Array.isArray(data.products)) throw new Error('Invalid Shop page');
   const offers = rows(data.products).flatMap(p => rows(p.variants).map(v => parseOffer(p, v)))
-    .filter((o): o is LiveOffer => !!o?.available && (!shopId || o.shopId === shopId));
+    .filter((o): o is LiveOffer => !!o?.available && (!shopId || o.shopId === shopId) && (!brand || brand.matches(o)));
   const pagination = object(data.pagination);
   const next = text(pagination.cursor);
   return {

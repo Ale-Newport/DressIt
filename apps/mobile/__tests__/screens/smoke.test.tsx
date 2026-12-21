@@ -113,12 +113,15 @@ describe('main screens render real API data', () => {
     }
   });
 
-  it('opens retailer and product URLs inside the app without requesting a feed', async () => {
+  it('opens brand offers in the app, retaining web stores and individual product links', async () => {
     const Stores = require('@/app/(app)/shop/stores').default;
     await renderScreen(<Stores />);
     await fireEvent.changeText(screen.getByTestId('stores-query'), 'zara');
     await fireEvent.press(screen.getByTestId('store-Zara'));
-    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/import/browser', params: { url: 'https://www.zara.com/es/' } });
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/shop/live', params: { store: 'Zara' } });
+    await fireEvent.changeText(screen.getByTestId('stores-query'), 'stradivarius');
+    await fireEvent.press(screen.getByTestId('store-Stradivarius'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/import/browser', params: { url: 'https://www.stradivarius.com/es/' } });
     await fireEvent.press(screen.getByTestId('stores-picks'));
     await fireEvent.changeText(screen.getByTestId('stores-query'), 'club nike');
     await fireEvent.press(screen.getByTestId('store-Nike'));
@@ -180,6 +183,46 @@ describe('main screens render real API data', () => {
       await screen.findByText(/23,45.*Disponible/);
       expect(requests).toEqual(['search_catalog', 'get_product', 'get_product']);
       expect(mockRouter.push).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('sorts independent offers, hides second hand and retains the official link', async () => {
+    const Live = require('@/app/(app)/shop/live').default;
+    const original = globalThis.fetch;
+    globalThis.fetch = jest.fn(async (_url, init) => {
+      const { filters } = JSON.parse(init.body).params.arguments.catalog;
+      const isUsed = filters?.shops?.includes('gid://shopify/Shop/107304878419');
+      const id = isUsed ? '107304878419' : '88153456987';
+      const products = filters ? [{
+        id: 'p' + id, title: isUsed ? 'Nike Air usada' : 'Nike Air nueva',
+        variants: [{
+          id: 'v' + id, seller: { id: 'gid://shopify/Shop/' + id, name: 'Vendedor', url: 'https://tienda.example' },
+          media: [{ type: 'image', url: 'https://cdn.shopify.com/s/files/item.jpg' }],
+          url: 'https://tienda.example/products/shoes', price: { amount: 4900, currency: 'EUR' },
+          availability: { available: true }, condition: ['new'],
+        }],
+      }] : [];
+      return new Response(JSON.stringify({ result: { structuredContent: { products } } }));
+    }) as unknown as typeof fetch;
+    try {
+      await renderScreen(<Live />);
+      for (const brand of ['Zara', 'Bershka', 'Pull&Bear', 'Mango', 'Nike', 'Adidas']) {
+        await fireEvent.press(screen.getByTestId('shop-brand-' + brand));
+        expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/shop/live', params: { store: brand } });
+      }
+      await fireEvent.changeText(screen.getByTestId('live-input'), 'Nike');
+      await fireEvent.press(screen.getByTestId('live-submit'));
+      await screen.findByText('Segunda mano');
+      expect(screen.getAllByTestId(/^offer-/).map(node => node.props.testID)).toEqual(['offer-v88153456987', 'offer-v107304878419']);
+      await fireEvent.press(screen.getByTestId('shop-new-only'));
+      await waitFor(() => expect(screen.queryByText('Segunda mano')).toBeNull());
+      expect(screen.getByText('Nueva')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('shop-new-only'));
+      await screen.findByText('Segunda mano');
+      await fireEvent.press(screen.getByTestId('live-fallback'));
+      expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/import/browser', params: { url: 'https://www.nike.com/es/' } });
     } finally {
       globalThis.fetch = original;
     }
