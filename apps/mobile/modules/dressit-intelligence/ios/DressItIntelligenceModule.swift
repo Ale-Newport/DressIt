@@ -1,6 +1,7 @@
 import CoreImage
 import ExpoModulesCore
 import Foundation
+import ImageIO
 import Vision
 #if canImport(FoundationModels)
 import FoundationModels
@@ -12,6 +13,33 @@ import FoundationModels
 public final class DressItIntelligenceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("DressItIntelligence")
+
+    // Decode at the requested size, with orientation baked in. Encoding from a
+    // CGImage avoids copying GPS/EXIF and doesn't need the Expo render task.
+    AsyncFunction("prepareUpload") { (uri: String, maxSide: Int) throws -> String in
+      let url = try fileURL(uri).resolvingSymlinksInPath()
+      let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
+      guard url.path.hasPrefix(home.path + "/"), (1...4096).contains(maxSide),
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+        throw Exception(name: "ERR_IMAGE", description: "No se puede leer esta foto.")
+      }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxSide,
+      ]
+      let destination = FileManager.default.temporaryDirectory.appendingPathComponent("dressit-\(UUID().uuidString).jpg")
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+            let output = CGImageDestinationCreateWithURL(destination as CFURL, "public.jpeg" as CFString, 1, nil) else {
+        throw Exception(name: "ERR_IMAGE", description: "No se puede preparar esta foto.")
+      }
+      CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+      guard CGImageDestinationFinalize(output) else {
+        try? FileManager.default.removeItem(at: destination)
+        throw Exception(name: "ERR_IMAGE", description: "No se puede guardar la copia temporal.")
+      }
+      return destination.absoluteString
+    }.runOnQueue(.global(qos: .userInitiated))
 
     Function("getStatus") { () -> [String: Any] in
       var status: [String: Any] = [

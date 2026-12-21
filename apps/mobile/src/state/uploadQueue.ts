@@ -53,7 +53,7 @@ const MAX_IMAGES_PER_JOB = 30;
 
 let state: QueueState = { items: [], sessions: [] };
 const listeners = new Set<() => void>();
-const sessionWaiters = new Map<string, Array<(jobIds: string[]) => void>>();
+const sessionWaiters = new Map<string, Array<{ resolve: (ids: string[]) => void; reject: (error: Error) => void }>>();
 let active = 0;
 let seq = 0;
 
@@ -72,6 +72,10 @@ function updateItem(localId: string, patch: Partial<QueueItem>) {
 
 function updateSession(id: string, patch: Partial<ImportSession>) {
   setState({ ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+  if (patch.status === 'error') {
+    sessionWaiters.get(id)?.forEach(({ reject }) => reject(new Error(patch.error ?? 'No se ha podido iniciar la importación.')));
+    sessionWaiters.delete(id);
+  }
 }
 
 function newId(prefix: string) {
@@ -139,7 +143,7 @@ async function maybeSubmit(sessionId: string) {
       jobIds: allJobIds,
       submittedImageIds: [...(current?.submittedImageIds ?? []), ...imageIds],
     });
-    sessionWaiters.get(sessionId)?.forEach((resolve) => resolve(allJobIds));
+    sessionWaiters.get(sessionId)?.forEach(({ resolve }) => resolve(allJobIds));
     sessionWaiters.delete(sessionId);
   } catch (err) {
     updateSession(sessionId, { status: wasSubmitted ? 'submitted' : 'error', error: errorMessage(err) });
@@ -207,8 +211,9 @@ export const uploadQueue = {
   submit(sessionId: string): Promise<string[]> {
     const session = state.sessions.find((s) => s.id === sessionId);
     if (session?.status === 'submitted') return Promise.resolve(session.jobIds);
-    const promise = new Promise<string[]>((resolve) => {
-      sessionWaiters.set(sessionId, [...(sessionWaiters.get(sessionId) ?? []), resolve]);
+    if (!session) return Promise.reject(new Error('La importación ya no está disponible.'));
+    const promise = new Promise<string[]>((resolve, reject) => {
+      sessionWaiters.set(sessionId, [...(sessionWaiters.get(sessionId) ?? []), { resolve, reject }]);
     });
     updateSession(sessionId, { status: 'waiting_uploads', error: null });
     maybeSubmit(sessionId);
@@ -217,6 +222,7 @@ export const uploadQueue = {
 
   /** Drops finished sessions and their items from memory. */
   clearSession(sessionId: string) {
+    sessionWaiters.get(sessionId)?.forEach(({ reject }) => reject(new Error('Importación cancelada.')));
     setState({
       items: state.items.filter((i) => i.sessionId !== sessionId),
       sessions: state.sessions.filter((s) => s.id !== sessionId),

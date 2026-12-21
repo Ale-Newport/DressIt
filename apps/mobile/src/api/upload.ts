@@ -1,6 +1,8 @@
 import type { UploadKind, UploadResponse } from '@dressit/shared';
 import { File, UploadType } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import { Platform } from 'react-native';
 
 import { api, type ApiClient, ApiError, NETWORK_ERROR_MESSAGE, toApiError } from './client';
 import { UPLOAD_TIMEOUT_MS } from './config';
@@ -36,29 +38,44 @@ const MAX_SIDE: Record<UploadKind, number> = {
   self_body: 2048,
 };
 
+const iosImages = Platform.OS === 'ios'
+  ? requireOptionalNativeModule<{ prepareUpload?: (uri: string, maxSide: number) => Promise<string> }>('DressItIntelligence')
+  : null;
+
 /**
  * Downscale + re-encode as JPEG on-device. Typical phone photos (4–12 MB) become
  * ~300–700 KB, which keeps batch digitising fast on mobile networks. Also strips EXIF
  * (incl. GPS) because the image is re-encoded from pixels.
  */
 export async function prepareImage(uri: string, kind: UploadKind): Promise<{ uri: string; mimeType: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const ctx = ImageManipulator.manipulate(uri);
-    const img = await ctx.renderAsync();
-    const max = MAX_SIDE[kind];
-    const { width, height } = img;
-    let final = img;
-    if (Math.max(width, height) > max) {
-      const ctx2 = ImageManipulator.manipulate(uri);
-      ctx2.resize(width >= height ? { width: max } : { height: max });
-      final = await ctx2.renderAsync();
-    }
-    const saved = await final.saveAsync({ compress: 0.82, format: SaveFormat.JPEG });
-    return { uri: saved.uri, mimeType: 'image/jpeg' };
-  } catch {
-    // If manipulation fails (unsupported format), upload the original.
-    return { uri, mimeType: guessMime(uri) };
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ApiError(0, 'timeout', 'La foto tarda demasiado en prepararse. Vuelve a intentarlo.')), 25_000);
+    });
+    const prepared = await Promise.race([encodeJpeg(uri, MAX_SIDE[kind]), deadline]);
+    return { uri: prepared, mimeType: 'image/jpeg' };
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(0, 'invalid_image', 'No se ha podido preparar la foto. Prueba con otra imagen.');
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function encodeJpeg(uri: string, max: number): Promise<string> {
+  if (iosImages?.prepareUpload && uri.startsWith('file://')) return iosImages.prepareUpload(uri, max);
+  const ctx = ImageManipulator.manipulate(uri);
+  const img = await ctx.renderAsync();
+  const { width, height } = img;
+  let final = img;
+  if (Math.max(width, height) > max) {
+    const ctx2 = ImageManipulator.manipulate(uri);
+    ctx2.resize(width >= height ? { width: max } : { height: max });
+    final = await ctx2.renderAsync();
+  }
+  const saved = await final.saveAsync({ compress: 0.82, format: SaveFormat.JPEG });
+  return saved.uri;
 }
 
 function guessMime(uri: string): string {
@@ -118,17 +135,27 @@ export async function uploadImage(opts: UploadImageOptions): Promise<UploadRespo
     }
   };
 
-  let token = await client.getAccessToken();
-  let result = await attempt(token);
-  if (result.status === 401) {
-    token = await client.refresh();
-    if (!token) throw new ApiError(401, 'session_expired', 'Tu sesión ha caducado. Vuelve a iniciar sesión.');
-    result = await attempt(token);
+  try {
+    return await send();
+  } finally {
+    if (prepared.uri !== opts.uri && prepared.uri.endsWith('.jpg') && prepared.uri.includes('/dressit-')) {
+      try { new File(prepared.uri).delete(); } catch { /* iOS may have already cleared tmp. */ }
+    }
   }
-  const body = parse(result.body);
-  if (result.status < 200 || result.status >= 300) throw toApiError(result.status, body);
-  opts.onProgress?.({ sent: 1, total: 1, fraction: 1 });
-  return body as UploadResponse;
+
+  async function send() {
+    let token = await client.getAccessToken();
+    let result = await attempt(token);
+    if (result.status === 401) {
+      token = await client.refresh();
+      if (!token) throw new ApiError(401, 'session_expired', 'Tu sesión ha caducado. Vuelve a iniciar sesión.');
+      result = await attempt(token);
+    }
+    const body = parse(result.body);
+    if (result.status < 200 || result.status >= 300) throw toApiError(result.status, body);
+    opts.onProgress?.({ sent: 1, total: 1, fraction: 1 });
+    return body as UploadResponse;
+  }
 }
 
 function parse(text: string): unknown {

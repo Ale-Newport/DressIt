@@ -83,7 +83,13 @@ function startOne(uri: string, opts: { multi?: boolean; source?: 'camera' | 'gal
       }
       setTimeout(() => uploadQueue.clearSession(sessionId), 500);
     })
-    .catch(() => unsubscribe());
+    .catch((err: Error) => {
+      unsubscribe();
+      if (items.find((x) => x.localId === localId)?.stage === 'uploading') {
+        patch(localId, { stage: 'error', error: err.message });
+      }
+      uploadQueue.clearSession(sessionId);
+    });
   return localId;
 }
 
