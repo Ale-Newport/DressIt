@@ -75,3 +75,22 @@ e instala DressIt.
 - `/_edge/health` y `/health` de la API responden (`curl https://dressit-api-staging.anewportd.workers.dev/health`).
 - En el simulador: iniciar sesión con Apple o con correo, importar una foto, abrir Premium (sin productos
   configurados, el paywall dice que todavía no está disponible) y eliminar una cuenta de prueba.
+
+### Regresión de la navegación en el catálogo (DRESSIT-1)
+
+La prueba de iOS abre Nike, alterna el filtro dos veces, verifica la disponibilidad, cierra la ficha y pulsa Atrás. Repite el recorrido cinco veces. El reloj incluye la espera de XCTest durante el toque y se detiene cuando el botón de Nike vuelve a aceptar pulsaciones. Un límite de cinco segundos detecta bloqueos largos incluso si la aplicación se recupera. Esta medida incluye la automatización y la animación.
+
+Usa un simulador de pruebas en español con `com.dressit.app` instalada, sesión de prueba abierta en Inicio y acceso a staging. Termina primero las compilaciones pesadas. Desde la raíz del proyecto, con XcodeGen instalado y `SIMULATOR_ID` apuntando a ese simulador, ejecuta
+
+```bash
+run=$(mktemp -d)
+cp -R apps/mobile/e2e/catalog-back/. "$run/"
+(
+  cd "$run" && xcodegen generate &&
+  xcodebuild -project CatalogQA.xcodeproj -scheme CatalogQA \
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+    -derivedDataPath dd -jobs 3 -parallel-testing-enabled NO test
+)
+```
+
+Busca las cinco líneas `CATALOG_BACK_SECONDS`. Cierra la sesión de prueba y apaga el simulador al terminar. En Sentry, filtra por `simulator` para estas pruebas. En un iPhone físico se mantiene el entorno configurado, también cuando se ejecuta la misma versión de JavaScript. Al investigar un bloqueo, comprueba el identificador de la app, la compilación, el indicador de simulador y el UUID del binario antes de interpretar la traza.

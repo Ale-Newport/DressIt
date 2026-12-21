@@ -1,0 +1,29 @@
+name: CatalogQA
+options:
+  bundleIdPrefix: com.dressit.qa
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    SWIFT_VERSION: "5.0"
+targets:
+  CatalogQA:
+    type: application
+    platform: iOS
+    sources: [Host]
+  CatalogQATests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      TEST_TARGET_NAME: CatalogQA
+    dependencies:
+      - target: CatalogQA
+schemes:
+  CatalogQA:
+    build:
+      targets:
+        CatalogQA: all
+    test:
+      targets:
+        - CatalogQATests

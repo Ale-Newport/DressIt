@@ -61,6 +61,7 @@ export default function LiveScreen() {
       </View>
       <Text variant="caption" tone="muted">{brand ? t('live.independent', { brand, count: results.offers.length }) : t('live.results', { query })}</Text>
       <FlatList key={query + String(results.newOnly)} data={results.offers} keyExtractor={item => item.variantId} numColumns={2}
+        initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}
         columnWrapperStyle={{ justifyContent: 'space-between' }} refreshing={results.isRefetching}
         onRefresh={() => results.refetch()}

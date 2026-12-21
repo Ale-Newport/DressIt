@@ -17,9 +17,12 @@ export type Merchant = keyof typeof stores;
 export type DirectSource = { store: Merchant; brand: ShopBrand; resale: boolean };
 
 const shop = 'shop { id name primaryDomain { host } }';
-const fields = 'id vendor title description onlineStoreUrl availableForSale featuredImage { url } options { name values }';
-const variant = '{ id availableForSale selectedOptions { name value } price { currencyCode amount } image { url } }';
-const listing = fields + ' variant:selectedOrFirstAvailableVariant ' + variant;
+const fields = 'id vendor title description onlineStoreUrl availableForSale options { name values }';
+const variant = 'id availableForSale selectedOptions { name value } price { currencyCode amount }';
+// The two-column list only needs thumbnails. Fetch the original for the selected item.
+const thumbnail = 'url(transform:{maxWidth:540,maxHeight:810})';
+const listing = `${fields} featuredImage { ${thumbnail} }
+  variant:selectedOrFirstAvailableVariant { ${variant} image { ${thumbnail} } }`;
 const page = 'pageInfo { hasNextPage endCursor }';
 const products = `query Browse($query:String!, $after:String) @inContext(country:ES) {
   ${shop}
@@ -36,7 +39,9 @@ const search = `query Stock($query:String!, $after:String) @inContext(country:ES
 }`;
 const detail = `query Detail($id:ID!, $selected:[SelectedOptionInput!]!) @inContext(country:ES) {
   ${shop}
-  product(id:$id) { ${fields} variant:variantBySelectedOptions(selectedOptions:$selected) ${variant} }
+  product(id:$id) { ${fields} featuredImage { url }
+    variant:variantBySelectedOptions(selectedOptions:$selected) { ${variant} image { url } }
+  }
 }`;
 
 async function request(store: Merchant, query: string, variables: RecordValue, signal: AbortSignal) {

@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
+import { isDevice } from 'expo-device';
 import { Platform } from 'react-native';
 
 import { scrubBreadcrumb, scrubEvent } from './scrub';
@@ -17,7 +18,8 @@ export function initSentry(): void {
   const build = Platform.OS === 'ios' ? cfg?.ios?.buildNumber : cfg?.android?.versionCode?.toString();
   Sentry.init({
     dsn: DSN,
-    environment: ENVIRONMENT,
+    // Release QA runs use the same JS bundle as TestFlight. Classify them at runtime.
+    environment: isDevice ? ENVIRONMENT : 'simulator',
     release: `${cfg?.version ?? '0.0.0'}+${build ?? '0'}`,
     dist: build,
     sendDefaultPii: false,

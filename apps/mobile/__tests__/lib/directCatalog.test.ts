@@ -41,6 +41,16 @@ it('reads successive public pages, keeps single-item sizes as labels and stops r
   expect(JSON.parse(init.body).variables).toEqual({ after: 'abc', query: 'available_for_sale:true AND title:"Bershka" AND "neu mit Etikett"' });
 });
 
+it('limits both listing images and requests the original when opening the item', async () => {
+  page([item]);
+  const { offers } = await browse();
+  const listing = JSON.parse(mock.mock.calls[0][1].body).query;
+  expect(listing.match(/url\(transform:/g)).toHaveLength(2);
+  response({ shop, product: item });
+  await checkVariant(offers[0], offers[0].selected, signal);
+  expect(JSON.parse(mock.mock.calls[1][1].body).query).not.toContain('transform:');
+});
+
 it('does not promote bundles, other brands, like-new, zero-price, unavailable or unsafe offers', async () => {
   const used = { ...item, description: 'Marke: Bershka Zustand: neuwertig - gut' };
   const collection = [
