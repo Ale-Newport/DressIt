@@ -4,14 +4,44 @@ DressIt funciona sin el Mac: la API, la visión y la generación de imágenes co
 Neon Postgres (UE, Fráncfort) y las imágenes en R2 (UE). Costes: [costes-nube.md](costes-nube.md). Lo que aún no
 iguala al Mac: [limitaciones-nube.md](limitaciones-nube.md). La mudanza a Neon y la vuelta atrás: [neon.md](neon.md).
 
+## El Mac como destino preferente
+
+El Worker prueba el Mac por separado para `ai.internal` y `vision.internal`. Si falta el binding privado
+`MAC_GATEWAY` o el secreto `MAC_SECRET`, usa los contenedores de siempre. Consulta `/health` con un límite
+de 900 ms y guarda el resultado 5 s por servicio en cada instancia del Worker. MLX carga al primer uso.
+Vision debe haber terminado de precargar sus modelos. Un error HTTP, un corte de la respuesta o un timeout
+invalida esa ruta y repite la petición completa por el contenedor original, con sus topes habituales.
+Puede haber trabajo duplicado si la conexión se cae después de dibujar. El respaldo también puede fallar
+por falta de presupuesto, arranque en frío o vencimiento del plazo de la API.
+
+El servicio privado [Workers VPC](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/)
+`dressit-mac` apunta al túnel con nombre del mismo nombre y a `127.0.0.1:8190`. La dirección es estable
+y no hay DNS público. VPC es gratuito durante la beta. Revisar el precio antes de que termine.
+La pasarela exige el secreto incluso para salud, solo admite las rutas de inferencia y nunca lo entrega
+a MLX, Vision ni los contenedores. Las llamadas directas locales siguen limitadas a loopback.
+
+Para reinstalar, con los entornos y pesos ya presentes, Node 24+, cloudflared y Wrangler autenticado,
+ejecutar desde la raíz `python3 scripts/hosting/install-mac.py ACCOUNT_ID TUNNEL_UUID`.
+Con `--tunnel-only` mantiene intactos MLX y Vision. Instala agentes de sesión con arranque automático.
+El instalador antiguo `dressit-host.sh install` sustituye el túnel por el de la API pública, que es otro modo.
+Verificar con `wrangler tunnel info dressit-mac` y `launchctl list | grep com.dressit`.
+
+El token del conector y la clave aleatoria de 256 bits se guardan por separado en
+`~/Library/Application Support/DressIt/`, con permisos 0600. Solo con autorización para desplegar,
+desde `infra/cloudflare`, registrar la clave con
+`wrangler secret put MAC_SECRET < "$HOME/Library/Application Support/DressIt/mac-secret"`
+(añadir `--env staging` para ese entorno) y desplegar el Worker correspondiente. Cambiar secretos
+puede publicar una versión. Nunca registrar el token del conector en el Worker. Para volver a usar
+solo la nube, retirar el binding o la clave en el siguiente despliegue.
+
 ## 1. Arquitectura
 
 ```
 App iOS ──HTTPS──▶ Worker dressit-api (Cloudflare, workers.dev) ── límite 300 peticiones/min por IP
                      │
                      ├─▶ contenedor Api (services/api, Fastify, standard-1, una instancia)
-                     │     ├─ http://vision.internal ─▶ contenedor Vision (services/vision, CPU, standard-4, sin Internet)
-                     │     ├─ http://ai.internal ─────▶ contenedor AiServer (services/imagegen en modo nube, basic, sin Internet)
+                     │     ├─ http://vision.internal ─▶ Mac o contenedor Vision (services/vision, CPU, standard-4, sin Internet)
+                     │     ├─ http://ai.internal ─────▶ Mac o contenedor AiServer (services/imagegen en modo nube, basic, sin Internet)
                      │     │                                └─ http://workers-ai.internal ─▶ binding de Workers AI
                      │     ├─ Neon Postgres (pooler, RLS por usuario, rol dressit_app)
                      │     ├─ R2 dressit-images (API S3, jurisdicción UE)

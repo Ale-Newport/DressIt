@@ -10,6 +10,7 @@
   "upload_source_maps": true,
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
+  "vpc_services": [{ "binding": "MAC_GATEWAY", "service_id": "01a2989a-673c-7310-b9dc-d2edd4c2199a" }],
   // Per client IP, per Cloudflare location: a burst guard in front of the API's own per-user limits.
   "ratelimits": [{ "name": "PUBLIC_LIMIT", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } }],
   "containers": [
@@ -81,6 +82,7 @@
     "staging": {
       "name": "dressit-api-staging",
       "ai": { "binding": "AI" },
+      "vpc_services": [{ "binding": "MAC_GATEWAY", "service_id": "01a2989a-673c-7310-b9dc-d2edd4c2199a" }],
       "ratelimits": [{ "name": "PUBLIC_LIMIT", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } }],
       "containers": [
         { "class_name": "Api", "scheduling_policy": "durable_object", "images": { "base": { "dockerfile": "../../services/api/Dockerfile", "build_context": "../.." } } },

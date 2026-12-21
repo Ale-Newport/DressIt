@@ -2,18 +2,21 @@
  * DressIt on Cloudflare: the public HTTPS front door and the three services, each in its own container.
  *
  *   app ──HTTPS──▶ Worker (this file) ──▶ Api container (services/api, Fastify)
- *                                           │ http://vision.internal ──▶ Vision container (services/vision, CPU)
- *                                           │ http://ai.internal ──────▶ AiServer container (services/imagegen, cloud mode)
+ *                                           │ http://vision.internal ──▶ Mac or Vision container (services/vision, CPU)
+ *                                           │ http://ai.internal ──────▶ Mac or AiServer container (services/imagegen, cloud mode)
  *                                                                          │ http://workers-ai.internal ──▶ Workers AI binding
  *
  * The containers never hold a Cloudflare token: their calls to the `.internal` hosts are intercepted by
  * this Worker (interceptOutboundHttp), which forwards them to the other container or to its own AI
  * binding. Only the Api container reaches the Internet (Neon Postgres, R2, weather, stores).
  */
+import { macFirst } from './mac.ts';
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { addContainerTime, aiCallCostCents, containerEnv, containerRequest, containersWithinBudget, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ContainerUsage, type InstanceType, type ServiceName } from './routing.ts';
 
 export interface Env {
+  MAC_GATEWAY?: Fetcher;
+  MAC_SECRET?: string;
   AI: Ai;
   API: DurableObjectNamespace<Api>;
   VISION: DurableObjectNamespace<Vision>;
@@ -257,9 +260,9 @@ export class Internal extends WorkerEntrypoint<Env, { target: 'vision' | 'ai' | 
   override async fetch(request: Request): Promise<Response> {
     switch (this.ctx.props.target) {
       case 'vision':
-        return this.env.VISION.getByName('main').fetch(request);
+        return macFirst('vision', request, this.env, (r) => this.env.VISION.getByName('main').fetch(r));
       case 'ai':
-        return this.env.AI_SERVER.getByName('main').fetch(request);
+        return macFirst('ai', request, this.env, (r) => this.env.AI_SERVER.getByName('main').fetch(r));
       case 'workers-ai':
         return runModel(this.env, request);
       case 'mail':

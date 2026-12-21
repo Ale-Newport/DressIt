@@ -67,7 +67,7 @@ export function containerEnv(service: ServiceName, env: Record<string, unknown>)
     };
   }
   return {
-    ...Object.fromEntries(vars.filter(([k]) => !AI_ONLY.has(k))),
+    ...Object.fromEntries(vars.filter(([k]) => !AI_ONLY.has(k) && k !== 'MAC_SECRET')),
     API_PORT: '3000',
     VISION_SERVICE_URL: 'http://vision.internal',
     IMAGEGEN_MLX_URL: 'http://ai.internal',
