@@ -367,6 +367,29 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
       .png()
       .toBuffer();
 
+  it('overlaps OCR and the full description once with no official candidate and keeps the recognised text', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.ocr = 'REAL PRINT';
+    catalogState.mlxEdit = await ovalStudioPhoto();
+    catalogState.outputs = [await packshot()];
+    const mlx = t.ctx.catalogPhoto.generators.find((g): g is MlxPackshot => g instanceof MlxPackshot)!;
+    const describe = vi.spyOn(mlx, 'garments');
+    const read = vi.spyOn(t.ctx.vision, 'ocr');
+    try {
+      const imp = await importPhoto(u.auth);
+      const job = await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id);
+      expect(describe).toHaveBeenCalledTimes(1);
+      expect(describe.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]!);
+      expect(job.recognised.text).toContain('REAL PRINT');
+      expect(catalogState.prompts[0]).toContain('REAL PRINT');
+    } finally {
+      describe.mockRestore();
+      read.mockRestore();
+    }
+  });
+
   it('shows an express preview within seconds, then makes the final photo at full quality and uses it with no extra tap', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');

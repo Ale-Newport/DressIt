@@ -794,6 +794,8 @@ interface Material {
   embedding: number[] | null;
   consents: { external: boolean; generation: boolean };
   multiInPhoto: boolean;
+  /** When no official photo can be found, describe on the GPU while the CPU reads labels. */
+  descriptionTask?: Promise<{ value: Material['vlm']; ms: number }>;
   /** How the vision-language model saw this garment when it was imported (name, complete description, partly visible). */
   vlm: { name: string; nameEs: string; description: string; visible: 'whole' | 'partial'; category?: string; attributes?: GarmentAttributes | null } | null;
 }
@@ -1023,11 +1025,6 @@ const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 
 async function searchOfficial(ctx: AppContext, userId: string, m: Material, providers: CatalogProviderStateDto[]): Promise<{ recognised: Recognised; matches: StoredMatch[] }> {
   let recognised: Recognised = { brand: null, text: null, references: [] };
-  try {
-    recognised = recognise((await ctx.vision.ocr(m.crop, 'image/jpeg')).lines);
-  } catch {
-    /* OCR is a hint only */
-  }
   const all: WebCandidate[] = [];
   // 1) Authorised catalogues (licensed images, no external call).
   if (m.embedding) {
@@ -1053,6 +1050,20 @@ async function searchOfficial(ctx: AppContext, userId: string, m: Material, prov
     });
     all.push(...found);
     providers.push({ id: 'catalog', label: 'Catálogos autorizados', status: found.length ? 'ok' : 'no_results', message: found.length ? null : 'Sin productos parecidos en los catálogos conectados.' });
+  }
+  // The local catalogue needs only the embedding. With no candidates and no
+  // permitted web search the automatic job will draw a studio photo. Overlap
+  // its existing description with OCR, never speculate for search-only jobs.
+  const web = m.consents.external && ctx.catalogPhoto.search.some((p) => p.configured);
+  if (!all.length && !web && m.job.mode === 'auto' && m.consents.generation &&
+      ctx.cfg.CATALOG_STUDIO_PROMPT === 'studio' && (!m.vlm || m.vlm.name === m.vlm.description) &&
+      localVlm(ctx) && await stillWanted(ctx, userId, m.job.id)) {
+    m.descriptionTask = timed(() => describeFully(ctx, m).catch(() => null));
+  }
+  try {
+    recognised = recognise((await ctx.vision.ocr(m.crop, 'image/jpeg')).lines);
+  } catch {
+    /* OCR is a hint only */
   }
   // 2) Internet (reverse image search), with the user's consent.
   const queries = ctx.cfg.CATALOG_SEARCH_QUERIES.split(',').map((q) => q.trim()).filter((q): q is 'crop' | 'full' => q === 'crop' || q === 'full');
@@ -1203,7 +1214,7 @@ const studio = (k: CatalogCheckResult) => !k.presentation.codes.some((c) => ['ba
 async function describeFully(ctx: AppContext, m: Material): Promise<NonNullable<Material['vlm']> | null> {
   const vlm = localVlm(ctx);
   if (!vlm) return null;
-  const found = await vlm.garments(await studioInput(m.photo, null, false));
+  const found = await vlm.garments(m.multiInPhoto ? await studioInput(m.photo, null, false) : m.generatorInput);
   if (!found?.length) return null;
   const area = (b: [number, number, number, number]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
   const overlap = (a: [number, number, number, number], b: [number, number, number, number]) => {
@@ -1418,10 +1429,10 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
   // sneakers") klein drew navy canvas boots for white leather sneakers with light blue suede.
   let describeMs: number | undefined;
   if (studio && (!m.vlm || m.vlm.description === m.vlm.name)) {
-    const tDescribe = Date.now();
     await update(ctx, userId, id, { status: 'generating', stage: { step: 2, total: 3, label: 'Estudiando cada detalle de tu prenda…' } });
-    const full = await describeFully(ctx, m).catch(() => null);
-    describeMs = Date.now() - tDescribe;
+    const description = await (m.descriptionTask ?? timed(() => describeFully(ctx, m).catch(() => null)));
+    const full = description.value;
+    describeMs = description.ms;
     if (full) {
       m.vlm = full;
       await withUser(ctx.db, userId, (trx) =>
@@ -1542,7 +1553,7 @@ async function generate(ctx: AppContext, userId: string, m: Material, recognised
         : null;
     try {
       // The OCR comparison (~10 s on the CPU) only feeds the 'text' code: read only if it can send the photo back.
-      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text && ctx.cfg.PACKSHOT_RETRY_ON.has('text'), partial, light: namedLight(name?.name), extraCheck: !verifying });
+      check = await ctx.vision.catalogCheck(m.cutout, out.image, { ...checkTarget(ctx, m, name), ocr: !!recognised.text && ctx.cfg.PACKSHOT_RETRY_ON.has('text'), partial, laidOut: laidOut && !m.multiInPhoto, light: namedLight(name?.name), extraCheck: !verifying });
     } catch {
       // The image is kept (it was paid for) but unverified: the user decides, nothing is regenerated.
       unchecked = { image: out.image, model: out.model, n: prevAttempts + n, ms: Date.now() - t0, provider: gen.id };

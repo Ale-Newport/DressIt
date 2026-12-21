@@ -476,6 +476,21 @@ para igualarlas.
 - **Límite:** iguala la foto del usuario, no el color real. Una prenda negra fotografiada con flash
   queda gris antracita (el polo: de 70 a 41), no negra como con Qwen.
 
+### Tejidos poco saturados y coste de los controles
+
+Después de igualar el color se compara la mediana del croma CIELAB en los píxeles opacos del recorte
+real y el generado. Con una referencia de croma ≤ 11 y un exceso ≥ 5 se reduce parte de la saturación
+añadida, respetando la claridad, los neutros y los acentos intensos. Solo en estudio con corrección
+de color. Si la referencia está incompleta, se exige una parte de abajo sola y sin llevar puesta.
+La foto doméstica puede tener una dominante y no certifica el color físico.
+
+En modo automático, sin candidatos del catálogo ni búsqueda externa utilizable y con consentimiento para
+generar, se puede describir la prenda a la vez que se lee el texto. Vision evita duplicar la codificación
+visual del recorte y preparar fotos de las detecciones auxiliares. Se conservan las comprobaciones y
+los umbrales de reintento. En el Mac, con `VISION_STUDIO_PARALLEL_CHECKS=1`, la detección de
+prendas añadidas corre en paralelo al recorte. Si falta la categoría, se espera a la clasificación
+antes de interpretar las detecciones. El contenedor mantiene los controles secuenciales. Véanse las [comparaciones a tamaño real y límites de la prueba](evidence/mac-fidelidad-2026-12.md).
+
 ### Cuándo se pide otra foto
 
 Con el flujo por defecto (`studio`), solo si lo marcado no es ropa: una prenda cortada, pequeña, puesta o

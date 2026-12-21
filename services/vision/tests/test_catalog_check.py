@@ -510,3 +510,219 @@ def test_partly_visible_garment_is_not_held_to_a_partial_reference(client):
 
     assert "color" in check(False)["codes"]
     assert "color" not in check(True)["codes"]
+
+
+def test_muted_denim_keeps_detail_alpha_and_bright_badge():
+    from app.pipeline.catalog_check import reduce_excess_chroma
+
+    before = np.asarray(_solid((45, -2, -18))).copy()
+    before[150:175, 140:163] = [245, 245, 245, 255]
+    before[190:220, 150:190] = [200, 15, 20, 255]
+    before[305:318, 132:202] = [92, 113, 142, 255]
+    result = np.asarray(
+        reduce_excess_chroma(Image.fromarray(before), _solid((40, -2, -2)))
+    )
+    np.testing.assert_array_equal(result[:, :, 3], before[:, :, 3])
+    np.testing.assert_array_equal(result[150:175, 140:163], before[150:175, 140:163])
+    np.testing.assert_array_equal(result[190:220, 150:190], before[190:220, 150:190])
+    from app.colors import rgb_to_lab
+
+    old = rgb_to_lab(before[300:320, 150, :3])
+    new = rgb_to_lab(result[300:320, 150, :3])
+    assert np.abs(old[:, 0] - new[:, 0]).max() < 0.6
+    assert np.abs(new[:, 2]).mean() < np.abs(old[:, 2]).mean() * 0.65
+
+
+def test_chroma_leaves_colourful_and_close_samples_untouched():
+    from app.pipeline.catalog_check import reduce_excess_chroma
+
+    studio = _solid((50, 0, -13))
+    assert reduce_excess_chroma(studio, _solid((50, 0, -10))) is studio
+    assert reduce_excess_chroma(studio, _solid((50, 0, -30))) is studio
+    assert reduce_excess_chroma(studio, Image.new("RGBA", (400, 400))) is studio
+
+
+def test_presentation_reuses_same_view_and_only_caches_text():
+    from app.models.stub_backend import StubBackend
+    from app.pipeline import catalog_check as cc
+    from unittest.mock import patch
+
+    backend = StubBackend()
+    item = cutout(tee_mask())
+    with patch.object(backend, "embed_texts", wraps=backend.embed_texts) as text:
+        full = cc.presentation_probs(
+            backend, cc.composite_on_white(item), "a top", 10.0
+        )
+        emb = backend.embed_images([cc.embedding_view(item)])[0]
+        assert cc._presentation_scores(backend, emb, "a top", 10.0) == full
+        assert text.call_count == 1
+        cc._presentation_scores(backend, emb, "a dress", 10.0)
+        assert text.call_count == 2
+
+
+def test_labels_only_returns_the_same_detections_without_rendering(monkeypatch):
+    from app.models.stub_backend import StubBackend
+    from app.config import Settings
+    from app.pipeline import analyze
+
+    backend = StubBackend()
+    im = png_bytes(on_background(tee_mask()))
+    kwargs = dict(
+        mode="multi",
+        max_items=6,
+        backend=backend,
+        settings=Settings(),
+        boxes=[{"box": [0.1, 0.1, 0.9, 0.9], "category": "top"}],
+    )
+    normal = analyze.analyze_image(im, **kwargs)["items"]
+    assert normal
+    monkeypatch.setattr(analyze, "encode_png_base64", lambda *_: 1 / 0)
+    labels = analyze.analyze_image(im, **kwargs, labels_only=True)["items"]
+    assert labels == [
+        {k: row[k] for k in ("category", "subcategory", "bbox")} for row in normal
+    ]
+
+
+def test_partial_chroma_requires_a_single_laid_out_bottom(client, monkeypatch):
+    from app.pipeline import catalog_check as cc
+
+    calls = []
+
+    def spy(image, reference):
+        calls.append(image.size)
+        return image
+
+    monkeypatch.setattr(cc, "reduce_excess_chroma", spy)
+    mask = tee_mask()
+    files = {
+        "reference": ("ref.png", png_bytes(np.asarray(cutout(mask))), "image/png"),
+        "candidate": ("out.png", png_bytes(on_background(mask)), "image/png"),
+    }
+    for flags, expected in [
+        ({}, 0),
+        ({"laid_out": "true", "category": "top"}, 0),
+        ({"laid_out": "true", "colour_fix": "false"}, 0),
+        ({"laid_out": "true"}, 1),
+    ]:
+        data = {"kind": "studio", "partial": "true", "category": "bottom", **flags}
+        response = client.post("/v1/catalog/check", files=files, data=data)
+        assert response.status_code == 200
+        assert len(calls) == expected
+
+
+def test_parallel_studio_checks_keep_the_same_pixels_and_rejection(monkeypatch):
+    from dataclasses import replace
+    from threading import Event
+
+    from app.config import Settings
+    from app.models.stub_backend import StubBackend
+    from app.pipeline import catalog_check as cc
+
+    mask = tee_mask()
+    backend = StubBackend()
+    matte = backend.matte_studio
+    settings = Settings()
+    started, matting = Event(), Event()
+
+    def check(cfg):
+        result = cc.check_catalog_photo(
+            cutout(mask),
+            png_bytes(on_background(mask)),
+            kind="studio",
+            category="top",
+            subcategory="camiseta",
+            backend=backend,
+            settings=cfg,
+        )
+        return result
+
+    labels = [
+        {
+            "bbox": [0.2, 0.4, 0.8, 0.9],
+            "category": {"value": "bottom"},
+            "subcategory": {"value": "pantalon"},
+        }
+    ]
+
+    def detect(*_):
+        started.set()
+        assert matting.wait(5)
+        return labels
+
+    def overlap(image):
+        matting.set()
+        assert started.wait(5)
+        return matte(image)
+
+    monkeypatch.setattr(cc, "_detect_labels", lambda *_: labels)
+    serial = check(settings)
+    monkeypatch.setattr(cc, "_detect_labels", detect)
+    monkeypatch.setattr(backend, "matte_studio", overlap)
+    parallel = check(replace(settings, studio_parallel_checks=True))
+    assert "extra_garments_wait" in parallel.timings
+    assert "extra_garment" in parallel.presentation.codes
+    assert replace(parallel, timings=None) == replace(serial, timings=None)
+
+
+def test_parallel_studio_checks_wait_for_classification_or_skip(monkeypatch):
+    from app.config import Settings
+    from app.models.stub_backend import StubBackend
+    from app.pipeline import catalog_check as cc
+
+    calls = []
+    mask = tee_mask()
+
+    def detector(*_):
+        calls.append(1)
+        return []
+
+    compared = []
+
+    def compare(labels, category):
+        compared.append(category)
+        return []
+
+    monkeypatch.setattr(cc, "_other_categories", compare)
+
+    monkeypatch.setattr(cc, "_detect_labels", detector)
+    for category, enabled in ((None, True), ("top", False)):
+        result = cc.check_catalog_photo(
+            cutout(mask),
+            png_bytes(on_background(mask)),
+            kind="studio",
+            category=category,
+            subcategory=None,
+            backend=StubBackend(),
+            settings=Settings(studio_parallel_checks=True),
+            extra_check=enabled,
+        )
+        assert ("extra_garments_wait" in result.timings) == enabled
+        if enabled:
+            assert compared == [result.fidelity.category]
+    assert len(calls) == 1
+
+
+def test_parallel_studio_checks_do_not_turn_detector_failure_into_approval(monkeypatch):
+    import pytest
+    from app.config import Settings
+    from app.models.stub_backend import StubBackend
+    from app.pipeline import catalog_check as cc
+
+    def unavailable(*_):
+        raise RuntimeError("detector offline")
+
+    monkeypatch.setattr(cc, "_detect_labels", unavailable)
+    monkeypatch.setenv("VISION_STUDIO_PARALLEL_CHECKS", "1")
+    cfg = Settings.from_env()
+    assert cfg.studio_parallel_checks
+    mask = tee_mask()
+    with pytest.raises(RuntimeError, match="detector offline"):
+        cc.check_catalog_photo(
+            cutout(mask),
+            png_bytes(on_background(mask)),
+            kind="studio",
+            category="top",
+            subcategory=None,
+            backend=StubBackend(),
+            settings=cfg,
+        )

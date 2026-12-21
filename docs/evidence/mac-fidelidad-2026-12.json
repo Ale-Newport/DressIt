@@ -1,0 +1,296 @@
+{
+  "before": [
+    {
+      "id": "02",
+      "firstPhotoMs": 41465,
+      "finalMs": 124652,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 30105,
+          "generateMs": 31064,
+          "identifyMs": 3585,
+          "generatorMs": 30160
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "firstPhotoMs": 27513,
+      "finalMs": 116688,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 30871,
+          "generateMs": 35349,
+          "identifyMs": 3073,
+          "generatorMs": 34560
+        }
+      ]
+    },
+    {
+      "id": "18",
+      "firstPhotoMs": 28533,
+      "finalMs": 268589,
+      "status": "needs_user",
+      "attempts": [
+        {
+          "checkMs": 30833,
+          "generateMs": 38845,
+          "identifyMs": 4576,
+          "generatorMs": 37890
+        },
+        {
+          "checkMs": 32355,
+          "generateMs": 40974,
+          "identifyMs": 3457,
+          "generatorMs": 40430
+        },
+        {
+          "checkMs": 34324,
+          "generateMs": 42075,
+          "identifyMs": 4634,
+          "generatorMs": 40630
+        }
+      ]
+    },
+    {
+      "id": "27",
+      "firstPhotoMs": 31722,
+      "finalMs": 123883,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 31423,
+          "generateMs": 41288,
+          "identifyMs": 3185,
+          "generatorMs": 40170
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "firstPhotoMs": 28847,
+      "finalMs": 123983,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 33071,
+          "generateMs": 41439,
+          "identifyMs": 4383,
+          "generatorMs": 40210
+        }
+      ]
+    },
+    {
+      "id": "20",
+      "firstPhotoMs": 28534,
+      "finalMs": 118108,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 32884,
+          "generateMs": 39876,
+          "identifyMs": 4052,
+          "generatorMs": 38740
+        }
+      ]
+    }
+  ],
+  "after": [
+    {
+      "id": "02",
+      "firstPhotoMs": 24651,
+      "finalMs": 94740,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 21841,
+          "generateMs": 36561,
+          "identifyMs": 3430,
+          "generatorMs": 35830
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "firstPhotoMs": 25903,
+      "finalMs": 192786,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 35883,
+          "generateMs": 39261,
+          "identifyMs": 4988,
+          "generatorMs": 37720
+        },
+        {
+          "checkMs": 33486,
+          "generateMs": 42555,
+          "identifyMs": 5362,
+          "generatorMs": 40890
+        }
+      ]
+    },
+    {
+      "id": "18",
+      "firstPhotoMs": 22800,
+      "finalMs": 137346,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 13250,
+          "generateMs": 34584,
+          "identifyMs": 3267,
+          "generatorMs": 34040
+        },
+        {
+          "checkMs": 20857,
+          "generateMs": 33948,
+          "identifyMs": 3684,
+          "generatorMs": 33410
+        }
+      ]
+    },
+    {
+      "id": "27",
+      "firstPhotoMs": 19284,
+      "finalMs": 72427,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 10524,
+          "generateMs": 32750,
+          "identifyMs": 2276,
+          "generatorMs": 32190
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "firstPhotoMs": 20694,
+      "finalMs": 74958,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 10669,
+          "generateMs": 31414,
+          "identifyMs": 2253,
+          "generatorMs": 31090
+        }
+      ]
+    },
+    {
+      "id": "20",
+      "firstPhotoMs": 15926,
+      "finalMs": 75904,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 22384,
+          "generateMs": 30081,
+          "identifyMs": 3309,
+          "generatorMs": 29600
+        }
+      ]
+    }
+  ],
+  "parallel": [
+    {
+      "id": "02",
+      "firstPhotoMs": 22387,
+      "finalMs": 74602,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 12631,
+          "generateMs": 29787,
+          "identifyMs": 3057,
+          "generatorMs": 29300
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "firstPhotoMs": 19990,
+      "finalMs": 115489,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 12742,
+          "generateMs": 30378,
+          "identifyMs": 3098,
+          "generatorMs": 29840
+        },
+        {
+          "checkMs": 11978,
+          "generateMs": 30288,
+          "identifyMs": 2556,
+          "generatorMs": 29760
+        }
+      ]
+    },
+    {
+      "id": "18",
+      "firstPhotoMs": 19101,
+      "finalMs": 70899,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 12419,
+          "generateMs": 30987,
+          "identifyMs": 3194,
+          "generatorMs": 30380
+        }
+      ]
+    },
+    {
+      "id": "27",
+      "firstPhotoMs": 20018,
+      "finalMs": 73911,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 13127,
+          "generateMs": 30783,
+          "identifyMs": 3137,
+          "generatorMs": 30210
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "firstPhotoMs": 19629,
+      "finalMs": 134360,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 20325,
+          "generateMs": 31783,
+          "identifyMs": 3156,
+          "generatorMs": 31170
+        },
+        {
+          "checkMs": 19014,
+          "generateMs": 32184,
+          "identifyMs": 2680,
+          "generatorMs": 31620
+        }
+      ]
+    },
+    {
+      "id": "20",
+      "firstPhotoMs": 19698,
+      "finalMs": 74272,
+      "status": "ready",
+      "attempts": [
+        {
+          "checkMs": 14274,
+          "generateMs": 31191,
+          "identifyMs": 2995,
+          "generatorMs": 30710
+        }
+      ]
+    }
+  ]
+}

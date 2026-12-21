@@ -378,6 +378,7 @@ def analyze_image(
     backend: VisionBackend,
     settings: Settings,
     boxes: list[dict[str, Any]] | None = None,
+    labels_only: bool = False,
 ) -> dict[str, Any]:
     """``boxes`` (optional): garments already located by a vision-language model, ``[{"box": [x0, y0,
     x1, y1] (0–1 of the whole image), "category": str}]``. They replace the detector, every one is
@@ -512,6 +513,23 @@ def analyze_image(
         )
         cands = cands[:max_items]
 
+    def bounds(c: Candidate) -> list[float]:
+        x0, y0, x1, y1 = c.bbox
+        return [
+            round(float(x0 + cx0) / work_w, 4),
+            round(float(y0 + cy0) / work_h, 4),
+            round(float(x1 + cx0) / work_w, 4),
+            round(float(y1 + cy0) / work_h, 4),
+        ]
+
+    if labels_only:
+        # The extra-garment check uses only these fields. Detection, segmentation,
+        # classification, layering and suppression above are identical.
+        return {"items": [
+            {"bbox": bounds(c), "category": c.attrs["category"], "subcategory": c.attrs["subcategory"]}
+            for c in cands
+        ]}
+
     if settings.decontaminate_edges:
         with timer.stage(
             "edges"
@@ -565,12 +583,7 @@ def analyze_image(
                 )
             items.append(
                 {
-                    "bbox": [
-                        round(float(x0 + cx0) / work_w, 4),
-                        round(float(y0 + cy0) / work_h, 4),
-                        round(float(x1 + cx0) / work_w, 4),
-                        round(float(y1 + cy0) / work_h, 4),
-                    ],
+                    "bbox": bounds(c),
                     "cutout_png_base64": encode_png_base64(c.cutout),
                     "upright_rotation": rotations.get(id(c), 0.0),
                     "mask_area_ratio": round(mask_area_ratio, 4),

@@ -83,5 +83,6 @@ if __name__ == "__main__":
                 HF_HUB_OFFLINE="1", MLX_PRELOAD="0", MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS="1000")
         install("vision", [str(root / "services/vision/.venv/bin/python"), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
                            "--port", "8001"], root / "services/vision",
-                HF_HUB_OFFLINE="1", VISION_DEVICE="cpu", VISION_PRELOAD="all")
+                HF_HUB_OFFLINE="1", OMP_NUM_THREADS="4", VISION_DEVICE="cpu", VISION_PRELOAD="all",
+                VISION_STUDIO_PARALLEL_CHECKS="1")
     install("tunnel", [shutil.which("node"), "scripts/hosting/mac-gateway.mjs"], root)

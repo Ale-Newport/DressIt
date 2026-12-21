@@ -26,9 +26,12 @@ docs/evidence/foto-catalogo-2026-11-24.md.
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import dataclasses
 import difflib
 import io
+from functools import lru_cache
 import re
 import time
 from dataclasses import asdict, dataclass, field
@@ -231,10 +234,9 @@ PRESENTATION_PROMPTS: dict[str, tuple[str, ...]] = {
 }
 
 
-def presentation_probs(
-    backend: VisionBackend, image: Image.Image, noun: str, scale: float
-) -> dict[str, float]:
-    """Zero-shot P(packshot / messy / worn) of the whole image (FashionSigLIP)."""
+@lru_cache(maxsize=64)
+def _presentation_prototypes(backend: VisionBackend, noun: str) -> np.ndarray:
+    """Only fixed vocabulary prompts are cached. Never retain user images or embeddings."""
     ids = list(PRESENTATION_PROMPTS)
     texts = [t.format(g=noun) for k in ids for t in PRESENTATION_PROMPTS[k]]
     temb = backend.embed_texts(texts)
@@ -244,7 +246,22 @@ def presentation_probs(
         start += len(PRESENTATION_PROMPTS[k])
     protos = np.stack([temb[a:b].mean(axis=0) for a, b in spans])
     protos /= np.maximum(np.linalg.norm(protos, axis=1, keepdims=True), 1e-12)
+    return protos
+
+
+def presentation_probs(
+    backend: VisionBackend, image: Image.Image, noun: str, scale: float
+) -> dict[str, float]:
+    """Zero-shot P(packshot / messy / worn) of the whole image (FashionSigLIP)."""
     iemb = backend.embed_images([pad_to_square(image.convert("RGB"))])[0]
+    return _presentation_scores(backend, iemb, noun, scale)
+
+
+def _presentation_scores(
+    backend: VisionBackend, iemb: np.ndarray, noun: str, scale: float
+) -> dict[str, float]:
+    ids = list(PRESENTATION_PROMPTS)
+    protos = _presentation_prototypes(backend, noun)
     logits = scale * (protos @ iemb)
     p = np.exp(logits - logits.max())
     p /= p.sum()
@@ -587,11 +604,28 @@ def added_garments(
     """Garments of another kind in a generated packshot (the model dressed the garment as an outfit,
     e.g. a polo with trousers). One silhouette in the single-item analysis; the multi-item detector
     separates them. Accessories are ignored (a belt in jeans, a false «scarf» on a collar)."""
-    multi = analyze_image(
-        candidate_bytes, mode="multi", max_items=6, backend=backend, settings=settings
+    return _other_categories(
+        _detect_labels(candidate_bytes, backend, settings), category
     )
+
+
+def _detect_labels(
+    candidate_bytes: bytes, backend: VisionBackend, settings: Settings
+) -> list[dict[str, Any]]:
+    multi = analyze_image(
+        candidate_bytes,
+        mode="multi",
+        max_items=6,
+        backend=backend,
+        settings=settings,
+        labels_only=True,
+    )
+    return multi["items"]
+
+
+def _other_categories(items: list[dict[str, Any]], category: str | None) -> list[str]:
     out: list[str] = []
-    for it in multi["items"]:
+    for it in items:
         cat = _value(it.get("category"))
         bx = it.get("bbox") or [0, 0, 0, 0]
         area = (bx[2] - bx[0]) * (bx[3] - bx[1])
@@ -700,6 +734,38 @@ def match_garment_colour(
     return Image.fromarray(arr, "RGBA"), info
 
 
+def reduce_excess_chroma(cutout: Image.Image, reference: Image.Image) -> Image.Image:
+    """Dampen invented saturation without copying the room's colour cast.
+
+    Measure opaque fabric, ignoring the background. Scale a* and b* together to
+    keep hue and L*. Neutral stitching and highly saturated accents are protected.
+    """
+
+    def body_chroma(im: Image.Image) -> float | None:
+        sample = np.asarray(im)[::5, ::5]
+        lab = cv2.cvtColor(sample, cv2.COLOR_RGB2LAB)
+        ab = lab[sample[:, :, 3] > 200, 1:].astype(np.float32) - 128
+        if len(ab) < 400:
+            return None
+        return float(np.median(np.linalg.norm(ab, axis=1)))
+
+    src = body_chroma(reference)
+    if src is None or src > 11:
+        return cutout
+    dst = body_chroma(cutout)
+    if dst is None or dst - src < 5:
+        return cutout
+    out = np.asarray(cutout).copy()
+    lab = cv2.cvtColor(out[:, :, :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    chroma = np.linalg.norm(lab[:, :, 1:], axis=-1)
+    weight = np.clip((chroma - 3) / 6, 0, 1) * np.clip((dst * 2 - chroma) / dst, 0, 1)
+    lab[:, :, 1:] *= 1 - weight[:, :, None] * (1 - src / dst) * CHROMA_BLEND
+    rgb = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+    active = (weight > 0) & (out[:, :, 3] > 0)
+    out[active, :3] = np.rint(rgb[active] * 255).clip(0, 255)
+    return Image.fromarray(out)
+
+
 def _check_studio(
     reference: Image.Image,
     candidate_bytes: bytes,
@@ -714,6 +780,8 @@ def _check_studio(
     partial: bool = False,
     light: bool = False,
     extra_check: bool = True,
+    laid_out: bool = False,
+    pool: ThreadPoolExecutor | None = None,
 ) -> CatalogCheck:
     """A generated studio photo: one item on a plain light grey background. The cutout comes from a
     matting model on the whole image (no detector: there is only one item) and is what the user
@@ -735,6 +803,13 @@ def _check_studio(
     rgb = np.asarray(full)
     h, w = rgb.shape[:2]
     lap("decode")
+    # The detector needs the original, not the matte or colour-corrected pixels.
+    # Filtering the labels can wait until the primary category has been classified.
+    detection = (
+        pool.submit(_detect_labels, candidate_bytes, backend, s)
+        if pool is not None and extra_check
+        else None
+    )
     alpha = np.clip(backend.matte_studio(full), 0.0, 1.0)
     lap("matte")
     if getattr(backend, "last_studio_matte", None) == "apple":
@@ -766,6 +841,10 @@ def _check_studio(
     lap("cutout")
     if colour_fix and not partial:
         cutout, _ = match_garment_colour(cutout, reference, light=light)
+    # A folded pair of jeans may be incomplete but still gives a clean swatch.
+    # Never infer the fabric colour from a partial outfit on a person.
+    if colour_fix and (not partial or (laid_out and category == "bottom")):
+        cutout = reduce_excess_chroma(cutout, reference)
     lap("colour")
     ref_emb, cand_emb = backend.embed_images(
         [embedding_view(reference), embedding_view(cutout)]
@@ -777,9 +856,8 @@ def _check_studio(
     )
     noun = _garment_noun(subcategory, category)
     # On white, as the user will see it: the zero-shot "packshot" prompts describe a white background.
-    probs = presentation_probs(
-        backend, composite_on_white(cutout), noun, settings.logit_scale
-    )
+    # embedding_view already composited this cutout on white and padded it.
+    probs = _presentation_scores(backend, cand_emb, noun, settings.logit_scale)
     lap("presentation")
     studio_limits = dataclasses.replace(
         limits,
@@ -808,8 +886,16 @@ def _check_studio(
     )
     lap("judge")
     # extra_check false: the caller has the vision-language model look for added garments instead (~4 s less).
-    extra = added_garments(candidate_bytes, category or cand_category, backend, s) if extra_check else []
-    lap("extra_garments")
+    if detection is not None:
+        extra = _other_categories(detection.result(), category or cand_category)
+        lap("extra_garments_wait")  # only the time still outstanding after matting
+    else:
+        extra = (
+            added_garments(candidate_bytes, category or cand_category, backend, s)
+            if extra_check
+            else []
+        )
+        lap("extra_garments")
     if extra:
         pres.passed = False
         pres.reasons.append(
@@ -895,17 +981,22 @@ def check_catalog_photo(
     partial: bool = False,
     light: bool = False,
     extra_check: bool = True,
+    laid_out: bool = False,
 ) -> CatalogCheck:
     """``kind``: ``generated`` (a packshot made from the user's photo), ``studio`` (a studio photo
     made from it, cut out here afterwards) or ``official`` (a store photo, possibly worn by a model:
     the garment of ``category`` is picked among the detected items)."""
     limits = limits or CatalogLimits()
     if kind == "studio":
-        return _check_studio(
-            reference, candidate_bytes, category=category, subcategory=subcategory,
-            backend=backend, settings=settings, ocr=ocr, limits=limits, colour_fix=colour_fix,
-        partial=partial, light=light, extra_check=extra_check,
-        )  # fmt: skip
+        # Join the detector even on a failed matte. No task or image should outlive
+        # the request's bounded concurrency slot. Keep cloud memory usage unchanged.
+        parallel = settings.studio_parallel_checks and extra_check
+        with ThreadPoolExecutor(max_workers=1) if parallel else nullcontext() as pool:
+            return _check_studio(
+                reference, candidate_bytes, category=category, subcategory=subcategory,
+                backend=backend, settings=settings, ocr=ocr, limits=limits, colour_fix=colour_fix,
+                partial=partial, light=light, extra_check=extra_check, laid_out=laid_out, pool=pool,
+            )  # fmt: skip
     # The candidate keeps its pixels and orientation: no colour normalisation (it is already a
     # product photo) and no upright correction (a tilted packshot must be caught, not fixed).
     s = dataclasses.replace(settings, normalize_cutout=False, upright_correction=False)
