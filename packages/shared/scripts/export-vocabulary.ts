@@ -5,12 +5,12 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { COLOR_FAMILIES } from '../src/colors.ts';
-import { MATERIALS, PATTERNS, SEASONS, STYLES, SUBCATEGORIES, CATEGORIES, FITS } from '../src/vocabulary.ts';
+import { MATERIALS, PATTERNS, SEASONS, STYLES, SUBCATEGORIES, CATEGORIES, FITS, type SubcategoryDef } from '../src/vocabulary.ts';
 
 const out = {
   generatedBy: 'packages/shared/scripts/export-vocabulary.ts',
   categories: CATEGORIES,
-  subcategories: SUBCATEGORIES.map((s) => ({
+  subcategories: (SUBCATEGORIES as readonly SubcategoryDef[]).filter((s) => s.classified !== false).map((s) => ({
     id: s.id,
     label: s.label,
     category: s.category,

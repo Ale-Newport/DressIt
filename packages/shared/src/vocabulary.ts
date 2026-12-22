@@ -56,6 +56,8 @@ export interface SubcategoryDef {
   sport?: boolean;
   /** Visual weight used by the flat-lay composer (relative size). */
   visualScale: number;
+  /** False: the vision service's classifier does not know it (its thresholds were calibrated without it). */
+  classified?: false;
 }
 
 export const STYLES = [
@@ -171,6 +173,9 @@ export const SUBCATEGORIES = [
   { id: 'joyeria', label: 'Joyería', category: 'accessory', layer: 'accessory', accessorySlot: 'jewelry', clo: 0, formality: 65, styles: s({ elegante: 0.8, romantico: 0.5 }), tempRange: [-20, 45], breathability: 1, visualScale: 0.35 },
   { id: 'guantes', label: 'Guantes', category: 'accessory', layer: 'accessory', accessorySlot: 'hands', clo: 0.02, formality: 45, styles: s({ clasico: 0.5 }), tempRange: [-20, 8], breathability: 0.3, visualScale: 0.4 },
   { id: 'paraguas', label: 'Paraguas', category: 'accessory', layer: 'accessory', accessorySlot: 'umbrella', clo: 0, formality: 50, styles: s({}), tempRange: [-20, 45], waterproof: true, breathability: 1, visualScale: 0.55 },
+  // No accessory slot: kept in the wardrobe, never put in an outfit by the stylist.
+  { id: 'calcetines', label: 'Calcetines y medias', category: 'accessory', layer: 'accessory', clo: 0.03, formality: 30, styles: s({ casual: 0.5 }), tempRange: [-20, 30], breathability: 0.7, visualScale: 0.45, classified: false },
+  { id: 'otra_prenda', label: 'Otra prenda', category: 'accessory', layer: 'accessory', clo: 0, formality: 30, styles: s({}), tempRange: [-20, 45], breathability: 0.7, visualScale: 0.8, classified: false },
   // --- Swimwear (only used for beach/pool plans and trips)
   { id: 'banador', label: 'Bañador', category: 'swimwear', layer: 'swim', clo: 0.02, formality: 5, styles: s({ casual: 1 }), tempRange: [22, 45], breathability: 1, visualScale: 0.8 },
   { id: 'bikini', label: 'Bikini', category: 'swimwear', layer: 'swim', clo: 0.01, formality: 5, styles: s({ casual: 1 }), tempRange: [22, 45], breathability: 1, visualScale: 0.7 },

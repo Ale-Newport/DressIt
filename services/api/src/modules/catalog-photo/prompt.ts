@@ -407,6 +407,43 @@ export function subcategoryFromName(name: string, category?: string | null, opts
   return find(valid) ?? (valid && !opts.strict ? find(null) : null);
 }
 
+/** What NAME_TO_SUBCATEGORY would misread ("boot socks" are no boots) or must not reach an outfit (pyjamas, underwear). */
+const IMPORT_FIRST: Array<[RegExp, string]> = [
+  [/(?:running|sports?|gym|training|compression|yoga) tights/, 'leggings'],
+  [/socks|sock(?! (?:boots?|sneakers?|trainers?|shoes?|heels?))|tights|stockings|pantyhose|hosiery|knee-highs/, 'calcetines'],
+  [/sports? bra/, 'top'],
+  [/swim briefs/, 'banador'],
+  [/pyjamas?|pajamas?|nightgown|nightdress|nightshirt|bathrobe|dressing gown|robe|bra|bralette|briefs|boxers|boxer shorts|panties|knickers|thong|underwear|lingerie/, 'otra_prenda'],
+];
+
+/** Garments NAME_TO_SUBCATEGORY has no word for → the closest type of the app. */
+const IMPORT_LAST: Array<[RegExp, string]> = [
+  [/suit/, 'americana'],
+  [/waistcoat|vest/, 'chaleco_punto'],
+  [/slippers?|clogs?|mules?|crocs/, 'sandalias'],
+  [/poncho|cape|cloak/, 'abrigo'],
+  [/fleece/, 'sudadera'],
+  [/jersey/, 'camiseta_tecnica'],
+  [/snood|neck warmer|neck gaiter/, 'bufanda'],
+  [/balaclava|headband|earmuffs/, 'gorro'],
+  [/visor/, 'gorra'],
+  [/glasses|eyeglasses|goggles/, 'gafas_sol'],
+  [/pendant|chain|anklet|cufflinks/, 'joyeria'],
+  [/pouch|suitcase|duffel|fanny pack/, 'bolso'],
+];
+
+/** The type of an imported garment from its name: subcategoryFromName, and the names only an import needs. */
+export function importedSubcategory(name: string, category?: string | null): string | null {
+  const n = ` ${undress(name)} `;
+  const find = (table: Array<[RegExp, string]>) => table.find(([re]) => new RegExp(`(?<![\\w-])(?:${re.source})(?![\\w-])`).test(n))?.[1] ?? null;
+  return find(IMPORT_FIRST) ?? subcategoryFromName(name, category) ?? find(IMPORT_LAST);
+}
+
+const BY_CATEGORY: Record<string, string> = { top: 'camiseta', bottom: 'pantalon', one_piece: 'vestido', outerwear: 'chaqueta', footwear: 'zapatillas', swimwear: 'banador' };
+
+/** The type given to a garment nothing identified, so that it can still be added: its category's plainest one. */
+export const fallbackSubcategory = (category?: string | null): string => BY_CATEGORY[category ?? ''] ?? 'otra_prenda';
+
 const ITEM_GROUP: Record<string, string> = {
   tacones: 'heels', botas: 'boots', botines: 'boots', zapatillas: 'sneakers', zapatillas_lona: 'sneakers', zapatillas_running: 'sneakers',
   sandalias: 'sandals', alpargatas: 'sandals', zapatos: 'flat', mocasines: 'flat', bailarinas: 'flat',

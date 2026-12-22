@@ -39,9 +39,9 @@ async function importPhoto(auth: Auth, color = BLUE) {
 
 const getJob = async (auth: Auth, id: string) => (await t.app.inject({ method: 'GET', url: `/v1/catalog-photos/${id}`, headers: auth })).json();
 
-/** The express preview stored for the user's import: its size and the opacity of a pixel. */
+/** The latest express preview stored for the user's import: its size and the opacity of a pixel. */
 async function expressPreview(userId: string) {
-  const key = await asAdmin(async (c) => (await c.query<{ storage_key: string }>(`select storage_key from garment_images where user_id = $1 and generated_by like '%exprés%'`, [userId])).rows[0]!.storage_key);
+  const key = await asAdmin(async (c) => (await c.query<{ storage_key: string }>(`select storage_key from garment_images where user_id = $1 and generated_by like '%exprés%' order by created_at desc`, [userId])).rows[0]!.storage_key);
   const { data, info } = await sharp((await t.ctx.storage.get(key))!).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return { width: info.width, height: info.height, alpha: (x: number, y: number) => data[(y * info.width + x) * 4 + 3] };
 }
@@ -459,6 +459,85 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     const preview = await expressPreview(u.id);
     expect(preview.alpha(8, 8)).toBe(255); // the studio grey beside the oval
     expect(preview.alpha(preview.width >> 1, preview.height >> 1)).toBe(255);
+  });
+
+  it('shows the express photo before it is cut out, and its cutout takes its place in the garment (2026-12-22)', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [], identify: { name: 'Dark Green and Red Novelty Socks', category: 'footwear' } };
+    catalogState.mlxEdit = await ovalStudioPhoto();
+    catalogState.outputs = [await packshot()];
+    visionState.subcategory = null; // the classifier has no socks
+    // The cutout waits until the garment is in the wardrobe; the final photo, until the cutout is seen.
+    let cutNow = () => {};
+    let drawNow = () => {};
+    const cutGate = new Promise<void>((r) => (cutNow = r));
+    const drawGate = new Promise<void>((r) => (drawNow = r));
+    const matte = t.ctx.vision.matte.bind(t.ctx.vision);
+    const slowMatte = vi.spyOn(t.ctx.vision, 'matte').mockImplementation(async (...a) => (await cutGate, matte(...a)));
+    const mlx = t.ctx.catalogPhoto.generators.find((g): g is MlxPackshot => g instanceof MlxPackshot)!;
+    const garments = mlx.garments.bind(mlx);
+    const slowDescribe = vi.spyOn(mlx, 'garments').mockImplementation(async (...a) => (await drawGate, garments(...a)));
+    try {
+      const up = multipart(await testImage(BLUE), { kind: 'garment_photo' });
+      const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
+      const job = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: u.auth, payload: { imageIds: [img.imageId], mode: 'single', source: 'camera' } })).json();
+      const drained = t.queue.drain();
+      await vi.waitFor(async () => expect((await t.app.inject({ method: 'GET', url: `/v1/imports/${job.id}`, headers: u.auth })).json().status).toBe('needs_review'), 10_000);
+      // Socks named «footwear» used to stay pending («Revisa esta foto en Importaciones»).
+      const added = (await t.app.inject({ method: 'POST', url: `/v1/imports/${job.id}/accept-all`, headers: u.auth })).json();
+      expect(added.accepted).toBe(1);
+      const shown = async () => (await t.app.inject({ method: 'GET', url: `/v1/garments/${added.garmentIds[0]}`, headers: u.auth })).json();
+      const first = await shown();
+      expect(first).toMatchObject({ subcategory: 'calcetines', category: 'accessory' });
+      expect(first.image.generatedBy).toMatch(/exprés/);
+      expect((await expressPreview(u.id)).alpha(8, 8)).toBe(255);
+      cutNow();
+      await vi.waitFor(async () => expect((await shown()).image.id).not.toBe(first.image.id), 10_000);
+      expect((await shown()).image.generatedBy).toMatch(/exprés/);
+      expect((await expressPreview(u.id)).alpha(8, 8)).toBe(0);
+      drawNow();
+      await drained;
+      expect((await shown()).image.generatedBy).toBe('fake-packshot');
+    } finally {
+      cutNow();
+      drawNow();
+      slowMatte.mockRestore();
+      slowDescribe.mockRestore();
+      visionState.subcategory = 'camiseta';
+    }
+  });
+
+  it('the garment keeps its express studio photo, cut out, when the final one cannot be made', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.mlxEdit = await ovalStudioPhoto();
+    catalogState.outputs = []; // the generator has nothing to give
+    const imp = await importPhoto(u.auth);
+    expect(await getJob(u.auth, imp.detections[0]!.catalogPhoto!.id)).toMatchObject({ status: expect.stringMatching(/failed|needs_user/), generated: null });
+    const { garmentIds } = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/accept-all`, headers: u.auth })).json();
+    const g = (await t.app.inject({ method: 'GET', url: `/v1/garments/${garmentIds[0]}`, headers: u.auth })).json();
+    expect(g.image.generatedBy).toMatch(/exprés/);
+  });
+
+  it('the same photo again gives its studio photo to a garment that has none, and only then', async () => {
+    const u = await registerUser(t);
+    catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+    catalogState.mlxEdit = await ovalStudioPhoto();
+    catalogState.outputs = [await packshot(), await packshot()];
+    const add = async () => {
+      const imp = await importPhoto(u.auth);
+      const { garmentIds } = (await t.app.inject({ method: 'POST', url: `/v1/imports/${imp.id}/accept-all`, headers: u.auth })).json();
+      return (await t.app.inject({ method: 'GET', url: `/v1/garments/${garmentIds[0]}`, headers: u.auth })).json();
+    };
+    const plain = await add();
+    expect(plain.image.generatedBy ?? null).toBeNull();
+    await consent(u.auth, 'ai_image_generation');
+    const studio = await add();
+    expect(studio.id).toBe(plain.id);
+    expect(studio.image.generatedBy).toBe('fake-packshot');
+    expect(await add()).toMatchObject({ id: plain.id, image: { id: studio.image.id } });
   });
 
   it('without the AI-images consent nothing is generated at import', async () => {

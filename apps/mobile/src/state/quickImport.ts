@@ -25,6 +25,8 @@ export interface QuickItem {
   uri: string;
   /** On-device cutout of the photo (transparent PNG), when available. */
   previewUri: string | null;
+  /** The photo shows several garments: kept for a retry. */
+  multi: boolean;
   stage: QuickItemStage;
   progress: number;
   jobId: string | null;
@@ -37,6 +39,8 @@ export interface QuickItem {
 const POLL_MS = 750;
 /** Give up waiting for the analysis after this long; the import stays in "Importaciones". */
 const ANALYSIS_TIMEOUT_MS = 6 * 60_000;
+/** A dropped connection while the garment is added is no failed photo: tried again, a few seconds apart. */
+const ADD_ATTEMPTS = 5;
 
 let items: QuickItem[] = [];
 const listeners = new Set<() => void>();
@@ -58,7 +62,7 @@ export function startPhotoImport(uris: string[], opts: { multi?: boolean; source
 function startOne(uri: string, opts: { multi?: boolean; source?: 'camera' | 'gallery' }): string {
   const sessionId = uploadQueue.createSession(opts.source ?? 'gallery', opts.multi ? 'multi' : 'single');
   const [localId] = uploadQueue.enqueue(sessionId, [uri], 'garment_photo') as [string];
-  items = [{ localId, uri, previewUri: null, stage: 'uploading', progress: 0, jobId: null, garmentIds: [], error: null, createdAt: Date.now() }, ...items];
+  items = [{ localId, uri, previewUri: null, multi: !!opts.multi, stage: 'uploading', progress: 0, jobId: null, garmentIds: [], error: null, createdAt: Date.now() }, ...items];
   emit();
   if (intelligenceStatus().subjectLifting) {
     liftSubjectPreview(uri)
@@ -95,6 +99,7 @@ function startOne(uri: string, opts: { multi?: boolean; source?: 'camera' | 'gal
 
 async function follow(jobId: string, localIds: string[]) {
   const started = Date.now();
+  let adds = 0;
   for (;;) {
     let job: ImportJobDto;
     try {
@@ -125,6 +130,11 @@ async function follow(jobId: string, localIds: string[]) {
           }),
         );
       } catch {
+        // The job is read again first: if the server did add it, it says so (completed).
+        if (++adds < ADD_ATTEMPTS) {
+          await sleep(POLL_MS * 2 * adds);
+          continue;
+        }
         localIds.forEach((id) => patch(id, { stage: 'error', error: 'No se ha podido añadir. Revísala en Importaciones.' }));
       }
       // Finished tiles disappear shortly after: the garment is already in the grid.
@@ -151,7 +161,7 @@ export function retryQuickItem(localId: string) {
   const it = items.find((i) => i.localId === localId);
   if (!it) return;
   dismissQuickItem(localId);
-  startOne(it.uri, {});
+  startOne(it.uri, { multi: it.multi });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

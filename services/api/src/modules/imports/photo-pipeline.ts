@@ -4,6 +4,7 @@
  * duplicate detection against the user's existing wardrobe.
  */
 import { sql } from 'kysely';
+import sharp from 'sharp';
 import type { AppContext } from '../../context.ts';
 import { toVectorLiteral, withUser, type Tx } from '../../db/index.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -12,9 +13,9 @@ import type { AttemptInfo, ImageAnalysisJob } from '../../jobs/queue.ts';
 import { hamming, loadImageBytes, storeCutout } from '../images/service.ts';
 import type { VisionAnalysis, VisionItem } from '../vision/client.ts';
 import { getSubcategory } from '@dressit/shared';
-import { attachPreview, createForDetection, expressStudio, localVlm, type ExpressStudio } from '../catalog-photo/service.ts';
+import { attachPreview, createForDetection, cutPreview, expressStudio, localVlm, type ExpressStudio } from '../catalog-photo/service.ts';
 import type { FoundGarment } from '../catalog-photo/generate.ts';
-import { subcategoryFromName } from '../catalog-photo/prompt.ts';
+import { importedSubcategory } from '../catalog-photo/prompt.ts';
 
 interface JobInput {
   imageIds: string[];
@@ -142,13 +143,19 @@ async function cutOutNamed(ctx: AppContext, body: Buffer, mime: string, category
 export function predictedWithVlm(item: VisionItem, found: FoundGarment | undefined): ReturnType<typeof predictedFrom> & { vlm?: { name: string; nameEs: string; description: string; visible: 'whole' | 'partial'; category: string; attributes?: FoundGarment['attributes'] } } {
   const p = predictedFrom(item);
   if (!found) return p;
-  const sub = subcategoryFromName(found.name, found.category);
+  const sub = importedSubcategory(found.name, found.category);
   const def = sub ? getSubcategory(sub) : undefined;
   return {
     ...p,
     ...(def ? { subcategory: { value: def.id, confidence: 0.9 }, category: { value: def.category, confidence: 0.9 } } : {}),
     vlm: { name: found.name, nameEs: found.nameEs, description: found.description, visible: found.visible, category: found.category, ...(found.attributes ? { attributes: found.attributes } : {}) },
   };
+}
+
+/** The whole photo as the garment, when the model named one and nothing could cut it out. */
+async function wholePhoto(body: Buffer): Promise<VisionItem> {
+  const png = await sharp(body).rotate().resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+  return { bbox: [0, 0, 1, 1], cutout_png_base64: png.toString('base64'), category: null, subcategory: null, colors: [], pattern: null, materials: null, styles: null, seasons: null, fit: null, embedding: null, embedding_model: null };
 }
 
 function predictedFrom(item: VisionItem) {
@@ -180,6 +187,7 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
   const { input } = loaded;
   let processed = 0;
   let detections = 0;
+  const cuts: Array<() => Promise<void>> = [];
   try {
     for (const imageId of input.imageIds) {
       const { body, mime } = await withUser(ctx.db, job.userId, (trx) => loadImageBytes(ctx, trx, imageId));
@@ -217,7 +225,11 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
       } else if (!input.attachGarmentId) {
         viaVlm = await detectWithVlm(ctx, body, mime, input.mode).catch(() => null);
       }
-      const analysis = viaVlm?.analysis ?? (await ctx.vision.analyze(body, mime, input.mode, input.mode === 'multi' ? 8 : 1));
+      let analysis = viaVlm?.analysis ?? (await ctx.vision.analyze(body, mime, input.mode, input.mode === 'multi' ? 8 : 1));
+      // The quick look saw a garment (its studio photo is drawn) that the vision service missed: never lost.
+      if (express && !analysis.items.length) {
+        analysis = (await cutOutNamed(ctx, body, mime, express.name.category).catch(() => null)) ?? { ...analysis, items: [await wholePhoto(body)] };
+      }
       const imageCatalogJobs = await withUser(ctx.db, job.userId, async (trx) => {
         const created: Array<{ id: string; quality: 'standard' | 'max' }> = [];
         // Idempotency: a retried job must not duplicate detections (nor their catalogue photos) for the same image.
@@ -266,7 +278,11 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
           detections++;
           // Catalogue photo (official photo search, then AI packshot), prepared while the user reviews.
           const catalogJob = await createForDetection(ctx, trx, job.userId, inserted.id);
-          if (catalogJob && express) await attachPreview(trx, catalogJob.id, express);
+          if (catalogJob && express) {
+            const shown = express;
+            await attachPreview(trx, catalogJob.id, shown);
+            cuts.push(() => cutPreview(ctx, job.userId, catalogJob.id, shown));
+          }
           if (catalogJob) created.push(catalogJob);
         }
         processed++;
@@ -287,6 +303,8 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
         .execute(),
     );
     businessEvents.inc({ event: 'photo_import', outcome: detections ? 'ok' : 'empty' });
+    // The garment is already on screen: its preview, shown on the studio grey, is now cut out.
+    await Promise.all(cuts.map((cut) => cut().catch(() => undefined)));
   } catch (e) {
     // Transient dependency failures (503) are retried by the queue; anything else, or the last attempt, fails the job.
     const final = attempt.isLastAttempt || !(e instanceof AppError && e.statusCode === 503);

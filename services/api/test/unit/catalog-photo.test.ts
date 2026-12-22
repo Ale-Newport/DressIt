@@ -9,9 +9,10 @@ import { loadConfig } from '../../src/config.ts';
 import { createPackshotGenerators, FalPackshot, FashnPackshot, GenerationError, MlxPackshot, mlxExpressSettings, mlxStudioSettings, spanishName } from '../../src/modules/catalog-photo/generate.ts';
 import { DisabledGenerator } from '../../src/modules/imagegen/generator.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
-import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, flatClaimsOut, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
+import { getSubcategory } from '@dressit/shared';
+import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, fallbackSubcategory, flatClaimsOut, importedSubcategory, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
-import { checkTarget, clearStudioBackground, insufficientPhoto, namedLight, studioInput, unclearDetection, upscaleStudio } from '../../src/modules/catalog-photo/service.ts';
+import { allowPair, checkTarget, clearStudioBackground, insufficientPhoto, namedLight, studioInput, unclearDetection, upscaleStudio } from '../../src/modules/catalog-photo/service.ts';
 import { predictedWithVlm } from '../../src/modules/imports/photo-pipeline.ts';
 import { acceptedName } from '../../src/modules/imports/service.ts';
 
@@ -279,6 +280,15 @@ describe('studio prompt (studio photo first, cutout afterwards)', () => {
     expect(kindFromName('boot-cut jeans', 'bottom', 'trousers')).toBe('trousers');
     expect(kindFromName('knitted brown button up cardigan', 'outerwear', 'top')).toBe('knit');
   });
+  it('takes a pair of socks or shoes for one garment', () => {
+    const check = (components: number, codes = ['multiple']) => ({ presentation: { passed: false, codes, reasons: codes, components }, fidelity: { passed: true, codes: [], reasons: [] } }) as unknown as Parameters<typeof allowPair>[0];
+    const m = (category: string) => ({ desc: { category } }) as Parameters<typeof allowPair>[1];
+    expect(allowPair(check(2), m('accessory'), null).presentation).toMatchObject({ passed: true, codes: [], reasons: [] });
+    expect(allowPair(check(2, ['background', 'multiple']), m('top'), { category: 'footwear' }).presentation).toMatchObject({ passed: false, codes: ['background'], reasons: ['background'] });
+    expect(allowPair(check(3), m('footwear'), null).presentation.codes).toEqual(['multiple']);
+    expect(allowPair(check(2), m('top'), { category: 'outerwear' }).presentation.codes).toEqual(['multiple']);
+  });
+
   it('the check expects the type only when the namer and the classifier agree on it', () => {
     const cfg = { cfg: { CATALOG_STUDIO_PROMPT: 'studio' } } as Parameters<typeof checkTarget>[0];
     const m = { desc: { ...g('cardigan'), category: 'top' } } as Parameters<typeof checkTarget>[1];
@@ -431,6 +441,16 @@ describe('garments seen by the vision-language model (Alta-style detection)', ()
     expect(subcategoryFromName('Red Hooded Jacket', 'top')).toBe('sudadera');
     expect(subcategoryFromName('Grey Wool Coat', 'top')).toBe('abrigo');
   });
+  it('gives every imported garment a type, also those the vocabulary has no word for', () => {
+    const cases: Array<[string, string, string]> = [
+      ['Dark Green and Red Novelty Socks', 'footwear', 'calcetines'], ['Grey Wool Boot Socks', 'footwear', 'calcetines'], ['Black Tights', 'bottom', 'calcetines'], ['Green Sock', 'footwear', 'calcetines'], ['Beige Fleece Hooded Robe', 'outerwear', 'otra_prenda'],
+      ['Black Running Tights', 'bottom', 'leggings'], ['Black Sock Boots', 'footwear', 'botas'], ['Plaid Pajama Pants', 'bottom', 'otra_prenda'], ['White Boxer Briefs', 'bottom', 'otra_prenda'],
+      ['Beige Fleece Hoodie', 'outerwear', 'sudadera'], ['Grey Wool Waistcoat', 'top', 'chaleco_punto'], ['Pink Fuzzy Slippers', 'footwear', 'sandalias'], ['Red Swimsuit', 'swimwear', 'bikini'],
+    ];
+    for (const [name, category, sub] of cases) expect([name, importedSubcategory(name, category)]).toEqual([name, sub]);
+    expect(importedSubcategory('Green Thing', 'top')).toBeNull();
+    for (const c of ['top', 'bottom', 'one_piece', 'outerwear', 'footwear', 'accessory', 'swimwear', undefined]) expect(getSubcategory(fallbackSubcategory(c))).toBeDefined();
+  });
   it('tells when a studio photo shows another kind of item than the garment', () => {
     expect(sameKindOfItem('black pointed toe heels', 'Brown Leather Loafers')).toBe(false);
     expect(sameKindOfItem('denim shorts', 'Dark Wash Jeans')).toBe(false);
@@ -463,7 +483,7 @@ describe('garments seen by the vision-language model (Alta-style detection)', ()
       vlm: { name: 'Plaid Mini Skirt', nameEs: 'Falda mini de cuadros', visible: 'whole' },
     });
     // A name the vocabulary does not know keeps the classifier's type.
-    expect(predictedWithVlm(item, { ...found, name: 'White Toe Socks' })).toMatchObject({ subcategory: { value: 'bufanda' }, vlm: { name: 'White Toe Socks' } });
+    expect(predictedWithVlm(item, { ...found, name: 'White Woven Thing' })).toMatchObject({ subcategory: { value: 'bufanda' }, vlm: { name: 'White Woven Thing' } });
     expect(predictedWithVlm(item, undefined)).not.toHaveProperty('vlm');
   });
   it('the accepted garment keeps the model’s name unless the user corrected the type', () => {

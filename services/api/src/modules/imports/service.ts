@@ -19,6 +19,7 @@ import { RETAILERS, retailerForHost } from '../retail/registry.ts';
 import { inferSubcategory } from '../retail/categorize.ts';
 import { parsePrice } from '../retail/extract.ts';
 import { loadImageBytes } from '../images/service.ts';
+import { fallbackSubcategory, importedSubcategory } from '../catalog-photo/prompt.ts';
 import { dismissForDetection, linkDetectionToGarment, summariesForDetections } from '../catalog-photo/service.ts';
 
 type Field<T> = { value: T; confidence: number; alternatives?: Array<{ value: T; confidence: number }> };
@@ -134,18 +135,18 @@ async function refreshJobStatus(trx: Tx, jobId: string) {
   if (!pending) await trx.updateTable('import_jobs').set({ status: 'completed', completed_at: new Date() }).where('id', '=', jobId).where('status', '=', 'needs_review').execute();
 }
 
-export async function acceptDetection(ctx: AppContext, trx: Tx, userId: string, jobId: string, detectionId: string, overrides: GarmentWriteDto = {}): Promise<string> {
+export async function acceptDetection(ctx: AppContext, trx: Tx, userId: string, jobId: string, detectionId: string, overrides: GarmentWriteDto = {}, guess?: string): Promise<string> {
   const job = await getJob(trx, jobId);
   const det = await trx.selectFrom('import_detections').selectAll().where('id', '=', detectionId).where('job_id', '=', jobId).executeTakeFirst();
   if (!det) throw notFound('Detección');
   if (det.state !== 'pending') throw badRequest('Esta detección ya se ha revisado.');
   const p = det.predicted as Predicted;
-  const subcategory = overrides.subcategory ?? p.subcategory?.value;
+  const subcategory = overrides.subcategory ?? p.subcategory?.value ?? guess;
   if (!subcategory || !getSubcategory(subcategory)) throw badRequest('Indica qué tipo de prenda es: no lo hemos identificado con seguridad.');
   const source = job.source_id ? await trx.selectFrom('import_sources').select('kind').where('id', '=', job.source_id).executeTakeFirst() : undefined;
   const garmentSource = (source?.kind === 'camera' || source?.kind === 'gallery' || source?.kind === 'batch' ? source.kind : 'gallery') as 'camera' | 'gallery' | 'batch';
   const conf: Record<string, number> = {};
-  if (!overrides.subcategory && p.subcategory) conf.subcategory = p.subcategory.confidence;
+  if (!overrides.subcategory) conf.subcategory = p.subcategory?.confidence ?? GUESS_CONFIDENCE;
   if (!overrides.subcategory && p.category) conf.category = p.category.confidence;
   if (!overrides.pattern && p.pattern) conf.pattern = p.pattern.confidence;
   if (!overrides.materials && p.materials) conf.materials = p.materials.confidence;
@@ -196,15 +197,46 @@ export async function rejectDetection(trx: Tx, jobId: string, detectionId: strin
   await refreshJobStatus(trx, jobId);
 }
 
-/** Accepts all confident, non-duplicate detections; leaves the rest for manual review. */
+/** The garment this very photo already gave, when it is still in the wardrobe and of the same category. */
+async function sameGarment(trx: Tx, d: Selectable<ImportDetections>, category: string | undefined): Promise<string | null> {
+  const dup = d.duplicate as { garmentId: string; kind: string } | null;
+  if (dup?.kind !== 'exact_photo') return null;
+  const g = await trx.selectFrom('garments').select(['id', 'category']).where('id', '=', dup.garmentId).where('status', '!=', 'retired').executeTakeFirst();
+  return g && g.category === category ? g.id : null;
+}
+
+/** Of a type nobody recognised, given so that the garment can be added (the user can change it). */
+const GUESS_CONFIDENCE = 0.3;
+
+/**
+ * Accepts all confident, non-duplicate detections of a batch; leaves the rest for manual review.
+ *
+ * An import of ONE photo leaves nothing behind: it is the quick import, where there is no review and a
+ * garment left pending was shown to the user as a failed photo. A type nobody recognised is guessed (socks
+ * the model called footwear), a garment that looks like another one is added all the same, and the very
+ * same photo again gives the garment it already is.
+ */
 export async function acceptAll(ctx: AppContext, trx: Tx, userId: string, jobId: string): Promise<{ accepted: number; garmentIds: string[] }> {
+  const job = await getJob(trx, jobId);
+  const quick = job.total === 1;
   const dets = await trx.selectFrom('import_detections').selectAll().where('job_id', '=', jobId).where('state', '=', 'pending').execute();
   const ids: string[] = [];
   for (const d of dets) {
     const p = d.predicted as Predicted;
-    if (!p.subcategory || d.duplicate) continue;
-    ids.push(await acceptDetection(ctx, trx, userId, jobId, d.id, {}));
+    if (!quick && (!p.subcategory || d.duplicate)) continue;
+    const guess = p.subcategory?.value ?? (p.vlm && importedSubcategory(p.vlm.name, p.vlm.category)) ?? fallbackSubcategory(p.vlm?.category ?? p.category?.value);
+    const same = await sameGarment(trx, d, getSubcategory(guess)?.category);
+    if (same) {
+      await trx.updateTable('import_detections').set({ state: 'accepted', garment_id: same }).where('id', '=', d.id).execute();
+      // Adding the photo again is how one asks for the studio photo that failed the first time.
+      const photo = await trx.selectFrom('catalog_photo_jobs').select('id').where('garment_id', '=', same).where('status', '!=', 'dismissed')
+        .where((eb) => eb.or([eb('status', 'not in', ['failed', 'needs_user']), eb('generated_image_id', 'is not', null), eb('official_image_id', 'is not', null)])).executeTakeFirst();
+      if (photo) await dismissForDetection(trx, d.id);
+      else await linkDetectionToGarment(ctx, trx, userId, d.id, same);
+      ids.push(same);
+    } else ids.push(await acceptDetection(ctx, trx, userId, jobId, d.id, {}, guess));
   }
+  await refreshJobStatus(trx, jobId);
   return { accepted: ids.length, garmentIds: ids };
 }
 

@@ -273,8 +273,20 @@ describe('photo digitisation', () => {
     await t.queue.drain();
     const d2 = (await t.app.inject({ method: 'GET', url: `/v1/imports/${job2.id}`, headers: u.auth })).json().detections[0];
     expect(d2.duplicate).toMatchObject({ garmentId: garment.id, kind: 'exact_photo' });
-    // accept-all skips duplicates
-    expect((await t.app.inject({ method: 'POST', url: `/v1/imports/${job2.id}/accept-all`, headers: u.auth })).json().accepted).toBe(0);
+    // Quick import of the very same photo: the garment it already is, not a second one nor an error.
+    expect((await t.app.inject({ method: 'POST', url: `/v1/imports/${job2.id}/accept-all`, headers: u.auth })).json()).toEqual({ accepted: 1, garmentIds: [garment.id] });
+    expect((await t.app.inject({ method: 'GET', url: `/v1/imports/${job2.id}`, headers: u.auth })).json().status).toBe('completed');
+    // In a batch, which is reviewed, accept-all still leaves duplicates for the user.
+    const ids: string[] = [];
+    for (const p of [photo, await testImage({ r: 200, g: 30, b: 90 })]) {
+      const up3 = multipart(p, { kind: 'garment_photo' });
+      ids.push((await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up3.headers }, payload: up3.payload })).json().imageId);
+    }
+    const batch = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: u.auth, payload: { imageIds: ids, mode: 'single', source: 'gallery' } })).json();
+    await t.queue.drain();
+    const left = (await t.app.inject({ method: 'GET', url: `/v1/imports/${batch.id}`, headers: u.auth })).json().detections.filter((d: { duplicate: unknown }) => d.duplicate).length;
+    expect(left).toBeGreaterThan(0);
+    expect((await t.app.inject({ method: 'POST', url: `/v1/imports/${batch.id}/accept-all`, headers: u.auth })).json().accepted).toBe(2 - left);
   });
   it('finds the official photo in an authorised catalogue, verifies it and uses it only when confirmed', async () => {
     const u = await registerUser(t);
@@ -376,6 +388,16 @@ describe('photo digitisation', () => {
     expect((await t.app.inject({ method: 'POST', url: `/v1/imports/${job2.id}/detections/${det.id}/accept`, headers: u.auth, payload: {} })).statusCode).toBe(400);
     const ok = await t.app.inject({ method: 'POST', url: `/v1/imports/${job2.id}/detections/${det.id}/accept`, headers: u.auth, payload: { overrides: { subcategory: 'sudadera' } } });
     expect(ok.json().subcategory).toBe('sudadera');
+
+    // Quick import (one photo, accept-all) never leaves it out: its type is a guess the user can change.
+    const up3 = multipart(await testImage({ r: 200, g: 10, b: 200 }), { kind: 'garment_photo' });
+    const img3 = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up3.headers }, payload: up3.payload })).json();
+    const job3 = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: u.auth, payload: { imageIds: [img3.imageId], mode: 'single', source: 'camera' } })).json();
+    await t.queue.drain();
+    const all = (await t.app.inject({ method: 'POST', url: `/v1/imports/${job3.id}/accept-all`, headers: u.auth })).json();
+    expect(all.accepted).toBe(1);
+    const guessed = (await t.app.inject({ method: 'GET', url: `/v1/garments/${all.garmentIds[0]}`, headers: u.auth })).json();
+    expect(guessed.attributes.find((a: { attribute: string }) => a.attribute === 'subcategory')).toMatchObject({ confidence: 0.3 });
   });
   it('fails gracefully when the vision service is down and can be retried', async () => {
     const u = await registerUser(t);
