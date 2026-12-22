@@ -8,3 +8,9 @@ packages:
 overrides:
   # Expo CLI pins cross-spawn 7.0.x: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f.
   cross-spawn: ^7.1.2
+  # cheerio 1.2 (reads shop pages in the API) asks for parse5 7: GHSA-wp8c-jm64-5g84. jsdom (tests) keeps 7.
+  cheerio>parse5: ^8.1.1
+  parse5-htmlparser2-tree-adapter>parse5: ^8.1.1
+  parse5-parser-stream>parse5: ^8.1.1
+  # Expo's prebuild (xcode > simple-plist) asks for plist 3: GHSA-rwwr-mcmf-whxp.
+  simple-plist>plist: ^5.0.1
