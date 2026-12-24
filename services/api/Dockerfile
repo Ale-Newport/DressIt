@@ -1,6 +1,6 @@
 # DressIt API / worker image. Build from the repository root:
 #   docker build -f services/api/Dockerfile -t dressit-api .
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS deps
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
@@ -10,7 +10,7 @@ COPY packages/stylist-engine/package.json packages/stylist-engine/
 COPY services/api/package.json services/api/
 RUN pnpm install --frozen-lockfile --filter @dressit/api... --prod=false
 
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 WORKDIR /app
 ENV NODE_ENV=production
 # Every node_modules folder of the install: with the hoisted linker the workspace links (@dressit/*) and
