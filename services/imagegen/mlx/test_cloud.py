@@ -1,5 +1,7 @@
 """Workers AI client without the network: `python3 -m unittest test_cloud` (from services/imagegen/mlx)."""
+import re
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from PIL import Image
@@ -44,6 +46,16 @@ class PostTest(unittest.TestCase):
         self.assertEqual(e.exception.status, cloud.BUDGET_REACHED)
         self.assertEqual(urlopen.call_count, 1)
         sleep.assert_not_called()
+
+
+class ImageTest(unittest.TestCase):
+    def test_the_cloud_image_has_every_module_the_server_needs(self):
+        here = Path(__file__).parent
+        copied = set(re.findall(r"mlx/(\w+)\.py", re.search(r"^COPY .*$", (here.parent / "Dockerfile.cloud").read_text(), re.M)[0]))
+        local = {p.stem for p in here.glob("*.py")}
+        for name in sorted(copied):
+            needs = set(re.findall(r"^\s*(?:from|import) (\w+)", (here / f"{name}.py").read_text(), re.M)) & local
+            self.assertLessEqual(needs, copied, f"{name}.py")
 
 
 if __name__ == "__main__":

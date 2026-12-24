@@ -12,5 +12,10 @@ overrides:
   cheerio>parse5: ^8.1.1
   parse5-htmlparser2-tree-adapter>parse5: ^8.1.1
   parse5-parser-stream>parse5: ^8.1.1
+  # cheerio 1.2 (API) and react-native-svg's css-select ask for domutils 3: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr.
+  # Version 4 stopped re-exporting domhandler's helpers, which they still use: the patch below puts them back.
+  domutils: ^4.1.0
   # Expo's prebuild (xcode > simple-plist) asks for plist 3: GHSA-rwwr-mcmf-whxp.
   simple-plist>plist: ^5.0.1
+patchedDependencies:
+  domutils@4.1.2: patches/domutils@4.1.2.patch

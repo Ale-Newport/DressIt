@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN pip install --no-cache-dir "pillow==13.0.0"
 
 WORKDIR /srv
-COPY mlx/server.py mlx/cloud.py mlx/garments.py mlx/attrs.py mlx/restore.py ./
+COPY mlx/server.py mlx/cloud.py mlx/garments.py mlx/attrs.py mlx/restore.py mlx/turns.py ./
 
 USER nobody
 EXPOSE 8189

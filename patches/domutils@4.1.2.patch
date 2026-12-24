@@ -1,0 +1,11 @@
+diff --git a/dist/index.js b/dist/index.js
+index 6ad123e0a01223041414bdc70c94fc6e0815e1c2..fcbc9123ba5c5ae25153d7f63cbba8584639d6c4 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5,4 +5,6 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
++// DressIt: cheerio-select 2.1 and css-select 5 still read these from domutils, as in version 3.
++export { hasChildren, isCDATA, isComment, isDocument, isTag, isText } from "domhandler";
+ //# sourceMappingURL=index.js.map

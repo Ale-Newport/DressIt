@@ -4,6 +4,7 @@ FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e8
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
+COPY patches ./patches
 COPY packages/shared/package.json packages/shared/
 COPY packages/stylist-engine/package.json packages/stylist-engine/
 COPY services/api/package.json services/api/
