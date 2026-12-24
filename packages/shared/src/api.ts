@@ -430,6 +430,11 @@ export interface ImportJobDto {
   total: number;
   processed: number;
   detections: DetectionDto[];
+  /**
+   * One photo of one garment: its first studio photo, from the moment it is drawn. The garment itself
+   * (detections) comes a few seconds later, when it has been cut out and recognised.
+   */
+  preview?: { image: ImageRefDto; name: string } | null;
   error: string | null;
   createdAt: string;
   updatedAt: string;

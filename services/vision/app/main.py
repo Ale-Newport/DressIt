@@ -31,7 +31,7 @@ from .ocr import group_lines
 from .pipeline.analyze import analyze_image
 from .pipeline.catalog_check import check_catalog_photo
 from .pipeline.compare import compare_cutouts
-from .pipeline.masks import clean_mask, decontaminate_cutout, make_cutout
+from .pipeline.masks import clean_mask, decontaminate_cutout, keep_subject, make_cutout
 from .pipeline.refine_points import segment_with_points
 from .pipeline.classify import get_heads
 from .pipeline.search import embed_text_queries, embed_whole_image
@@ -232,7 +232,7 @@ def matte(file: UploadFile = File(...), studio: bool = Form(False)) -> JSONRespo
         rgba = make_cutout(rgb, prob, clean_mask(prob, 0.5), (0, 0, w, h), padding=0.0, max_side=max(w, h), solid=True)
         alpha = np.asarray(rgba)[:, :, 3]
     else:
-        alpha = (prob * 255).round().astype(np.uint8)
+        alpha = (keep_subject(prob) * 255).round().astype(np.uint8)
         rgba = Image.fromarray(np.dstack([rgb, alpha]), mode="RGBA")
     if settings.decontaminate_edges:
         rgba = decontaminate_cutout(rgba)

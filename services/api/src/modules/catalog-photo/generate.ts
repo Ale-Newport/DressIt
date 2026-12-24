@@ -404,7 +404,7 @@ export interface MlxStudioSettings {
 interface MlxOptions {
   url?: string;
   timeoutMs: number;
-  /** Try-on steps (default 4). */
+  /** Try-on steps (default 3: the same looks as 4 with the same seed, 5 s sooner; 2 drew double trousers). */
   steps?: number;
   /** Final studio photos; without it, the earlier 832×1040, 4 steps, 0.5 MP, padded prompt. */
   studio?: MlxStudioSettings;
@@ -418,6 +418,12 @@ interface MlxOptions {
   /** Shown in the app's list of generators. */
   label?: string;
 }
+
+/**
+ * For the short questions about a photo already drawn (~2 s each): the server answers them in their turn, after
+ * the photos that came before (~20 s each) and any first photo that comes meanwhile.
+ */
+const WAIT_MS = 300_000;
 
 export class MlxPackshot implements PackshotGenerator {
   readonly id = 'mlx' as const;
@@ -484,7 +490,7 @@ export class MlxPackshot implements PackshotGenerator {
   private async name(path: string, image: Buffer): Promise<GarmentName | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await this.post(path, { image: image.toString('base64') }, 60_000);
+      const res = await this.post(path, { image: image.toString('base64') }, WAIT_MS);
       if (!res.ok) return null;
       const d = (await res.json()) as Partial<GarmentName>;
       const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
@@ -503,7 +509,7 @@ export class MlxPackshot implements PackshotGenerator {
   async verify(marked: Buffer, studio: Buffer, garment: { name: string; category: string; partial: boolean; lengthUnseen?: boolean; original: GarmentAttributes | null }): Promise<StudioVerdict | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await this.post('/v1/verify', { photo: marked.toString('base64'), image: studio.toString('base64'), name: garment.name, category: garment.category, partial: garment.partial, length_unseen: !!garment.lengthUnseen, ...(garment.original ? { original: garment.original } : {}) }, 120_000);
+      const res = await this.post('/v1/verify', { photo: marked.toString('base64'), image: studio.toString('base64'), name: garment.name, category: garment.category, partial: garment.partial, length_unseen: !!garment.lengthUnseen, ...(garment.original ? { original: garment.original } : {}) }, WAIT_MS);
       if (!res.ok) return null;
       const d = (await res.json()) as Partial<StudioVerdict>;
       if (typeof d.ok !== 'boolean') return null;
@@ -574,11 +580,11 @@ export class MlxPackshot implements PackshotGenerator {
    * The person of `person` wearing the garments of `garments` (1–4 product photos), in one pass of the
    * same editor (multi-reference): face, body, pose and background come from the person's photo.
    */
-  async tryon(input: { person: Buffer; garments: Buffer[]; prompt: string; seed: number }): Promise<{ image: Buffer; seconds: number }> {
+  async tryon(input: { person: Buffer; garments: Buffer[]; prompt: string; seed: number; background?: boolean }): Promise<{ image: Buffer; seconds: number }> {
     if (!this.opts.url) throw new GenerationError('El generador local MLX no está configurado (falta IMAGEGEN_MLX_URL).', false);
     let res: Response;
     try {
-      res = await this.post('/v1/tryon', { person: input.person.toString('base64'), garments: input.garments.map((g) => g.toString('base64')), prompt: input.prompt, seed: input.seed, steps: this.opts.steps ?? 4 }, this.opts.timeoutMs);
+      res = await this.post('/v1/tryon', { person: input.person.toString('base64'), garments: input.garments.map((g) => g.toString('base64')), prompt: input.prompt, seed: input.seed, steps: this.opts.steps ?? 3, ...(input.background ? { priority: 'background' } : {}) }, this.opts.timeoutMs);
     } catch (e) {
       throw new GenerationError(`El generador local MLX no responde (${(e as Error).name}).`, true);
     }
@@ -586,10 +592,10 @@ export class MlxPackshot implements PackshotGenerator {
     return { image: Buffer.from(await res.arrayBuffer()), seconds: Number(res.headers.get('x-generation-seconds') ?? 0) };
   }
   /** Which garments the person in a try-on render actually wears (one bool per label); null if it cannot tell. */
-  async tryonWorn(render: Buffer, labels: string[]): Promise<boolean[] | null> {
+  async tryonWorn(render: Buffer, labels: string[], background = false): Promise<boolean[] | null> {
     if (!this.opts.url) return null;
     try {
-      const res = await this.post('/v1/tryon/check', { image: render.toString('base64'), labels }, 60_000);
+      const res = await this.post('/v1/tryon/check', { image: render.toString('base64'), labels, ...(background ? { priority: 'background' } : {}) }, WAIT_MS);
       if (!res.ok) return null;
       const d = (await res.json()) as { worn?: unknown };
       return Array.isArray(d.worn) && d.worn.length === labels.length ? d.worn.map((v) => v !== false) : null;
@@ -613,6 +619,8 @@ export class MlxPackshot implements PackshotGenerator {
           height: input.height,
           ...(studio ? { steps: studio.steps, reference_mp: studio.referenceMp, pad_text: false } : { steps: 4 }),
           ...detail,
+          // Someone is looking at the screen waiting for it: it goes ahead of final photos and looks.
+          ...(opts.express ? { priority: 'express' } : {}),
         },
         this.opts.timeoutMs,
       );

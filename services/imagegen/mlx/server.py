@@ -37,8 +37,10 @@ Both are loaded once and kept in memory.
                     Qwen-Image-Edit for the max-quality photo; they load again on the next request, ~5 s)
     GET  /health    → {"ok": true, "model": ..., "loaded": bool}
 
-One generation at a time (one GPU, one worker thread): concurrent requests wait in line, so the API can send several
-garments at once without overloading the Mac. Started by services/imagegen/run-mlx.sh.
+One generation at a time (one GPU, one worker thread): concurrent requests wait their turn, so the API can send
+several garments at once without overloading the Mac. Any POST takes "priority": "name" | "express" | "normal" |
+"background" (default: "name" for the quick look at a photo, "normal" for the rest); the urgent ones run even between
+two steps of a running photo (turns.py). Started by services/imagegen/run-mlx.sh.
 """
 
 from __future__ import annotations
@@ -53,7 +55,6 @@ import tempfile
 import threading
 import time
 import warnings
-from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image, ImageOps
@@ -69,6 +70,7 @@ def open_image(data: bytes) -> Image.Image:
     return Image.open(io.BytesIO(data), formats=IMAGE_FORMATS)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import turns
 from attrs import TARGET_MARKED, TARGET_PRODUCT, attributes_prompt, compare_attributes, fix_from, item_aspect, parse_attributes
 from garments import FAST_GARMENTS_PROMPT, GARMENTS_PROMPT, TRANSLATE_PROMPT, TRYON_CHECK_PROMPT, clean_garments, looks_spanish, parse_worn
 
@@ -144,8 +146,14 @@ _vlm = None
 _load_lock = threading.Lock()
 # MLX streams belong to the thread that created them: the model is loaded and every image generated
 # on this one worker thread, which also makes generations run one at a time (one GPU).
-# In the cloud there is no local GPU to share: requests run side by side (AI_CONCURRENCY at a time).
-_worker = ThreadPoolExecutor(max_workers=int(os.environ.get("AI_CONCURRENCY", "8")) if CLOUD else 1, thread_name_prefix="mlx")
+# Urgent requests go first, even between two steps of a running photo (turns.py). In the cloud there is no
+# local GPU to share: requests run side by side (AI_CONCURRENCY at a time).
+_worker = turns.Pool(max_workers=int(os.environ.get("AI_CONCURRENCY", "8")), thread_name_prefix="mlx") if CLOUD else turns.Turns()
+
+
+def _run(fn, body: dict, default: int = turns.NORMAL):
+    """``fn(body)`` on the worker thread when its turn comes ("priority" in the request: turns.LEVELS)."""
+    return _worker.submit(fn, body, priority=turns.level(body.get("priority"), default)).result()
 
 
 def _release() -> None:
@@ -290,7 +298,7 @@ def parse_description(text: str) -> dict:
 def describe(body: dict) -> dict:
     if VLM_ID == "none":  # refuse at once, without waiting behind generations
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
-    return _worker.submit(_describe, body).result()
+    return _run(_describe, body)
 
 
 def _vlm_image(image_b64: str, side: int) -> Image.Image:
@@ -317,7 +325,7 @@ def _ask_vlm(image_b64: str | list[str], question: str, max_tokens: int, side: i
         t0 = time.time()
         text = cloud.ask_vlm(imgs, question, max_tokens)
         return text, round(time.time() - t0, 2)
-    from mlx_vlm import generate as vlm_generate
+    from mlx_vlm import stream_generate
     from mlx_vlm.prompt_utils import apply_chat_template
 
     m, processor = vlm()
@@ -332,18 +340,25 @@ def _ask_vlm(image_b64: str | list[str], question: str, max_tokens: int, side: i
         prompt = apply_chat_template(
             processor, m.config, question, num_images=len(paths), **extra
         )
-        out = vlm_generate(
-            m,
-            processor,
-            prompt,
-            paths or None,
-            max_tokens=max_tokens,
-            temperature=0.0,
-            verbose=False,
-        )
-    text = out.text if hasattr(out, "text") else str(out)
+        processor.tokenizer.stopping_criteria.reset(m.config.eos_token_id)  # as mlx_vlm.generate does
+        words = []
+        lent = 0.0
+        for n, out in enumerate(stream_generate(m, processor, prompt, paths or None, max_tokens=max_tokens, temperature=0.0)):
+            words.append(out.text)
+            if n % 8 == 7:
+                lent += _breathe_while_writing(m.language_model)
     _release()
-    return text, round(time.time() - t0, 2)
+    return "".join(words), round(time.time() - t0 - lent, 2)
+
+
+def _breathe_while_writing(lm) -> float:
+    """A full description takes 4-20 s: urgent requests go in between its words. The model keeps the
+    positions of the photo it is reading in itself, so another photo read meanwhile must not change them."""
+    kept = {k: getattr(lm, k) for k in ("_position_ids", "_rope_deltas") if hasattr(lm, k)}
+    lent = _worker.breathe()
+    for k, v in kept.items():
+        setattr(lm, k, v)
+    return lent
 
 
 def _describe(body: dict) -> dict:
@@ -354,7 +369,7 @@ def _describe(body: dict) -> dict:
 def identify(body: dict) -> dict:
     if VLM_ID == "none":
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
-    return _worker.submit(_identify, body).result()
+    return _run(_identify, body, turns.NAME if body.get("photo") else turns.NORMAL)
 
 
 def _identify(body: dict) -> dict:
@@ -375,7 +390,7 @@ def _identify(body: dict) -> dict:
 def verify(body: dict) -> dict:
     if VLM_ID == "none":
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
-    return _worker.submit(_verify, body).result()
+    return _run(_verify, body)
 
 
 def _verify(body: dict) -> dict:
@@ -413,7 +428,7 @@ def _verify(body: dict) -> dict:
 def tryon_check(body: dict) -> dict:
     if VLM_ID == "none":
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
-    return _worker.submit(_tryon_check, body).result()
+    return _run(_tryon_check, body)
 
 
 def _tryon_check(body: dict) -> dict:
@@ -428,7 +443,7 @@ def _tryon_check(body: dict) -> dict:
 
 
 def restore(body: dict) -> tuple[bytes, float]:
-    return _worker.submit(_restore, body).result()
+    return _run(_restore, body)
 
 
 def _restore(body: dict) -> tuple[bytes, float]:
@@ -470,7 +485,7 @@ def _restore(body: dict) -> tuple[bytes, float]:
 def garments(body: dict) -> dict:
     if VLM_ID == "none":
         raise ValueError("the garment describer is disabled (MLX_VLM=none)")
-    return _worker.submit(_garments, body).result()
+    return _run(_garments, body)
 
 
 def _garments(body: dict) -> dict:
@@ -512,7 +527,7 @@ def reference(image_bytes: bytes, megapixels: float) -> Image.Image:
 
 
 def generate(body: dict) -> tuple[bytes, float]:
-    return _worker.submit(_generate, body).result()
+    return _run(_generate, body)
 
 
 def _generate(body: dict) -> tuple[bytes, float]:
@@ -528,7 +543,7 @@ def _generate(body: dict) -> tuple[bytes, float]:
 
 
 def tryon(body: dict) -> tuple[bytes, float]:
-    return _worker.submit(_tryon, body).result()
+    return _run(_tryon, body)
 
 
 def _tryon(body: dict) -> tuple[bytes, float]:
@@ -557,9 +572,11 @@ class _StageTimer:
 
     def __init__(self) -> None:
         self.marks: list[tuple[str, float]] = []
+        self.lent = 0.0  # seconds given to urgent requests between steps
 
     def reset(self) -> None:
         self.marks = [("start", time.time())]
+        self.lent = 0.0
 
     def call_before_loop(self, *args, **kwargs) -> None:
         self.marks.append(("loop", time.time()))
@@ -571,6 +588,11 @@ class _StageTimer:
 
             mx.eval(latents)
         self.marks.append(("step", time.time()))
+        # Between two steps, whoever is waiting for a name or a first photo goes ahead. Another photo drawn
+        # meanwhile uses this same timer: the marks are put back, moved by the time lent.
+        marks, before = self.marks, self.lent
+        lent = _worker.breathe()
+        self.marks, self.lent = [(label, at + lent) for label, at in marks], before + lent
 
     def call_after_loop(self, *args, **kwargs) -> None:
         self.marks.append(("decode", time.time()))
@@ -581,7 +603,7 @@ class _StageTimer:
             return {}
         steps = [round(b[1] - a[1], 3) for a, b in zip(t[1:], t[2:]) if b[0] in ("step",)]
         after = next((m[1] for m in t if m[0] == "decode"), end)
-        return {"prepare": round(t[1][1] - t[0][1], 3), "steps": steps, "decode": round(end - after, 3)}
+        return {"prepare": round(t[1][1] - t[0][1], 3), "steps": steps, "decode": round(end - after, 3), **({"lent": round(self.lent, 3)} if self.lent > 0.05 else {})}
 
 
 _timer = _StageTimer()

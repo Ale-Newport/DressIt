@@ -9,8 +9,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 
 import { Button, IconButton, PermissionPrompt, Text, useToast } from '@/components/ui';
-import { pickFromLibrary } from '@/lib/media';
-import { startPhotoImport, useQuickItems } from '@/state/quickImport';
+import { pickFromLibrary, pickLive } from '@/lib/media';
+import { startPhotoDrafts, startPhotoImport, useQuickItems } from '@/state/quickImport';
 import { radius, space, useTheme } from '@/theme';
 
 /**
@@ -20,6 +20,8 @@ import { radius, space, useTheme } from '@/theme';
  */
 export default function CaptureCameraScreen() {
   const { t } = useTranslation('capture');
+  const { t: tw } = useTranslation('wardrobe');
+  const { t: tc } = useTranslation();
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
@@ -52,8 +54,16 @@ export default function CaptureCameraScreen() {
   };
 
   const fromGallery = async () => {
-    const res = await pickFromLibrary({ multiple: true, limit: 60 });
-    if (res.status === 'ok') add(res.uris, 'gallery');
+    const failed = () => toast.show({ message: tw('add.pickError'), tone: 'error' });
+    try {
+      const drafts = startPhotoDrafts({ multi, onStart: (tiles) => setShots((s) => [...tiles, ...s]), onUnreadable: failed });
+      const picked = await pickLive(drafts, { limit: 60, cancelLabel: tc('actions.cancel'), doneLabel: tw('quickAdd.pickDone') });
+      if (picked !== null) return;
+      const res = await pickFromLibrary({ multiple: true, limit: 60 });
+      if (res.status === 'ok') add(res.uris, 'gallery');
+    } catch {
+      failed();
+    }
   };
 
   // The shots are already being added: leaving just shows them arriving in the wardrobe.
@@ -121,7 +131,7 @@ export default function CaptureCameraScreen() {
                   accessible
                   accessibilityLabel={t('camera.shot', { index: shots.length - i })}
                 >
-                  <Image source={{ uri: live?.previewUri ?? shot.uri }} style={StyleSheet.absoluteFill} contentFit={live?.previewUri ? 'contain' : 'cover'} transition={150} accessible={false} />
+                  <Image source={{ uri: live?.studio?.uri ?? live?.previewUri ?? shot.uri }} style={StyleSheet.absoluteFill} contentFit={!live?.studio && live?.previewUri ? 'contain' : 'cover'} transition={150} accessible={false} />
                 </View>
               );
             })}

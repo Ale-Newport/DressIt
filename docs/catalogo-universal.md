@@ -6,9 +6,19 @@ En **Tienda** puedes buscar una prenda o marca, o entrar en **Tiendas y marcas �
 
 El móvil consulta [Shop MCP de Shopify](https://shopify.dev/docs/agents/shop-mcp) directamente, sin iniciar sesión en Shop. Sigue el [protocolo de búsqueda](https://shop.dev/docs/quickstart) para España en EUR. El listado general puede incluir otros vendedores de la marca buscada. En cada tienda se filtra por identificador de vendedor y se descartan respuestas de otro vendedor aunque el servicio ignore el filtro. Cada tienda abre una categoría de ejemplo, no un inventario completo.
 
+### Ampliación del 24 de diciembre de 2026
+
+El directorio pasa de 170 a 348 destinos y de 50 a **230 tiendas con prendas dentro de la app**. 221 se consultan en Shop y 9 en su propia Storefront API (Bimani, Eastpak, Kelme, Kipling, Levante UD, Merkal, Motel Rocks, Napapijri y Twinset). Entre las nuevas: Nude Project, HOFF, Real Madrid, FC Barcelona, Real Betis, Sevilla FC, Athletic Club, Misako, Marypaz, Lola Casademunt, Kappa, Superga, New Era, Champion, Dickies y Karl Lagerfeld.
+
+- En la comprobación en vivo, con el código de la app, 230 de 231 tiendas devolvieron ofertas y una variante confirmada. La que falló (Herschel) se retiró.
+- **30 marcas a través de tiendas multimarca** (Puma, ASICS, Converse, Levi's, The North Face, Tommy Hilfiger, Ralph Lauren, Superdry…), con el vendedor identificado.
+- Sin tienda elegida, la búsqueda mira primero en todas las conectadas con una sola consulta (~0,4 s) y después en el resto de Shop.
+- Están en [connectedStores.ts](../apps/mobile/src/lib/connectedStores.ts): dominio, identificador y consulta de ejemplo.
+- **Siguen solo como web**: las que no publican su catálogo por estas vías, como la web propia de Zara, H&M, El Corte Inglés, Zalando, Skechers, Vans, New Balance o Desigual. Sus datos dependen de un acuerdo o de una red de afiliación ([guía](conectar-tiendas.md)).
+
 ### Cobertura comprobada el 21 de diciembre de 2026
 
-El directorio reúne 170 destinos. Hay 50 tiendas que venden directamente, seis marcas que se consultan a través de otros vendedores y 114 destinos que mantienen el navegador integrado. Las primeras páginas de prueba de las 50 tiendas dieron 498 ofertas con foto y precio, 482 con opciones de talla.
+El directorio reunía 170 destinos. Había 50 tiendas que venden directamente, seis marcas que se consultan a través de otros vendedores y 114 destinos que mantienen el navegador integrado. Las primeras páginas de prueba de las 50 tiendas dieron 498 ofertas con foto y precio, 482 con opciones de talla.
 
 **Zara, Bershka, Pull&Bear, Mango, Nike y Adidas** se abren desde Tienda, la búsqueda por nombre y el directorio. La ficha identifica al vendedor y la pantalla de marca conserva el enlace a la web oficial. Los resultados son ofertas parciales. La cobertura depende del inventario de cada vendedor.
 

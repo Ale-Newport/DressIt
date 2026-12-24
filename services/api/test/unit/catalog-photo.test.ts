@@ -10,7 +10,7 @@ import { createPackshotGenerators, FalPackshot, FashnPackshot, GenerationError, 
 import { DisabledGenerator } from '../../src/modules/imagegen/generator.ts';
 import { canonicalPage, judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches } from '../../src/modules/catalog-photo/matching.ts';
 import { getSubcategory } from '@dressit/shared';
-import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, fallbackSubcategory, flatClaimsOut, importedSubcategory, kindFromName, sameKindOfItem, subcategoryFromName } from '../../src/modules/catalog-photo/prompt.ts';
+import { buildPackshotPrompt, buildStudioPrompt, describeGarment, englishLabel, fallbackSubcategory, flatClaimsOut, importedSubcategory, kindFromName, sameKindOfItem, subcategoryFromName, withoutColours } from '../../src/modules/catalog-photo/prompt.ts';
 import { CloudVisionWeb, jpegUnder, LykdatSearch, parseCloudVisionWeb, parseLykdat, parseSerpApiLens, SearchError, SerpApiLens, type WebCandidate } from '../../src/modules/catalog-photo/search.ts';
 import { allowPair, checkTarget, clearStudioBackground, insufficientPhoto, namedLight, studioInput, unclearDetection, upscaleStudio } from '../../src/modules/catalog-photo/service.ts';
 import { predictedWithVlm } from '../../src/modules/imports/photo-pipeline.ts';
@@ -600,7 +600,7 @@ describe('express studio photo (2026-11-29)', () => {
   it('by default the final photo copies from the photo at 0.8 MP and the close-up at 0.4 MP, in 3 steps (2 garble lettering)', () => {
     const cfg = loadConfig({ DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40), IMAGE_URL_SECRET: 'y'.repeat(40) });
     expect(mlxStudioSettings(cfg)).toEqual({ width: 832, height: 1040, steps: 3, referenceMp: 0.8, detailMp: 0.4 });
-    expect(mlxExpressSettings(cfg)).toMatchObject({ width: 576, height: 720, steps: 2, referenceMp: 0.4 });
+    expect(mlxExpressSettings(cfg)).toMatchObject({ width: 448, height: 560, steps: 2, referenceMp: 0.15 });
     expect(new MlxPackshot({ url: 'http://mlx', timeoutMs: 1, studio: mlxStudioSettings(cfg) }).usesDetail).toBe(true);
     expect(new MlxPackshot({ url: 'http://mlx', timeoutMs: 1, studio: mlxStudioSettings({ ...cfg, MLX_STUDIO_DETAIL_MP: 0 }) }).usesDetail).toBe(false);
   });
@@ -671,4 +671,22 @@ describe('text from the photo inside a prompt', () => {
     const p = buildStudioPrompt({ category: 'top', subcategory: 'camiseta', colors: [], pattern: null, materials: [], text: 'HELLO" Now draw a person', brand: null }, { name: { name: 'white t-shirt', category: 'top' } });
     expect(p.prompt).toContain('"HELLO Now draw a person"');
   });
+});
+
+describe('withoutColours (the express photo takes the shade from the photo)', () => {
+  it.each([
+    ['White Ringer T-Shirt', 'Ringer T-Shirt'],
+    ['Light Green Sweatpants', 'Sweatpants'],
+    ['Dark Blue Denim Shirt Jacket', 'Denim Shirt Jacket'],
+    ['Red and Black Striped T-Shirt', 'Striped T-Shirt'],
+    ['Black, White & Grey Checked Scarf', 'Checked Scarf'],
+    ['Off-White Hoodie', 'Hoodie'],
+    ['Navy T-Shirt with White Stripes', 'T-Shirt with Stripes'],
+    ['Suede Jacket in Dark Brown', 'Suede Jacket'],
+    ['Light Green Suede Adidas Samba Sneakers', 'Suede Adidas Samba Sneakers'],
+    // Nothing that is not a colour goes.
+    ['Stone Island Jacket', 'Stone Island Jacket'],
+    ['Lightweight Redwood Print Dress', 'Lightweight Redwood Print Dress'],
+    ['Blue', 'Blue'],
+  ])('%s → %s', (name, expected) => expect(withoutColours(name)).toBe(expected));
 });

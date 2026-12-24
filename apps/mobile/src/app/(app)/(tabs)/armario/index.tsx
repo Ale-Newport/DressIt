@@ -284,6 +284,8 @@ export default function ArmarioScreen() {
           ListHeaderComponent={header}
           ListEmptyComponent={renderEmpty()}
           contentContainerStyle={styles.list}
+          // New garments go on top: kept in place, the list would scroll them away under the header.
+          maintainVisibleContentPosition={{ disabled: true }}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -322,18 +324,21 @@ function QuickTile({ item }: { item: QuickItem }) {
   const { t } = useTranslation('wardrobe');
   const { colors } = useTheme();
   const failed = item.stage === 'error';
+  // The best picture so far: its first studio photo, its cutout made on the phone, or the photo itself.
+  const image = item.studio?.uri ?? item.previewUri ?? item.uri;
+  const cutout = image === item.previewUri;
   const label = failed ? t('quick.error') : item.stage === 'uploading' ? t('quick.uploading') : item.stage === 'analysing' ? t('quick.analysing') : t('quick.adding');
   return (
     <View style={styles.quick} testID={`armario-quick-${item.localId}`} accessible accessibilityLabel={`${label}${item.error ? `. ${item.error}` : ''}`}>
       <View style={[styles.quickMedia, { backgroundColor: colors.photo }]}>
         <Image
-          source={{ uri: item.previewUri ?? item.uri }}
-          style={StyleSheet.absoluteFill}
-          contentFit={item.previewUri ? 'contain' : 'cover'}
+          source={{ uri: image }}
+          style={cutout ? styles.quickCutout : StyleSheet.absoluteFill}
+          contentFit={cutout ? 'contain' : 'cover'}
           transition={200}
           accessible={false}
         />
-        {!item.previewUri ? <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, opacity: 0.35 }]} /> : null}
+        {image === item.uri ? <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, opacity: 0.35 }]} /> : null}
         <View style={[styles.quickBadge, { backgroundColor: colors.surface }]}>
           {failed ? <Icon name="alert-circle" size={12} color={colors.danger} /> : <ActivityIndicator size="small" color={colors.inkMuted} style={styles.spinner} />}
           <Text variant="caption" numberOfLines={1} style={styles.quickText}>
@@ -352,7 +357,7 @@ function QuickTile({ item }: { item: QuickItem }) {
         ) : null}
       </View>
       <Text variant="caption" tone={failed ? 'danger' : 'muted'} numberOfLines={1}>
-        {failed ? (item.error ?? t('quick.error')) : t('quick.new')}
+        {failed ? (item.error ?? t('quick.error')) : item.studio?.name || t('quick.new')}
       </Text>
     </View>
   );
@@ -418,6 +423,8 @@ const styles = StyleSheet.create({
   footer: { padding: GUTTER },
   quick: { flex: 1, gap: space.xs },
   quickMedia: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: 'hidden' },
+  // The same margin the garment's tile leaves around its cutout: nothing jumps when one gives way to the other.
+  quickCutout: { position: 'absolute', top: '10%', left: '10%', right: '10%', bottom: '10%' },
   quickBadge: { position: 'absolute', left: space.sm, bottom: space.sm, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999, maxWidth: '88%' },
   quickText: { fontSize: 11, lineHeight: 14 },
   quickActions: { position: 'absolute', top: space.sm, right: space.sm, flexDirection: 'row', gap: 6 },

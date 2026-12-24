@@ -62,6 +62,7 @@ export default {
     cameraHint: 'Una o varias prendas seguidas',
     gallery: 'De tus fotos',
     galleryHint: 'Elige varias a la vez',
+    pickDone: 'Listo',
     look: 'Crear un look',
     lookHint: 'Combina prendas de tu armario',
     link: 'Enlace de tienda',

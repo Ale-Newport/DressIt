@@ -14,7 +14,7 @@ parece a la real y se muestra junto al conjunto real con la etiqueta «Generada 
 
 `AVATAR_METHOD=fast`: **FLUX.2 klein 4B** (Apache-2.0) en el [servidor MLX](../services/imagegen/mlx/server.py)
 (`POST /v1/tryon`) recibe la foto del avatar y la foto de cada prenda (su foto de estudio o de catálogo
-si la tiene; si no, su recorte) y, en **una sola pasada de ~20 s**, devuelve a la misma persona vestida
+si la tiene; si no, su recorte) y, en **una sola pasada de ~20 s (3 pasos)**, devuelve a la misma persona vestida
 con ellas. Es edición con varias referencias: la imagen 1 es la persona, de ella salen cara, pelo,
 cuerpo, postura, encuadre y fondo; las imágenes 2… son las prendas ([`buildTryonPrompt`](../services/api/src/modules/imagegen/tryon-prompt.ts)).
 Hasta 4 piezas (capa exterior, una capa interior si cabe, parte de abajo o vestido, calzado o un

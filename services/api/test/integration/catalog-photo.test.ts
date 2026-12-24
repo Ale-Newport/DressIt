@@ -390,6 +390,71 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     }
   });
 
+  describe('from the moment the photo is picked', () => {
+    /** An import whose cutting out is held until `cut()`: what the app sees meanwhile. */
+    async function importing() {
+      const u = await registerUser(t);
+      await consent(u.auth, 'ai_image_generation');
+      catalogState.vlm = { garments: [], identify: { name: 'Blue Cotton T-Shirt', category: 'top' } };
+      catalogState.mlxEdit = await ovalStudioPhoto();
+      catalogState.outputs = [await packshot()];
+      const real = t.ctx.vision.analyze.bind(t.ctx.vision);
+      let cut!: () => void;
+      const held = new Promise<void>((r) => (cut = r));
+      const spy = vi.spyOn(t.ctx.vision, 'analyze').mockImplementation(async (...a) => (await held, real(...a)));
+      const up = multipart(await testImage(BLUE), { kind: 'garment_photo' });
+      const { imageId } = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
+      const { id } = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: u.auth, payload: { imageIds: [imageId], mode: 'single', source: 'gallery' } })).json();
+      const read = async () => (await t.app.inject({ method: 'GET', url: `/v1/imports/${id}`, headers: u.auth })).json();
+      const stored = () => asAdmin(async (c) => (await c.query('select storage_key from garment_images where user_id = $1', [u.id])).rows.map((r) => r.storage_key as string));
+      await vi.waitFor(async () => expect((await read()).preview).toBeTruthy(), { timeout: 5000 });
+      return { u, id, read, stored, spy, cut: async () => (cut(), await t.queue.drain()) };
+    }
+
+    it('shows the first studio photo before the garment has been cut out', async () => {
+      const i = await importing();
+      try {
+        expect(await i.read()).toMatchObject({ status: 'processing', detections: [], preview: { name: 'Blue Cotton T-Shirt', image: { url: expect.any(String), isCutout: false } } });
+        await i.cut();
+        // From then on, the garment carries it.
+        const done = await i.read();
+        expect(done).toMatchObject({ status: 'needs_review', preview: null });
+        expect(done.detections).toHaveLength(1);
+      } finally {
+        await i.cut();
+        i.spy.mockRestore();
+      }
+    });
+
+    it('a photo taken back leaves nothing: no garment, no image, no file', async () => {
+      const i = await importing();
+      try {
+        const files = await i.stored();
+        expect(files.length).toBeGreaterThanOrEqual(2); // the photo and its first studio photo
+        const other = await registerUser(t);
+        expect((await t.app.inject({ method: 'DELETE', url: `/v1/imports/${i.id}`, headers: other.auth })).statusCode).toBe(404);
+        expect((await t.app.inject({ method: 'DELETE', url: `/v1/imports/${i.id}`, headers: i.u.auth })).statusCode).toBe(204);
+        await i.cut();
+        expect(await i.read()).toMatchObject({ status: 'cancelled', detections: [], preview: null, error: null });
+        expect(await i.stored()).toEqual([]);
+        for (const f of files) expect(await t.ctx.storage.get(f)).toBeNull();
+        expect((await t.app.inject({ method: 'DELETE', url: `/v1/imports/${i.id}`, headers: i.u.auth })).statusCode).toBe(204); // twice is fine
+      } finally {
+        await i.cut();
+        i.spy.mockRestore();
+      }
+    });
+
+    it('a photo already added is not taken back with its garment', async () => {
+      const i = await importing();
+      await i.cut();
+      i.spy.mockRestore();
+      await t.app.inject({ method: 'POST', url: `/v1/imports/${i.id}/accept-all`, headers: i.u.auth });
+      expect((await t.app.inject({ method: 'DELETE', url: `/v1/imports/${i.id}`, headers: i.u.auth })).statusCode).toBe(400);
+      expect((await i.stored()).length).toBeGreaterThan(0);
+    });
+  });
+
   it('shows an express preview within seconds, then makes the final photo at full quality and uses it with no extra tap', async () => {
     const u = await registerUser(t);
     await consent(u.auth, 'ai_image_generation');
@@ -402,7 +467,8 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     // The quick look named the detection, and the express preview was drawn for that name.
     expect(det.predicted.vlm?.name).toBe('Blue Cotton T-Shirt');
     expect(catalogState.mlxEditPrompts).toHaveLength(1);
-    expect(catalogState.mlxEditPrompts![0]).toMatch(/exact blue cotton t-shirt from the reference photo/);
+    // Without its colour: the photo says it better than a quick look at it.
+    expect(catalogState.mlxEditPrompts![0]).toMatch(/exact cotton t-shirt from the reference photo/);
     const cp = await getJob(u.auth, det.catalogPhoto.id);
     // The preview is never the final photo: the final one was generated, checked and passed.
     expect(catalogState.prompts).toHaveLength(1);
@@ -458,6 +524,7 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
     expect(catalogState.studioMattes).toBe(1);
     const preview = await expressPreview(u.id);
     expect(preview.alpha(8, 8)).toBe(255); // the studio grey beside the oval
+    expect(preview.width / preview.height).toBeCloseTo(4 / 5, 2); // whole, so that it fills its tile
     expect(preview.alpha(preview.width >> 1, preview.height >> 1)).toBe(255);
   });
 
@@ -491,6 +558,7 @@ describe('catalogue photo: express studio photo at import (2026-11-29)', () => {
       const first = await shown();
       expect(first).toMatchObject({ subcategory: 'calcetines', category: 'accessory' });
       expect(first.image.generatedBy).toMatch(/exprés/);
+      expect(first.image.isCutout).toBe(false); // on its grey, it fills the tile
       expect((await expressPreview(u.id)).alpha(8, 8)).toBe(255);
       cutNow();
       await vi.waitFor(async () => expect((await shown()).image.id).not.toBe(first.image.id), 10_000);
@@ -572,7 +640,7 @@ describe('catalogue photo: one garment per photo, the same one for the crop, the
     expect(visionState.analyses).toEqual([{ mode: 'single' }, { mode: 'multi', boxes: 1 }]);
     expect(det.bbox).toEqual(coat.box);
     expect(det.predicted.vlm?.name).toBe(coat.name);
-    expect(catalogState.mlxEditPrompts![0]).toMatch(/beige trench coat/);
+    expect(catalogState.mlxEditPrompts![0]).toMatch(/exact trench coat/);
     expect(await previewOf(det.id)).toMatchObject({ name: coat.name });
   });
 
@@ -592,7 +660,7 @@ describe('catalogue photo: one garment per photo, the same one for the crop, the
     // The discarded express preview (the coat) must never be attached to the beanie.
     const preview = await previewOf(det.id);
     if (preview !== null) expect(preview).toMatchObject({ name: beanie.name, model: 'fake-packshot' });
-    expect(catalogState.mlxEditPrompts![0]).toMatch(/beige trench coat/);
+    expect(catalogState.mlxEditPrompts![0]).toMatch(/exact trench coat/);
   });
 
   it('keeps the vision service’s cut-out when it is the kind of garment the quick look named', async () => {

@@ -10,6 +10,7 @@ from app.pipeline.analyze import Candidate, _layer
 from app.pipeline.masks import (
     clean_mask,
     decontaminate_edges,
+    keep_subject,
     make_cutout,
     region_view,
     support_removal,
@@ -305,3 +306,22 @@ def test_carve_thin_near_removes_strands_by_negative_points_only():
     assert out[30:55, 50:53].all()  # the other one is untouched (no point there)
     assert out[100, 100] and out[62, 155]  # the body is kept, even near the point
     assert carve_thin_near(mask, [], radius=3, reach=20) is mask
+
+
+# ------------------------------------------------------------ the person alone
+def test_only_the_person_is_left_of_a_matte():
+    prob = np.zeros((400, 300), np.float32)
+    prob[40:330, 110:190] = 1.0  # the person
+    prob[36:40, 110:190] = 0.3  # soft hair
+    prob[336:350, 115:145] = 0.9  # a foot the pale floor split from its leg
+    prob[250:290, 200:235] = 0.95  # a plant pot beside them
+    prob[100:240, 40:46] = 0.8  # the edge of a wardrobe
+    prob[60:120, 215:260] = 0.2  # a faint smear of wall
+    out = keep_subject(prob)
+    assert np.array_equal(out[36:350, 110:190], prob[36:350, 110:190])
+    assert out[:, 195:].max() == 0 and out[:, :105].max() == 0
+
+
+def test_a_matte_without_a_subject_is_left_as_it_is():
+    prob = np.full((50, 50), 0.2, np.float32)
+    assert keep_subject(prob) is prob

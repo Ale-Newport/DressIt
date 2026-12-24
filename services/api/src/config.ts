@@ -151,17 +151,18 @@ const schema = z.object({
     .optional()
     .transform((v) => v === undefined || v === 'true' || v === '1'),
   /**
-   * The express preview (shown within seconds, labelled as a preview): 576×720, 2 steps, 0.4 MP reference,
-   * ~6 s on an M2 Max with the GPU free (0.2 MP: ~5 s, with worse shapes and lettering). Never kept as the
-   * final photo: small lettering, knit texture and exact shades suffer at 2 steps
-   * (docs/evidence/foto-estudio-calidad-2026-11-29.md).
+   * The express preview (shown within seconds, labelled as a preview): 448×560, 2 steps, 0.15 MP reference,
+   * ~3.3 s on an M2 Max (576×720 with 0.4 MP: ~5.8 s, with better small lettering). It only has to be
+   * recognised in a wardrobe tile until the final photo replaces it, so speed wins. Never kept as the final
+   * photo: small lettering, knit texture and exact shades suffer at 2 steps
+   * (docs/evidence/foto-estudio-calidad-2026-11-29.md, docs/evidence/velocidad-2026-12-24.md).
    */
   MLX_EXPRESS_SIZE: z
     .string()
     .regex(/^\d{3,4}x\d{3,4}$/)
-    .default('576x720'),
+    .default('448x560'),
   MLX_EXPRESS_STEPS: z.coerce.number().int().min(1).max(8).default(2),
-  MLX_EXPRESS_REFERENCE_MP: z.coerce.number().min(0.05).max(1).default(0.4),
+  MLX_EXPRESS_REFERENCE_MP: z.coerce.number().min(0.05).max(1).default(0.15),
   /**
    * The final studio photo: size, steps, size of the user's photo as reference and of the garment's own
    * close-up as a second reference (0 = none). 832×1040, 3 steps, 0.8 + 0.4 MP: ~24 s on an M2 Max, with

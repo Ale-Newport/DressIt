@@ -14,6 +14,7 @@ import * as link from './modules/retail/link-import.ts';
 import * as outfits from './modules/outfits/service.ts';
 import * as calendar from './modules/calendar/service.ts';
 import { calendarLookRoutes } from './modules/calendar/routes.ts';
+import { prepareLooks } from './modules/calendar/looks.ts';
 import * as planner from './modules/planner/service.ts';
 import * as trips from './modules/trips/service.ts';
 import * as catalog from './modules/catalog/service.ts';
@@ -110,6 +111,14 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     <T>(fn: Handler<T>) =>
     async (req: FastifyRequest, reply: FastifyReply) =>
       withUser(ctx.db, req.userId, (trx) => fn(trx, req, reply));
+  /** `user`, for what puts an outfit on the calendar: once saved, its look starts being made, before anyone opens the calendar. */
+  const planning =
+    <T>(fn: Handler<T>) =>
+    async (req: FastifyRequest, reply: FastifyReply) => {
+      const result = await withUser(ctx.db, req.userId, (trx) => fn(trx, req, reply));
+      prepareLooks(ctx, req.userId, (err) => req.log.warn({ err }, 'Calendario: no se ha podido preparar un look'));
+      return result;
+    };
   const authed = { preHandler: requireAuth };
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
 
@@ -564,6 +573,11 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     }),
   );
   app.get('/v1/imports/:jobId', authed, user(async (trx, req) => imports.jobDto(ctx, trx, req.userId, await imports.getJob(trx, parse(uuid, (req.params as { jobId: string }).jobId)))));
+  app.delete('/v1/imports/:jobId', authed, async (req, reply) => {
+    const files = await withUser(ctx.db, req.userId, (trx) => imports.cancelImport(trx, parse(uuid, (req.params as { jobId: string }).jobId)));
+    await images.deleteUserFiles(ctx, files); // after commit
+    return reply.status(204).send();
+  });
   app.post('/v1/imports/:jobId/retry', { ...authed, config: { rateLimit: { max: 30, timeWindow: '1 hour' } } }, async (req, reply) => {
     const jobId = parse(uuid, (req.params as { jobId: string }).jobId);
     await withUser(ctx.db, req.userId, async (trx) => {
@@ -706,7 +720,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
       outfits.feedback(ctx, trx, req.userId, parse(uuid, (req.params as { id: string }).id), parse(z.object({ action: z.enum(['accept', 'reject', 'save', 'unsave', 'favorite', 'unfavorite', 'rate']), rating: z.number().int().min(1).max(5).optional(), reasons: z.array(z.enum(['colores', 'formalidad', 'abrigo', 'estilo', 'comodidad', 'repetido', 'otro'])).max(7).optional() }), req.body)),
     ),
   );
-  app.post('/v1/outfits/:id/wear', authed, user((trx, req) => outfits.wear(ctx, trx, req.userId, parse(uuid, (req.params as { id: string }).id), parse(z.object({ date: isoDate }), req.body).date)));
+  app.post('/v1/outfits/:id/wear', authed, planning((trx, req) => outfits.wear(ctx, trx, req.userId, parse(uuid, (req.params as { id: string }).id), parse(z.object({ date: isoDate }), req.body).date)));
   app.get(
     '/v1/history',
     authed,
@@ -757,16 +771,16 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     return planner.plannerRange(ctx, trx, q.from, q.to);
   }));
   const planWrite = z.object({ date: isoDate, outfitId: uuid, eventId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional(), position: z.number().int().min(0).optional() });
-  app.post('/v1/planner', authed, user(async (trx, req, reply) => {
+  app.post('/v1/planner', authed, planning(async (trx, req, reply) => {
     reply.status(201);
     return planner.createPlan(ctx, trx, req.userId, parse(planWrite, req.body) as never);
   }));
-  app.patch('/v1/planner/:id', authed, user((trx, req) => planner.movePlan(ctx, trx, parse(uuid, (req.params as { id: string }).id), parse(planWrite.partial(), req.body) as never)));
+  app.patch('/v1/planner/:id', authed, planning((trx, req) => planner.movePlan(ctx, trx, parse(uuid, (req.params as { id: string }).id), parse(planWrite.partial(), req.body) as never)));
   app.delete('/v1/planner/:id', authed, user(async (trx, req, reply) => {
     await planner.deletePlan(trx, parse(uuid, (req.params as { id: string }).id));
     return reply.status(204).send();
   }));
-  app.post('/v1/planner/suggest-week', authed, user(async (trx, req) => (await billing.requirePremium(ctx, trx, 'weekPlanner'), planner.suggestWeek(ctx, trx, req.userId, parse(z.object({ from: isoDate, days: z.number().int().min(1).max(14), occasions: z.record(isoDate, z.string()).optional() }), req.body)))));
+  app.post('/v1/planner/suggest-week', authed, planning(async (trx, req) => (await billing.requirePremium(ctx, trx, 'weekPlanner'), planner.suggestWeek(ctx, trx, req.userId, parse(z.object({ from: isoDate, days: z.number().int().min(1).max(14), occasions: z.record(isoDate, z.string()).optional() }), req.body)))));
   app.get('/v1/trips', authed, user((trx) => trips.listTrips(ctx, trx)));
   app.post('/v1/trips', authed, user(async (trx, req, reply) => {
     await billing.requirePremium(ctx, trx, 'tripCapsules');

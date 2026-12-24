@@ -14,6 +14,43 @@ public final class DressItIntelligenceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("DressItIntelligence")
 
+    Events("onPhotoPicked", "onPhotoRemoved")
+
+    Constant("livePicker") { () -> Bool in
+      if #available(iOS 17.0, *) { return true }
+      return false
+    }
+
+    // Resolves when the user confirms or cancels; meanwhile each photo tapped (or untapped) is an event.
+    AsyncFunction("pickPhotos") { (limit: Int, cancelLabel: String, doneLabel: String, promise: Promise) in
+      guard #available(iOS 17.0, *) else {
+        promise.reject(Exception(name: "ERR_UNAVAILABLE", description: "Elegir fotos con aviso inmediato necesita iOS 17."))
+        return
+      }
+      guard let presenter = self.appContext?.utilities?.currentViewController() else {
+        promise.reject(Exception(name: "ERR_PICKER", description: "No se puede abrir la fototeca ahora mismo."))
+        return
+      }
+      DispatchQueue.global(qos: .utility).async { PickedPhotos.removeOld() }
+      // On the main queue (runOnQueue below), which the compiler cannot see.
+      MainActor.assumeIsolated {
+        let picker = LivePhotoPicker(
+          limit: max(1, limit),
+          labels: .init(cancel: cancelLabel, done: doneLabel),
+          onChange: { [weak self] change in
+            switch change {
+            case let .picked(id, url): self?.sendEvent("onPhotoPicked", ["id": id, "uri": url.absoluteString])
+            case let .failed(id): self?.sendEvent("onPhotoPicked", ["id": id, "uri": NSNull()])
+            case let .removed(id): self?.sendEvent("onPhotoRemoved", ["id": id])
+            }
+          },
+          onFinish: { confirmed, ids in promise.resolve(["confirmed": confirmed, "ids": ids]) }
+        )
+        picker.presentationController?.delegate = picker
+        presenter.present(picker, animated: true)
+      }
+    }.runOnQueue(.main)
+
     // Decode at the requested size, with orientation baked in. Encoding from a
     // CGImage avoids copying GPS/EXIF and doesn't need the Expo render task.
     AsyncFunction("prepareUpload") { (uri: String, maxSide: Int) throws -> String in
@@ -117,25 +154,85 @@ private func fileURL(_ uri: String) throws -> URL {
 enum SubjectLifter {
   private static let context = CIContext()
 
-  /// Cuts the salient subject(s) out of the photo and writes a transparent PNG to the caches folder.
+  /// Longest side worked on: a phone photo at full size took seconds to mask and encode, and a wardrobe
+  /// tile shows ~700 px.
+  private static let workSide = 1600
+  /// A smaller thing in the photo (a hanger, a corner of furniture) is not the garment; the other shoe is.
+  private static let smallestShare = 0.3
+
+  /// Cuts the garment out of the photo, its own pixels untouched, and writes a transparent PNG to the caches
+  /// folder: what the user sees while the studio photo is made.
   static func lift(url: URL) throws -> [String: Any] {
-    guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: workSide,
+    ]
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let photo = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
       throw Exception(name: "ERR_IMAGE", description: "No se ha podido leer la imagen.")
     }
-    let handler = VNImageRequestHandler(ciImage: image)
+    let handler = VNImageRequestHandler(cgImage: photo)
     let request = VNGenerateForegroundInstanceMaskRequest()
     try handler.perform([request])
     guard let observation = request.results?.first, !observation.allInstances.isEmpty else {
       throw Exception(name: "ERR_NO_SUBJECT", description: "No se distingue ningún objeto en la foto.")
     }
-    let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
-    let cut = CIImage(cvPixelBuffer: buffer)
+    let mask = CIImage(cvPixelBuffer: try observation.generateScaledMaskForImage(forInstances: mainInstances(observation), from: handler))
+    let image = CIImage(cgImage: photo)
+    // One pixel in and slightly soft: the outline does not carry a line of the old background.
+    let edge = mask
+      .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: 1])
+      .clampedToExtent()
+      .applyingGaussianBlur(sigma: 0.8)
+      .cropped(to: image.extent)
+    let cut = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: edge])
+    let box = opaqueBox(observation.instanceMask, instances: mainInstances(observation), in: image.extent) ?? image.extent
+    let garment = cut.cropped(to: box)
     let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("dressit-lift", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let out = dir.appendingPathComponent("\(UUID().uuidString).png")
     guard let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw Exception(name: "ERR_IMAGE", description: "Espacio de color no disponible.") }
-    try context.writePNGRepresentation(of: cut, to: out, format: .RGBA8, colorSpace: srgb)
-    return ["uri": out.absoluteString, "width": Int(cut.extent.width), "height": Int(cut.extent.height)]
+    try context.writePNGRepresentation(of: garment, to: out, format: .RGBA8, colorSpace: srgb)
+    return ["uri": out.absoluteString, "width": Int(box.width), "height": Int(box.height)]
+  }
+
+  /// Pixels of each instance in the label mask (one byte per pixel: 0 background, n instance n).
+  private static func areas(_ labels: CVPixelBuffer) -> [Int: Int] {
+    var count: [Int: Int] = [:]
+    scan(labels) { label, _, _ in count[label, default: 0] += 1 }
+    return count
+  }
+
+  private static func mainInstances(_ observation: VNInstanceMaskObservation) -> IndexSet {
+    let area = areas(observation.instanceMask)
+    let largest = area.values.max() ?? 0
+    let main = observation.allInstances.filteredIndexSet { Double(area[$0] ?? 0) >= Double(largest) * smallestShare }
+    return main.isEmpty ? observation.allInstances : main
+  }
+
+  /// The instances' box in image coordinates (origin at the bottom left), with a small margin.
+  private static func opaqueBox(_ labels: CVPixelBuffer, instances: IndexSet, in extent: CGRect) -> CGRect? {
+    var (x0, y0, x1, y1) = (Int.max, Int.max, Int.min, Int.min)
+    scan(labels) { label, x, y in
+      guard instances.contains(label) else { return }
+      (x0, x1, y0, y1) = (min(x0, x), max(x1, x), min(y0, y), max(y1, y))
+    }
+    guard x1 >= x0 else { return nil }
+    let (sx, sy) = (extent.width / CGFloat(CVPixelBufferGetWidth(labels)), extent.height / CGFloat(CVPixelBufferGetHeight(labels)))
+    let box = CGRect(x: CGFloat(x0) * sx, y: extent.height - CGFloat(y1 + 1) * sy, width: CGFloat(x1 - x0 + 1) * sx, height: CGFloat(y1 - y0 + 1) * sy)
+    return box.insetBy(dx: -sx * 2, dy: -sy * 2).integral.intersection(extent)
+  }
+
+  private static func scan(_ labels: CVPixelBuffer, _ visit: (_ label: Int, _ x: Int, _ y: Int) -> Void) {
+    CVPixelBufferLockBaseAddress(labels, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(labels, .readOnly) }
+    guard CVPixelBufferGetPixelFormatType(labels) == kCVPixelFormatType_OneComponent8, let base = CVPixelBufferGetBaseAddress(labels) else { return }
+    let (width, height, stride) = (CVPixelBufferGetWidth(labels), CVPixelBufferGetHeight(labels), CVPixelBufferGetBytesPerRow(labels))
+    let bytes = base.assumingMemoryBound(to: UInt8.self)
+    for y in 0..<height {
+      for x in 0..<width where bytes[y * stride + x] > 0 { visit(Int(bytes[y * stride + x]), x, y) }
+    }
   }
 }
 

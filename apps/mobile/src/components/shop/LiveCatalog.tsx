@@ -10,7 +10,9 @@ import { Button, Chip, Sheet, Text } from '@/components/ui';
 import { searchDirect, type Merchant } from '@/lib/directCatalog';
 import { formatCents } from '@/lib/format';
 import { checkVariant, type LiveOffer, searchShop, sizeOption } from '@/lib/liveCatalog';
-import { type BrandSource, type ShopBrand, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
+import type { LiveStore } from '@/lib/connectedStores';
+import { type BrandSource, type RetailBrand, type ShopBrand, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
+import { connectedIds } from '@/lib/storefronts';
 import { space, radius, useTheme } from '@/theme';
 
 export const firstQuery = 'camiseta';
@@ -19,19 +21,20 @@ const cache = { retry: false, gcTime: 5 * 60_000, staleTime: 60_000 };
 const filterKey = ['shop-live', 'new-only'];
 const preference = 'dressit.shop.new-only';
 
-function useFeed(query: string, shopId?: string, source?: BrandSource, enabled = true, store?: Merchant) {
+function useFeed(query: string, seller?: string | string[], source?: BrandSource, enabled = true, store?: Merchant) {
   return useInfiniteQuery({
     ...cache, enabled,
-    queryKey: ['shop-live', 'search', query, shopId, source, store],
+    queryKey: ['shop-live', 'search', query, Array.isArray(seller) ? 'connected' : seller, source, store],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => store && source
-      ? searchDirect(query, { ...source, store }, pageParam, signal)
-      : searchShop(query, shopId, pageParam, signal, source),
+    queryFn: ({ pageParam, signal }) => store
+      ? searchDirect(query, source && !source.retail ? { ...source, store } : { store, resale: false }, pageParam, signal)
+      : searchShop(query, seller, pageParam, signal, source),
     getNextPageParam: (last, _pages, _cursor, cursors) => cursors.includes(last.next) ? undefined : last.next,
   });
 }
 
-export function useShopResults(query: string, shopId?: string, brand?: ShopBrand) {
+/** One shop; a brand from other sellers; a brand from multi-brand shops; or, with nothing chosen, everywhere. */
+export function useShopResults(query: string, { shop, brand, retail }: { shop?: LiveStore; brand?: ShopBrand; retail?: RetailBrand } = {}) {
   const client = useQueryClient();
   const preferenceQuery = useQuery({
     queryKey: filterKey, staleTime: Infinity,
@@ -48,7 +51,11 @@ export function useShopResults(query: string, shopId?: string, brand?: ShopBrand
   const fresh = brand && { brand, resale: false };
   const used = brand && { brand, resale: true };
   const sports = brand === 'Nike' || brand === 'Adidas';
-  const primary = useFeed(query, shopId, fresh);
+  const everywhere = !shop && !brand && !retail;
+  // The directory's own shops come first; then any other seller in Shop.
+  const connected = useFeed(query, connectedIds, undefined, everywhere);
+  const own = useFeed(query, undefined, undefined, !!shop?.direct, shop?.direct);
+  const primary = useFeed(query, shop?.id, retail ? { brand: retail, retail: true } : fresh, !shop?.direct);
   const tagged = useFeed(query, undefined, fresh, !!brand, 'secondLife');
   const outlet = useFeed(query, undefined, fresh, !!brand, 'rewear');
   const beyond = useFeed(query, undefined, fresh, !!brand, 'beyond');
@@ -62,7 +69,8 @@ export function useShopResults(query: string, shopId?: string, brand?: ShopBrand
   const secondHand = useFeed(query, undefined, used, includeResale, 'secondLife');
   const feeds = [
     ...(sports ? [base, stateside, wow] : []),
-    ...(brand ? [outlet, tagged] : []), primary,
+    ...(brand ? [outlet, tagged] : []),
+    ...(everywhere ? [connected] : []), shop?.direct ? own : primary,
     ...(spanishOutlet ? [orarua] : []),
     ...(brand ? [beyond] : []),
     ...(includeResale ? [vintage, secondHand, resale] : []),

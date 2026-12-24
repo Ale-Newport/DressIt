@@ -39,6 +39,32 @@ def clean_mask(
     return mask
 
 
+def keep_subject(prob: np.ndarray, threshold: float = 0.5) -> np.ndarray:
+    """A soft matte with only its subject: whatever is left of the room beside it goes.
+
+    The salient-subject model also keeps objects near a person (a plant pot, the edge of a wardrobe),
+    and the avatar's looks are all drawn from that one cut-out, so they showed them every day. The
+    largest piece stays, with those above or below it (feet split from the legs by a pale floor); a
+    piece mostly to one side of it does not. Soft edges (hair) are kept a few pixels around.
+    """
+    mask = prob >= threshold
+    labels, n = ndimage.label(mask)
+    if n == 0:
+        return prob
+    boxes = ndimage.find_objects(labels)
+    sizes = ndimage.sum(mask, labels, index=np.arange(1, n + 1))
+    main = int(np.argmax(sizes))
+    left, right = boxes[main][1].start, boxes[main][1].stop
+    keep = [
+        i + 1
+        for i, (_, x) in enumerate(boxes)
+        if i == main
+        or (sizes[i] >= 0.002 * sizes[main] and min(x.stop, right) - max(x.start, left) >= 0.8 * (x.stop - x.start))
+    ]
+    near = ndimage.binary_dilation(np.isin(labels, keep), iterations=max(2, round(max(prob.shape) * 0.01)))
+    return np.where(near, prob, 0)
+
+
 def thin_border_structures(mask: np.ndarray, radius: int) -> np.ndarray:
     """Thin parts of ``mask`` (narrower than ~2·``radius``+1 px) that run into the image border.
 

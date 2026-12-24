@@ -3,7 +3,8 @@ import type { LiveOffer } from './liveCatalog';
 export const shopBrands = ['Zara', 'Bershka', 'Pull&Bear', 'Mango', 'Nike', 'Adidas'] as const;
 export type ShopBrand = typeof shopBrands[number];
 export type OfferCondition = 'new' | 'tagged' | 'used' | 'unknown';
-export type BrandSource = { brand: ShopBrand; resale: boolean };
+/** `retail`: a brand with no open shop of its own, sold new by the multi-brand shops below. */
+export type BrandSource = { brand: ShopBrand; resale: boolean; retail?: undefined } | { brand: RetailBrand; retail: true };
 
 export function isShopBrand(value?: string): value is ShopBrand {
   return shopBrands.some(brand => value === brand);
@@ -35,7 +36,57 @@ export function offerCondition(shopId: string, seller: string, title: string, ra
   return tagged.includes(id) ? 'unknown' : 'new';
 }
 
-export function brandSearch(query: string, { brand, resale }: BrandSource) {
+// Established multi-brand shops that ship to Spain: Base, Stateside, WOW Concept, Ulanka, Zacaris, Foot District,
+// Kaotiko, Noirfonce, Overkill, SNS and Urban Jungle. Their stock is new; they are not the brands' own sites.
+const multibrand = ['89390874958', '88153456987', '69925929207', '66138308872', '70983254050', '92981166458', '63159959727', '9331060', '63155142847', '93990551893', '82476794203'];
+/** Brands found new there on 2026-12-24, and how their products are titled. */
+export const retailBrands = {
+  "ASICS": /asics/i,
+  "Birkenstock": /birkenstock/i,
+  "Calvin Klein": /calvin klein|\bck\b/i,
+  "Carhartt WIP": /carhartt/i,
+  "Columbia": /columbia/i,
+  "Converse": /converse|chuck (70|taylor)/i,
+  "Crocs": /\bcrocs?\b/i,
+  "Fila": /\bfila\b/i,
+  "Fred Perry": /fred perry/i,
+  "Gant": /\bgant\b/i,
+  "Hoka": /\bhoka\b/i,
+  "Hugo Boss": /\b(hugo|boss)\b/i,
+  "Joma": /\bjoma\b/i,
+  "Lacoste": /lacoste/i,
+  "Lee": /\blee\b/i,
+  "Levi's": /\blevi'?s\b/i,
+  "Merrell": /merrell/i,
+  "Munich": /\bmunich\b/i,
+  "On": /\bon (running|cloud)|\bcloud(monster|surfer|nova|tilt|flow|\b)/i,
+  "Patagonia": /patagonia/i,
+  "Pepe Jeans": /pepe jeans/i,
+  "Puma": /\bpuma\b/i,
+  "Ralph Lauren": /ralph lauren/i,
+  "Salomon": /salomon/i,
+  "Superdry": /superdry/i,
+  "The North Face": /north face|\btnf\b/i,
+  "Timberland": /timberland/i,
+  "Tommy Hilfiger": /\btommy\b/i,
+  "Under Armour": /under armou?r|\bua\b/i,
+  "Veja": /\bveja\b/i,
+} as const;
+export type RetailBrand = keyof typeof retailBrands;
+export const isRetailBrand = (value?: string): value is RetailBrand => !!value && Object.hasOwn(retailBrands, value);
+
+function retailSearch(query: string, brand: RetailBrand) {
+  const name = retailBrands[brand];
+  return {
+    query: [brand, query.replace(name, '').replace(brand, '').trim()].filter(Boolean).join(' '),
+    shops: multibrand.map(gid),
+    matches: (offer: LiveOffer) => multibrand.some(id => gid(id) === offer.shopId) && name.test(offer.title) && offer.condition === 'new',
+  };
+}
+
+export function brandSearch(query: string, source: BrandSource) {
+  if (source.retail) return retailSearch(query, source.brand);
+  const { brand, resale } = source;
   const needTags = !resale && brand !== 'Nike' && brand !== 'Adidas';
   const sellers = resale ? [vintage] : needTags ? tagged : sports;
   const terms = query.replace(pattern(brand), '').trim();

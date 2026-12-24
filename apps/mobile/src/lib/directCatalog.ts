@@ -3,6 +3,7 @@ import type { LiveOffer, Selection } from './liveCatalog';
 import { pattern, type ShopBrand } from './shopBrands';
 
 // Tokenless Shopify Storefront API. Neither the destination nor seller identity comes from user input.
+// `own`: the brand's shop itself (everything in it is the brand's, and new).
 const stores = {
   beyond: { host: 'beyondbrands.shop', api: 'beyondbrands.shop', id: '94792384812' },
   orarua: { host: 'orarua.com', api: 'orarua.com', id: '55613030728' },
@@ -12,9 +13,22 @@ const stores = {
   base: { host: 'base.net', api: 'deportes-base.myshopify.com', id: '89390874958' },
   stateside: { host: 'stateside.es', api: 'stateside-es.myshopify.com', id: '88153456987' },
   wow: { host: 'wowconcept.com', api: 'wowconcept.myshopify.com', id: '69925929207' },
+  bimani: { host: 'bimani.com', api: 'bimani.com', id: '63922798831', own: true },
+  eastpak: { host: 'eu.eastpak.com', api: 'eu.eastpak.com', id: '75999117531', own: true },
+  kelme: { host: 'kelme.com', api: 'kelme.com', id: '93625909512', own: true },
+  kipling: { host: 'eu.kipling.com', api: 'eu.kipling.com', id: '93036871982', own: true },
+  levante: { host: 'tienda.levanteud.com', api: 'tienda.levanteud.com', id: '91424325907', own: true },
+  merkal: { host: 'merkal.com', api: 'merkal.com', id: '93817274691', own: true },
+  motel: { host: 'www.motelrocks.com', api: 'www.motelrocks.com', id: '14443082', own: true },
+  napapijri: { host: 'www.napapijri.com', api: 'www.napapijri.com', id: '75062706427', own: true },
+  twinset: { host: 'www.twinset.com', api: 'www.twinset.com', id: '95379980572', own: true },
 };
 export type Merchant = keyof typeof stores;
-export type DirectSource = { store: Merchant; brand: ShopBrand; resale: boolean };
+/** `brand`: which brand to read from a shop that sells several; none for the brand's own shop. */
+export type DirectSource = { store: Merchant; brand?: ShopBrand; resale: boolean };
+const isOwn = (store: Merchant) => 'own' in stores[store];
+/** Own shops are read in Spanish, where they have it: titles, sizes and search follow the language. */
+const spoken = (store: Merchant, query: string) => isOwn(store) ? query.replace('country:ES', 'country:ES, language:ES') : query;
 
 const shop = 'shop { id name primaryDomain { host } }';
 const fields = 'id vendor title description onlineStoreUrl availableForSale options { name values }';
@@ -48,7 +62,7 @@ async function request(store: Merchant, query: string, variables: RecordValue, s
   const { api, id, host } = stores[store];
   const result = await publicPost('https://' + api + '/api/2026-07/graphql.json', signal, {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query, variables }),
+    body: JSON.stringify({ query: spoken(store, query), variables }),
   });
   const data = object(result.data);
   const seller = object(data.shop);
@@ -66,6 +80,7 @@ const categories: Record<string, [string, string]> = {
 };
 
 function terms(query: string, { brand, store, resale }: DirectSource) {
+  if (!brand) return query.trim();
   const extra = query.replace(pattern(brand), '').trim().toLowerCase();
   const words = extra.match(/[\p{L}\p{N}]+/gu) ?? [];
   if (store === 'rewear') return [brand, ...words].join(' ');
@@ -86,6 +101,7 @@ function matches(value: string, brand: ShopBrand) {
 }
 
 function conditionFor(p: RecordValue, { store, brand, resale }: DirectSource) {
+  if (!brand) return isOwn(store) && !resale ? 'new' : undefined;
   const description = text(p.description);
   const vendor = text(p.vendor);
   if (store === 'secondLife') {
@@ -116,6 +132,10 @@ function conditionFor(p: RecordValue, { store, brand, resale }: DirectSource) {
   if (brand === 'Nike' && /^nike$/i.test(vendor) || brand === 'Adidas' && /^adidas(?: originals| performance)?$/i.test(vendor)) return 'new';
 }
 
+/** A product page of the shop, in any of its languages (/es-es/products/…). */
+const onSite = (url: string, host: string) => url.startsWith(`https://${host}/`) &&
+  /^(?:[a-z]{2}(?:-[a-z]{2})?\/)?products\/./.test(url.slice(`https://${host}/`.length));
+
 function parse(p: RecordValue, seller: RecordValue, source: DirectSource): LiveOffer | undefined {
   const v = object(p.variant);
   const price = object(v.price);
@@ -129,7 +149,7 @@ function parse(p: RecordValue, seller: RecordValue, source: DirectSource): LiveO
   const variantId = text(v.id);
   if (!condition || !text(p.title) || !/^gid:\/\/shopify\/Product\/\d+$/.test(productId) ||
       !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variantId) || typeof v.availableForSale !== 'boolean' ||
-      typeof p.availableForSale !== 'boolean' || !url.startsWith('https://' + stores[source.store].host + '/products/') ||
+      typeof p.availableForSale !== 'boolean' || !onSite(url, stores[source.store].host) ||
       /[\s\\?#]/.test(url) || !/^https:\/\/cdn\.shopify\.com\/[^\s\\]+$/.test(image) ||
       price.currencyCode !== currency || !/^\d+(?:\.\d{1,2})?$/.test(amount) || !Number.isSafeInteger(cents) || cents <= 0) return;
   const selected = rows(v.selectedOptions).map(o => ({ name: text(o.name), label: text(o.value) }));
@@ -137,7 +157,7 @@ function parse(p: RecordValue, seller: RecordValue, source: DirectSource): LiveO
   const options = rows(p.options).map(o => ({
     name: text(o.name),
     values: Array.isArray(o.values) ? o.values.map(text).filter(Boolean).map(label => ({ label, disabled: false })) : [],
-  })).filter(o => o.name && o.values.length && !/^brand$/i.test(o.name) &&
+  })).filter(o => o.name && o.values.length && !/^(?:brand$|_)/i.test(o.name) &&
     !(o.name === 'Title' && o.values.length === 1 && o.values[0].label === 'Default Title'));
   const declaredSize = source.store === 'secondLife'
     ? text(p.description).match(/Angegebene Größe:\s*((?:(?:UK|EU|US) )?(?:\d{1,2}|X{0,3}[SL]|M)(?:\/\d{1,2})?)(?=\s|$)/i)?.[1] : undefined;
@@ -149,7 +169,7 @@ function parse(p: RecordValue, seller: RecordValue, source: DirectSource): LiveO
 }
 
 export async function searchDirect(query: string, source: DirectSource, after: string | undefined, signal: AbortSignal) {
-  const { data, seller } = await request(source.store, source.store === 'rewear' ? search : products,
+  const { data, seller } = await request(source.store, source.store === 'rewear' || isOwn(source.store) ? search : products,
     { query: terms(query, source), after }, signal);
   const result = object(data.products);
   const info = object(result.pageInfo);

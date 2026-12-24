@@ -216,13 +216,18 @@ Objetivo del encargo: la foto de estudio en menos de 5 s. Lo que cambia (medidas
 [evidence/foto-estudio-5s-2026-11-29.md](evidence/foto-estudio-5s-2026-11-29.md) y, para la calidad de la
 foto final, [evidence/foto-estudio-calidad-2026-11-29.md](evidence/foto-estudio-calidad-2026-11-29.md)):
 
+0. **Desde que se elige la foto** (24/12/2026): en iOS 17 o posterior la app empieza al tocar cada foto en el
+   selector, o al hacerla con la cámara, sin esperar a «Listo». Quitar la foto o cancelar anula el trabajo y borra
+   sus archivos (`DELETE /v1/imports/:jobId`). La primera foto de estudio llega en `preview` del trabajo de
+   importación, antes de que termine el recorte.
 1. **En el iPhone, al instante**: la app recorta la prenda con Vision (iOS 17+, en el teléfono) y la
    muestra en el armario mientras sube la foto. Es una vista previa local, no la foto de estudio.
 2. **Al llegar la foto (importación de una prenda por foto)**, en paralelo:
    - el modelo de visión y lenguaje nombra la prenda con una pregunta corta sobre una copia pequeña
      (`/v1/identify` con `photo: true`, ~1 s);
-   - FLUX.2 klein dibuja la foto de estudio con el prompt de estudio para ese nombre a **576×720, 2 pasos,
-     referencia de 0,4 MP y sin rellenar el prompt a 512 tokens** (~6 s con la GPU libre);
+   - FLUX.2 klein dibuja la foto de estudio con el prompt de estudio para ese nombre, **sin sus palabras de
+     color**, a **448×560, 2 pasos, referencia de 0,15 MP y sin rellenar el prompt a 512 tokens** (~3,3 s con la
+     GPU libre; hasta el 24/12/2026, 576×720 y 0,4 MP, ~6 s: [medidas](evidence/velocidad-2026-12-24.md));
    - el servicio de visión recorta la prenda y la clasifica.
    La foto se guarda ampliada ×2 como **vista previa** (`preview` en la API) y la app la etiqueta así.
    Se recorta con el mismo modelo que la foto final (BiRefNet lite en el servicio de visión: `/v1/matte`

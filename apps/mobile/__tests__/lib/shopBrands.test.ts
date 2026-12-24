@@ -1,5 +1,6 @@
 import type { LiveOffer } from '@/lib/liveCatalog';
-import { brandIn, brandSearch, offerCondition, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
+import { brandIn, brandSearch, isRetailBrand, isShopBrand, offerCondition, retailBrands, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
+import { liveStores, storefronts } from '@/lib/storefronts';
 
 const offer = (variantId: string, condition: LiveOffer['condition'], title = 'Abrigo Zara') =>
   ({ variantId, condition, title, shopId: 'gid://shopify/Shop/93162373446' } as LiveOffer);
@@ -43,4 +44,21 @@ it('preserves explicit title sizes without mistaking product codes or prices for
   expect(sizeInTitle(offer('b', 'tagged', 'Mango Jeans UK 8'))).toBe('UK 8');
   expect(sizeInTitle(offer('c', 'tagged', 'Zara Coat - Size 13-14 - New with Tags'))).toBe('13-14');
   expect(sizeInTitle(offer('d', 'tagged', 'Zara Z1975'))).toBeUndefined();
+});
+
+it('finds a brand without an open shop in multi-brand shops, new and by its name', () => {
+  const puma = brandSearch('zapatillas puma', { brand: 'Puma', retail: true });
+  expect(puma.query).toBe('Puma zapatillas');
+  expect(brandSearch('Puma', { brand: 'Puma', retail: true }).query).toBe('Puma');
+  const offer = { shopId: puma.shops[0], title: 'Zapatillas Puma Speedcat', condition: 'new' } as LiveOffer;
+  expect(puma.matches(offer)).toBe(true);
+  expect(puma.matches({ ...offer, title: 'Zapatillas Vans Old Skool' })).toBe(false);
+  expect(puma.matches({ ...offer, condition: 'unknown' })).toBe(false);
+  expect(puma.matches({ ...offer, shopId: 'gid://shopify/Shop/1' })).toBe(false);
+  // Short names do not match inside a sentence.
+  expect(retailBrands.On.test('Camiseta on sale')).toBe(false);
+  expect(retailBrands.On.test('On Cloudmonster 2')).toBe(true);
+  // One way into each brand.
+  expect(Object.keys(retailBrands).filter(b => isShopBrand(b) || Object.hasOwn(liveStores, b))).toEqual([]);
+  expect(Object.keys(retailBrands).every(b => isRetailBrand(b) && Object.hasOwn(storefronts, b))).toBe(true);
 });

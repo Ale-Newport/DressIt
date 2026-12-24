@@ -6,8 +6,8 @@ import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Divider, Icon, type IconName, IconButton, ListRow, Text, useToast } from '@/components/ui';
-import { pickFromLibrary } from '@/lib/media';
-import { startPhotoImport } from '@/state/quickImport';
+import { pickFromLibrary, pickLive } from '@/lib/media';
+import { startPhotoDrafts, startPhotoImport } from '@/state/quickImport';
 import { radius, space, useTheme } from '@/theme';
 
 /** Opens "Añadir" (the `/add` sheet) from the toolbar "+", empty states and deep links. */
@@ -35,8 +35,8 @@ const SECONDARY: Secondary[] = [
 
 /**
  * Every way to add something, with the two that matter most (camera and photos) as large targets:
- * two taps from Hoy or Armario to a photo of a garment. Photos picked from the library start
- * uploading at once and appear in the wardrobe while they are processed; nothing else to confirm.
+ * two taps from Hoy or Armario to a photo of a garment. Photos picked from the library start being
+ * transformed as they are tapped and appear in the wardrobe once chosen; nothing else to confirm.
  * Rendered by the `/add` route as a native form sheet sized to its content.
  */
 export function QuickAddContent() {
@@ -56,9 +56,13 @@ export function QuickAddContent() {
   const fromLibrary = async () => {
     setBusy(true);
     try {
-      const res = await pickFromLibrary({ multiple: true, limit: 60 });
-      if (res.status === 'ok') {
-        startPhotoImport(res.uris);
+      const unreadable = () => toast.show({ message: t('add.pickError'), tone: 'error' });
+      let picked = await pickLive(startPhotoDrafts({ onUnreadable: unreadable }), { limit: 60, cancelLabel: tc('actions.cancel'), doneLabel: t('quickAdd.pickDone') });
+      if (picked === null) {
+        const res = await pickFromLibrary({ multiple: true, limit: 60 });
+        picked = res.status === 'ok' ? startPhotoImport(res.uris).length : 0;
+      }
+      if (picked) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         then(() => router.navigate('/armario'));
       }

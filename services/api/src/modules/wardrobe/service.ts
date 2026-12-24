@@ -32,6 +32,7 @@ export function garmentSelect(trx: Tx) {
     .select([
       'pi.id as img_id',
       'pi.kind as img_kind',
+      'pi.mime as img_mime',
       'pi.generated_by as img_generated_by',
       'pi.width as img_width',
       'pi.height as img_height',

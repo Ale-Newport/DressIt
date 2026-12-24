@@ -171,9 +171,19 @@ function predictedFrom(item: VisionItem) {
   };
 }
 
+const cancelled = (ctx: AppContext, job: ImageAnalysisJob): Promise<boolean> =>
+  withUser(ctx.db, job.userId, async (trx) => (await trx.selectFrom('import_jobs').select('status').where('id', '=', job.importJobId).executeTakeFirst())?.status === 'cancelled');
+
+/** The import's first studio photo, for the app to show before the garment exists; null takes it back. */
+async function showFirst(ctx: AppContext, job: ImageAnalysisJob, preview: { imageId: string; name: string } | null): Promise<void> {
+  await withUser(ctx.db, job.userId, (trx) =>
+    trx.updateTable('import_jobs').set({ input: sql`input || ${JSON.stringify({ preview })}::jsonb` }).where('id', '=', job.importJobId).execute(),
+  ).catch(() => undefined);
+}
+
 export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJob, attempt: AttemptInfo = { attempt: 1, isLastAttempt: true }): Promise<void> {
   const loaded = await withUser(ctx.db, job.userId, async (trx) => {
-    const row = await trx.selectFrom('import_jobs').selectAll().where('id', '=', job.importJobId).executeTakeFirst();
+    const row = await trx.selectFrom('import_jobs').selectAll().where('id', '=', job.importJobId).forUpdate().executeTakeFirst();
     if (!row) return null;
     if (row.status === 'completed' || row.status === 'cancelled' || row.status === 'needs_review') return 'done' as const;
     await trx.updateTable('import_jobs').set({ status: 'processing', attempts: row.attempts + 1 }).where('id', '=', row.id).execute();
@@ -200,6 +210,9 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
         const analysisP = ctx.vision.analyze(body, mime, 'single', 1);
         analysisP.catch(() => undefined); // awaited below; not an unhandled rejection meanwhile
         express = await expressStudio(ctx, job.userId, body, imageId).catch(() => null);
+        // Shown at once (ImportJobDto.preview): cutting the garment out takes the CPU 5-15 s more.
+        if (express) await showFirst(ctx, job, { imageId: express.imageId, name: express.name.nameEs });
+        else if (await cancelled(ctx, job)) return; // its photo is gone: nothing to look for
         let analysis: VisionAnalysis | undefined;
         if (express) {
           analysis = await analysisP;
@@ -210,7 +223,10 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
           if (!sameKind(analysis.items[0]?.category, express.name.category)) {
             const recut = await cutOutNamed(ctx, body, mime, express.name.category).catch(() => null);
             if (recut) analysis = recut;
-            else express = null;
+            else {
+              express = null;
+              await showFirst(ctx, job, null);
+            }
           }
         }
         if (express && analysis) {
@@ -232,6 +248,9 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
       }
       const imageCatalogJobs = await withUser(ctx.db, job.userId, async (trx) => {
         const created: Array<{ id: string; quality: 'standard' | 'max' }> = [];
+        // Taken back meanwhile (cancelImport): locked, so it cannot be while its garments are written.
+        const live = await trx.selectFrom('import_jobs').select('status').where('id', '=', job.importJobId).forUpdate().executeTakeFirst();
+        if (!live || live.status === 'cancelled') return null;
         // Idempotency: a retried job must not duplicate detections (nor their catalogue photos) for the same image.
         await trx
           .deleteFrom('catalog_photo_jobs')
@@ -289,6 +308,7 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
         await trx.updateTable('import_jobs').set({ processed }).where('id', '=', job.importJobId).execute();
         return created;
       });
+      if (!imageCatalogJobs) return;
       for (const { id, quality } of imageCatalogJobs) await ctx.queue.enqueueCatalogPhoto({ catalogPhotoId: id, userId: job.userId, quality }); // after commit
     }
     await withUser(ctx.db, job.userId, (trx) =>
@@ -300,6 +320,7 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
           completed_at: input.attachGarmentId || detections === 0 ? new Date() : null,
         })
         .where('id', '=', job.importJobId)
+        .where('status', '!=', 'cancelled')
         .execute(),
     );
     businessEvents.inc({ event: 'photo_import', outcome: detections ? 'ok' : 'empty' });
@@ -313,6 +334,7 @@ export async function processImageAnalysis(ctx: AppContext, job: ImageAnalysisJo
         .updateTable('import_jobs')
         .set({ status: final ? 'failed' : 'queued', error: e instanceof AppError ? e.message : 'Error procesando las fotos.' })
         .where('id', '=', job.importJobId)
+        .where('status', '!=', 'cancelled')
         .execute(),
     );
     businessEvents.inc({ event: 'photo_import', outcome: final ? 'failed' : 'retry' });

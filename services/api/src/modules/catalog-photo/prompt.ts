@@ -536,6 +536,28 @@ export function flatClaimsOut(description: string): string {
     .replace(/\s{2,}/g, ' ');
 }
 
+const COLOUR = [
+  '(?:(?:very |extra )?(?:light|dark|pale|deep|bright|pastel|dusty|washed|faded|neon|electric|royal|navy|sky|baby|ice|steel|petrol|midnight|forest|olive|army|bottle|emerald|sage|mint|lime|apple|mustard|lemon|burnt|brick|wine|blood|hot|rose|off)[ -])*',
+  '(?:black|white|gr[ae]y|blue|navy|red|green|yellow|orange|purple|violet|lilac|lavender|mauve|pink|fuchsia|magenta|brown|beige|cream|ivory|ecru|tan|camel|taupe|sand|stone|nude|khaki|olive|sage|mint|teal|turquoise|aqua|cyan|indigo|burgundy|maroon|wine|bordeaux|coral|salmon|peach|rust|terracotta|mustard|gold|golden|silver|charcoal|anthracite|multicolou?r(?:ed)?|two-tone)',
+].join('');
+// Not in a brand's name: Stone Island, Golden Goose, Blue Banana, Black Diamond, White Fox, White Stuff, Red Wing.
+const COLOURS = new RegExp(`(?<![\\w-])${COLOUR}(?: ?(?:,|/|&|and\\b) ?${COLOUR})*(?![\\w-])(?! (?:island|goose|banana|diamond|fox|stuff|wing)\\b)`, 'gi');
+
+/**
+ * A garment's name without its colours, for the express photo. A quick look at a small copy says "white" of
+ * a beige T-shirt, "light green" of olive sweatpants and "blue" of a navy shirt, and at 2 steps klein paints
+ * the word it reads rather than the photo it sees: without it, 8 of 8 came out closer to the photo's shade
+ * (docs/evidence/velocidad-2026-12-24.md). The final photo keeps its colours: its description is a careful one.
+ */
+export function withoutColours(name: string): string {
+  const left = name
+    .replace(COLOURS, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:\s|,|and\b|with\b)+|(?:\s|,|\band|\bwith|\bin)+$/gi, '')
+    .trim();
+  return left || name;
+}
+
 export function buildStudioPrompt(
   raw: GarmentDescription,
   rawOpts: { multi?: boolean; corrections?: string[]; name?: { name: string; category: string } | null; description?: string | null; partial?: boolean; fixes?: string[]; length?: string | null; topHandle?: boolean | null; detailReference?: boolean; fidelity?: boolean } = {},

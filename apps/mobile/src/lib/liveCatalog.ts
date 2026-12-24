@@ -84,15 +84,16 @@ function parseOffer(product: RecordValue, variant: RecordValue): LiveOffer | nul
   };
 }
 
-export async function searchShop(query: string, shopId: string | undefined, cursor: string | undefined, signal: AbortSignal, source?: BrandSource) {
+/** `seller`: one shop, several, or all of Shop when undefined. */
+export async function searchShop(query: string, seller: string | string[] | undefined, cursor: string | undefined, signal: AbortSignal, source?: BrandSource) {
   const brand = source && brandSearch(query, source);
-  const shops = brand?.shops ?? (shopId ? [shopId] : undefined);
+  const shops = brand?.shops ?? (typeof seller === 'string' ? [seller] : seller);
   const data = await call('search_catalog', {
     query: brand?.query ?? query, pagination: { limit: 10, cursor }, ...(shops && { filters: { shops } }),
   }, signal);
   if (!Array.isArray(data.products)) throw new Error('Invalid Shop page');
   const offers = rows(data.products).flatMap(p => rows(p.variants).map(v => parseOffer(p, v)))
-    .filter((o): o is LiveOffer => !!o?.available && (!shopId || o.shopId === shopId) && (!brand || brand.matches(o)));
+    .filter((o): o is LiveOffer => !!o?.available && (!shops || shops.includes(o.shopId)) && (!brand || brand.matches(o)));
   const pagination = object(data.pagination);
   const next = text(pagination.cursor);
   return {

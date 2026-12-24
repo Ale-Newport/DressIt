@@ -4,9 +4,11 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Card, Chip, EmptyState, Icon, OfflineBanner, Text, TextField } from '@/components/ui';
-import { isShopBrand } from '@/lib/shopBrands';
+import { isRetailBrand, isShopBrand } from '@/lib/shopBrands';
 import { directory, liveStores } from '@/lib/storefronts';
 import { space, useTheme } from '@/theme';
+
+const inApp = (store: string) => isShopBrand(store) || isRetailBrand(store) || Object.hasOwn(liveStores, store);
 
 export default function StoresScreen() {
   const { t } = useTranslation('shop');
@@ -16,7 +18,7 @@ export default function StoresScreen() {
   const [mode, setMode] = useState(tab === 'selection' ? 'selection' : 'all');
   const featured = mode === 'selection';
   const [query, setQuery] = useState('');
-  const entries = useMemo(() => directory(query, featured).filter(item => mode !== 'live' || liveStores[item.store] || isShopBrand(item.store)), [query, featured, mode]);
+  const entries = useMemo(() => directory(query, featured).filter(item => mode !== 'live' || inApp(item.store)), [query, featured, mode]);
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <OfflineBanner />
@@ -37,13 +39,13 @@ export default function StoresScreen() {
         ListHeaderComponent={<Text variant="small" tone="muted">{t('stores.hint')}</Text>}
         ListEmptyComponent={<EmptyState icon="search" title={t('stores.empty')} actionLabel={t('stores.reset')} onAction={() => setQuery('')} />}
         renderItem={({ item }) => (
-          <Card style={styles.row} onPress={() => !featured && (liveStores[item.store] || isShopBrand(item.store))
+          <Card style={styles.row} onPress={() => !featured && inApp(item.store)
             ? router.push({ pathname: '/shop/live', params: { store: item.store } })
             : router.push({ pathname: '/import/browser', params: { url: item.url } })}
             testID={`store-${item.store}`}>
             <View style={styles.label}>
               <Text variant="subheading">{featured ? item.title : item.store}</Text>
-              <Text variant="small" tone="muted">{featured ? item.store : isShopBrand(item.store) ? t('live.resellers') : liveStores[item.store] ? t('live.native') : item.title}{item.collection ? t('stores.collection') : ''}</Text>
+              <Text variant="small" tone="muted">{featured ? item.store : liveStores[item.store] ? t('live.native') : isShopBrand(item.store) ? t('live.resellers') : isRetailBrand(item.store) ? t('live.multibrand') : item.title}{item.collection ? t('stores.collection') : ''}</Text>
             </View>
             <Icon name="chevron-right" color={colors.inkMuted} size={18} />
           </Card>

@@ -1,6 +1,9 @@
+import { connectedSites, connectedStores, type LiveStore } from './connectedStores';
+
 // Web destinations, also used if native offers are unavailable.
 // A link is never an indexed offer or an affiliate relationship.
 export const storefronts = {
+  ...connectedSites,
   "ATÓMICA MODAS.2023": "https://atomicamodas2023.com/",
   "AZAHARA TOLEDO": "https://azaharaboutique.es/",
   "Algo Bonito": "https://algo-bonito.com/",
@@ -103,7 +106,6 @@ export const storefronts = {
   "Pikolinos": "https://www.pikolinos.com/es-es/",
   "Munich": "https://www.munichsports.com/",
   "Joma": "https://www.joma-sport.com/es_ES/",
-  "Kelme": "https://kelme.com/es/",
   "Hoka": "https://www.hoka.com/es/es/",
   "On": "https://www.on.com/es-es/",
   "Merrell": "https://www.merrell.com/ES/es_ES/",
@@ -113,7 +115,6 @@ export const storefronts = {
   "Crocs": "https://www.crocs.es/",
   "Veja": "https://www.veja-store.com/es_es/",
   "Fila": "https://www.fila.de/",
-  "Champion": "https://www.champion.com/",
   "Wrangler": "https://eu.wrangler.com/es-es/",
   "Lee": "https://eu.lee.com/es-es/",
   "Dockers": "https://es.dockers.com/",
@@ -175,7 +176,8 @@ export const storefronts = {
 
 // Seller IDs verified against search_catalog and get_product for Spain.
 // Each initial query is a category that returned the seller's own offers.
-export const liveStores: Partial<Record<keyof typeof storefronts, { id: string; query: string }>> = {
+export const liveStores: Partial<Record<keyof typeof storefronts, LiveStore>> = {
+  ...connectedStores,
   "ATÓMICA MODAS.2023": { id: "gid://shopify/Shop/75851399510", query: "moda" },
   "AZAHARA TOLEDO": { id: "gid://shopify/Shop/95925240150", query: "abrigos" },
   "Algo Bonito": { id: "gid://shopify/Shop/55644225702", query: "abrigos" },
@@ -227,6 +229,9 @@ export const liveStores: Partial<Record<keyof typeof storefronts, { id: string; 
   "Yamamay": { id: "gid://shopify/Shop/97738621192", query: "ropa" },
   "eseOese": { id: "gid://shopify/Shop/97355891036", query: "moda" },
 };
+
+/** Every shop of the directory in Shop's catalogue: a search with no shop chosen looks in all of them at once. */
+export const connectedIds = Object.values(liveStores).flatMap((store) => store.id ?? []);
 
 export interface StoreLink {
   store: keyof typeof storefronts;

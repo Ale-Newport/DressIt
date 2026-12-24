@@ -76,8 +76,19 @@ it('distinguishes upstream errors and cancellations from empty results', async (
 });
 
 it('uses distinct seller IDs for verified stores', () => {
-  const ids = Object.values(liveStores).map(store => store.id);
+  const stores = Object.values(liveStores);
+  const ids = stores.map(store => store.id ?? store.direct);
   expect(new Set(ids).size).toBe(ids.length);
+  // Each one is read one way: through Shop, or from its own storefront.
+  expect(stores.every(store => !store.id !== !store.direct && store.query)).toBe(true);
   expect(liveStores.Scalpers).toBeDefined();
   expect(liveStores.Zara).toBeUndefined();
+});
+
+it('looks in all the connected shops with one search, and only accepts their offers', async () => {
+  const other = { ...variant, id: 'v9', seller: { ...seller, id: 'gid://shopify/Shop/9', url: 'https://otra.example' }, url: 'https://otra.example/products/polo' };
+  answer({ products: [product, { id: 'p9', variants: [other] }] });
+  const { offers } = await searchShop('polo', [seller.id, 'gid://shopify/Shop/5'], undefined, signal);
+  expect(JSON.parse(mock.mock.calls[0][1].body).params.arguments.catalog.filters).toEqual({ shops: [seller.id, 'gid://shopify/Shop/5'] });
+  expect(offers.map(o => o.variantId)).toEqual(['v1']);
 });

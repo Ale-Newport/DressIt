@@ -158,9 +158,11 @@ describe('main screens render real API data', () => {
     const Live = require('@/app/(app)/shop/live').default;
     const original = globalThis.fetch;
     const requests: string[] = [];
+    const searched: (string[] | undefined)[] = [];
     globalThis.fetch = jest.fn(async (_url, init) => {
       const { name, arguments: { catalog } } = JSON.parse(init.body).params;
       requests.push(name);
+      if (name === 'search_catalog') searched.push(catalog.filters?.shops);
       const size = catalog.selected?.[0]?.label ?? 'S';
       const product = {
         id: 'p1', title: 'Polo con rayas',
@@ -181,7 +183,10 @@ describe('main screens render real API data', () => {
       await screen.findByText(/21,00.*Disponible/);
       await fireEvent.press(screen.getByTestId('option-Size-M'));
       await screen.findByText(/23,45.*Disponible/);
-      expect(requests).toEqual(['search_catalog', 'get_product', 'get_product']);
+      // Nothing chosen: the connected shops in one search, and any other shop in a second one.
+      expect(requests).toEqual(['search_catalog', 'search_catalog', 'get_product', 'get_product']);
+      const { connectedIds } = require('@/lib/storefronts');
+      expect(searched).toEqual([connectedIds, undefined]);
       expect(mockRouter.push).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = original;

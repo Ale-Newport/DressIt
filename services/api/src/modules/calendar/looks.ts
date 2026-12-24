@@ -280,6 +280,10 @@ export async function calendarLooks(ctx: AppContext, trx: Tx, userId: string, fr
   const needsRender = rendererOk && outfitIds.some((id) => !(jobsByOutfit.get(id) ?? []).some((j) => j.status === 'done' || isLive(j, now)));
   const allowance = needsRender ? DAILY_AUTO_RENDERS - (await autoRendersToday(trx, now)) : 0;
   const canAuto = needsRender && allowance > 0;
+  // A garment just added still shows a provisional photo: its look waits for the final one, or it would
+  // wear the wrong details for good (a look is rendered once).
+  const unsettled = canAuto ? await garmentsBeingPhotographed(trx, now) : new Set<string>();
+  const settled = (o: OutfitDto) => !o.items.some((i) => i.garment && unsettled.has(i.garment.id));
 
   const work: CalendarWork = { renders: [], cutouts: [] };
   const renderFor = new Map<string, CalendarLookRenderDto>();
@@ -308,7 +312,7 @@ export async function calendarLooks(ctx: AppContext, trx: Tx, userId: string, fr
         // The render itself (studio background) only once cutting it out has failed: no flash before the cut-out.
         if (!cutting || cutoutFailed.has(render.id)) image = imageRef(ctx.signer, userId, render);
       }
-      if (st.auto) work.renders.push({ outfitId, date });
+      if (st.auto && settled(outfit)) work.renders.push({ outfitId, date });
       const status: CalendarLookRenderDto['status'] = st.active || st.auto || cutting ? 'pending' : image ? 'ready' : st.latest && st.latest.status !== 'done' ? 'failed' : 'none';
       dto = {
         status,
@@ -402,6 +406,18 @@ async function rendererUp(ctx: AppContext): Promise<boolean> {
   return up;
 }
 
+/** Garments whose studio photo is still being made (a job left behind by a restart stops counting). */
+async function garmentsBeingPhotographed(trx: Tx, now: number): Promise<Set<string>> {
+  const rows = await trx
+    .selectFrom('catalog_photo_jobs')
+    .select('garment_id')
+    .where('garment_id', 'is not', null)
+    .where('status', 'in', ['queued', 'searching', 'generating'])
+    .where('created_at', '>', new Date(now - STALE_MS))
+    .execute();
+  return new Set(rows.map((r) => r.garment_id!));
+}
+
 /** Calendar renders queued automatically for this user in the last 24 h. */
 async function autoRendersToday(trx: Tx, now: number): Promise<number> {
   const r = await trx
@@ -448,6 +464,31 @@ export function startCalendarWork(ctx: AppContext, userId: string, work: Calenda
   if (work.renders.length) run(() => scheduleRender(ctx, userId, work.renders));
 }
 
+/** The days whose looks are made ready before anyone opens the calendar: yesterday's wear and the coming week. */
+const AHEAD = { before: 1, after: 7 };
+
+/**
+ * Makes the next look of this user's calendar ahead of time: called when an outfit is planned or worn, when a
+ * look is finished (the next one follows) and when a garment gets its studio photo. Opening the calendar then
+ * finds the looks made, instead of starting the first one. Returns at once; the renders give way on the GPU
+ * to whatever someone is waiting for.
+ */
+export function prepareLooks(ctx: AppContext, userId: string, onError: (e: unknown) => void = () => {}): void {
+  const p = (async () => {
+    const work = await withUser(ctx.db, userId, async (trx) => {
+      const user = await trx.selectFrom('users').select('timezone').where('id', '=', userId).executeTakeFirst();
+      if (!user) return null;
+      const today = todayIn(user.timezone);
+      const [from, to] = [addDays(today, -AHEAD.before), addDays(today, AHEAD.after)];
+      const any = await sql<{ any: boolean }>`select exists (select 1 from outfit_plans where plan_date between ${from}::date and ${to}::date) or exists (select 1 from outfit_usage_history where outfit_id is not null and worn_on between ${from}::date and ${to}::date) as any`.execute(trx);
+      return any.rows[0]?.any ? (await calendarLooks(ctx, trx, userId, from, to)).work : null;
+    });
+    if (work) startCalendarWork(ctx, userId, work, onError);
+  })().catch(onError);
+  tasks.add(p);
+  void p.finally(() => tasks.delete(p));
+}
+
 /** Queues the nearest look without a render, unless one of the user's renders is already queued or running. */
 async function scheduleRender(ctx: AppContext, userId: string, candidates: CalendarWork['renders']) {
   if (scheduling.has(userId)) return;
@@ -484,7 +525,7 @@ async function scheduleRender(ctx: AppContext, userId: string, candidates: Calen
         throw e;
       }
     });
-    if (jobId) await ctx.queue.enqueueGeneration({ generationId: jobId, userId }); // after commit
+    if (jobId) await ctx.queue.enqueueGeneration({ generationId: jobId, userId, background: true }); // after commit
   } finally {
     scheduling.delete(userId);
   }

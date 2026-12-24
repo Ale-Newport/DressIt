@@ -149,6 +149,7 @@ describe('express studio preview (one paid AI call per import in the cloud)', ()
       expressCanvas: { width: 64, height: 80 },
       quickName: async () => ({ name: 'Blue T-shirt', nameEs: 'Camiseta azul', category: 'top', whole: true }),
       generate: async () => ((calls += 1), { image: out, model: 'klein', costCents: 0.9 }),
+      garments: async () => null,
     };
     const withAi = (cfg: Record<string, unknown> = {}) => ({ ...t.ctx, cfg: { ...t.ctx.cfg, EXPRESS_STUDIO: true, CATALOG_STUDIO_PROMPT: 'studio', ...cfg }, catalogPhoto: { ...t.ctx.catalogPhoto, vlm: ai, generators: [ai] } }) as never;
     const mlxCost = async () => asAdmin(async (c) => Number((await c.query(`select coalesce(sum(cost_cents), 0) as c from external_api_usage where user_id = $1 and provider = 'mlx'`, [u.id])).rows[0]!.c));

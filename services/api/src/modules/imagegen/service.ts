@@ -377,9 +377,11 @@ async function runAvatarFast(ctx: AppContext, userId: string, row: NonNullable<J
   // vision-language model checks each one is worn, and one more pass with another seed fixes it.
   let render: Buffer | null = null;
   let missing = Infinity;
+  // The calendar's looks are made ahead of time: they give way to whoever is waiting for theirs.
+  const background = (row.input as { source?: string } | null)?.source === 'calendar';
   for (let n = 0; n < 2 && missing > 0; n++) {
-    const { image } = await mlx.tryon({ person, garments, prompt: buildTryonPrompt(labels), seed: seed + n * 7919 });
-    const worn = await mlx.tryonWorn(image, labels);
+    const { image } = await mlx.tryon({ person, garments, prompt: buildTryonPrompt(labels), seed: seed + n * 7919, background });
+    const worn = await mlx.tryonWorn(image, labels, background);
     const left = worn ? worn.filter((w) => !w).length : 0;
     if (left < missing) {
       render = image;

@@ -115,3 +115,20 @@ it('skips conflicting single-size descriptions in tagged Spanish stock', async (
   const { offers } = await searchDirect('Zara', { ...source, brand: 'Zara', store: 'orarua' }, undefined, signal);
   expect(offers.map(o => o.condition)).toEqual(['tagged']);
 });
+
+it("reads a brand's own shop in Spanish, everything in it new, on any of its language paths", async () => {
+  const own = { id: 'gid://shopify/Shop/75062706427', primaryDomain: { host: 'www.napapijri.com' }, name: 'Napapijri' };
+  const jacket = { ...item, title: 'Chaqueta Rainforest', vendor: 'Napapijri', description: '', onlineStoreUrl: 'https://www.napapijri.com/es-es/products/chaqueta' };
+  page([jacket, { ...jacket, onlineStoreUrl: 'https://www.napapijri.com.evil.example/products/x' }, { ...jacket, onlineStoreUrl: 'https://www.napapijri.com/es-es/pages/products/x' }], 'next', own);
+  const { offers, next } = await searchDirect('chaqueta', { store: 'napapijri', resale: false }, undefined, signal);
+  expect(offers).toHaveLength(1);
+  expect(offers[0]).toMatchObject({ condition: 'new', seller: 'Napapijri', cents: 1699 });
+  expect(next).toBe('next');
+  const sent = JSON.parse(mock.mock.calls[0][1].body);
+  expect(sent.query).toContain('country:ES, language:ES');
+  expect(sent.variables.query).toBe('chaqueta');
+  // A size is checked in the same language, or its options would not match.
+  response({ shop: own, product: jacket });
+  await checkVariant(offers[0], offers[0].selected, signal);
+  expect(JSON.parse(mock.mock.calls[1][1].body).query).toContain('country:ES, language:ES');
+});

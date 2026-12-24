@@ -17,6 +17,8 @@ y las mediciones en [evidence/](evidence/).
 2. **Nada de endpoints privados**, ni evasión de autenticación, CAPTCHAs, medidas anti-bot o
    restricciones contractuales. Ninguna API inventada: cada adaptador se ha escrito contra la
    documentación oficial que se cita.
+   Por eso no se usan herramientas como [reverse-api-engineer](https://github.com/kalil0321/reverse-api-engineer)
+   (valorada el 24/12/2026): graban el tráfico de una web y generan un cliente para sus puntos internos.
 3. **Procedencia explícita**: cada precio y disponibilidad se guarda con su fuente (`feed` para ficheros
    de afiliación, `api` para APIs de producto, `structured_data` para importación por enlace).
 4. **Precios**: nunca se presentan como actuales si superan `PRICE_FRESHNESS_HOURS` (24 h por defecto):

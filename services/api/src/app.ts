@@ -20,6 +20,7 @@ import { TokenService } from './lib/tokens.ts';
 import { BullJobQueue, InlineJobQueue, type JobQueue } from './jobs/queue.ts';
 import { createImageGenerator } from './modules/imagegen/generator.ts';
 import { TryonClient } from './modules/imagegen/tryon.ts';
+import { prepareLooks } from './modules/calendar/looks.ts';
 import { processGeneration } from './modules/imagegen/service.ts';
 import { createCatalogPhotoProviders, processCatalogPhoto, recoverInterruptedJobs } from './modules/catalog-photo/service.ts';
 import { processImageAnalysis } from './modules/imports/photo-pipeline.ts';
@@ -68,8 +69,14 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   };
   if (opts.inlineWorker) {
     await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt), cfg.IMPORT_ANALYSIS_CONCURRENCY);
-    await queue.startGenerationWorker((job, attempt) => processGeneration(ctx, job, attempt));
-    await queue.startCatalogPhotoWorker((job, attempt) => processCatalogPhoto(ctx, job, attempt), cfg.CATALOG_PHOTO_CONCURRENCY);
+    await queue.startGenerationWorker(async (job, attempt) => {
+      await processGeneration(ctx, job, attempt);
+      if (job.background) prepareLooks(ctx, job.userId); // the calendar's next look
+    });
+    await queue.startCatalogPhotoWorker(async (job, attempt) => {
+      await processCatalogPhoto(ctx, job, attempt);
+      prepareLooks(ctx, job.userId); // looks that were waiting for this garment's photo
+    }, cfg.CATALOG_PHOTO_CONCURRENCY);
     // In-memory queue: jobs interrupted by the last stop are lost with it (the test suite starts empty).
     if (queue.mode === 'inline' && cfg.NODE_ENV !== 'test' && !opts.skipRecovery) await recoverInterruptedJobs(ctx).catch(() => undefined);
   }

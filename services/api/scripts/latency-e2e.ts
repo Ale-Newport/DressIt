@@ -92,6 +92,11 @@ for (const id of ids) {
       status = 'import_failed';
       break;
     }
+    // The first studio photo is on the import before the garment is cut out, then on its catalogue photo.
+    if (Number.isNaN(tFirst) && j.preview) {
+      tFirst = performance.now() - t0;
+      firstUrl = j.preview.image.url;
+    }
     const cp = d?.catalogPhoto;
     if (!cp) continue;
     const preview = cp.preview?.url ?? null;

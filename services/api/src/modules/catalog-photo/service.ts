@@ -47,11 +47,11 @@ import { ComfyGenerator, type ImageGenerator } from '../imagegen/generator.ts';
 import { extractFromHtml } from '../retail/extract.ts';
 import type { CatalogCheckResult } from '../vision/client.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
-import { attributesOf, ComfyPackshot, createPackshotGenerators, GenerationError, MlxPackshot, type GarmentAttributes, type GarmentName, type PackshotGenerator, type StudioVerdict } from './generate.ts';
+import { attributesOf, ComfyPackshot, createPackshotGenerators, GenerationError, MlxPackshot, type GarmentAttributes, type GarmentName, type PackshotGenerator, type StudioVerdict, type FoundGarment } from './generate.ts';
 import { GpuArbiter } from './gpu.ts';
 import { fixDarkGarmentTone } from './tone.ts';
 import { judgeMatch, labelWords, mergeCandidates, recognise, textOnLabelMatches, type MergedCandidate, type Recognised } from './matching.ts';
-import { buildPackshotPrompt, buildStudioPrompt, sameKindOfItem, type GarmentDescription } from './prompt.ts';
+import { buildPackshotPrompt, buildStudioPrompt, sameKindOfItem, withoutColours, type GarmentDescription } from './prompt.ts';
 import { CloudVisionWeb, LykdatSearch, SearchError, SerpApiLens, type SearchProvider, type WebCandidate } from './search.ts';
 
 export interface CatalogPhotoProviders {
@@ -65,9 +65,9 @@ export interface CatalogPhotoProviders {
 
 /** How the MLX server and the max-quality ComfyUI take turns on the GPU (gpu.ts). */
 export const GPU_TURNS = {
-  // One call at a time on each: the MLX server works one at a time, and each Qwen photo's time limit then
-  // covers only its own drawing.
-  limit: { mlx: 1, comfy: 1 },
+  // One Qwen photo at a time: its time limit then covers only its own drawing. The MLX server gets every
+  // call at once: it also works one at a time, but it knows which one is awaited most (mlx/turns.py).
+  limit: { comfy: 1 },
   // A standard photo's MLX calls (naming it, the preview, the photo and its checks: about a minute) are not
   // cut by a max-quality photo, which waits at most 2 more minutes for them. The GPU changes hands after
   // 20 s without MLX work: between an attempt and its retry, the vision check runs on the CPU for 10-20 s
@@ -351,8 +351,10 @@ export async function expressStudio(ctx: AppContext, userId: string, photo: Buff
   // Free on the Mac, paid per call in the cloud: counted against the monthly budget like any generation.
   const cost = gen.estimatedCostCents;
   const t0 = Date.now();
+  let web = false;
   const blocked = await withUser(ctx.db, userId, async (trx) => {
     if (!(await consent(trx, 'ai_image_generation'))) return 'no_consent';
+    web = ctx.catalogPhoto.search.some((p) => p.configured) && (await consent(trx, 'visual_search_external'));
     // The preview is this import's studio photo: over the month's allowance the import keeps the cutout.
     if (!(await hasQuota(ctx, trx, 'studioPhoto')).ok) return 'quota';
     return allowance(ctx, trx, 'generation', cost, true);
@@ -367,15 +369,18 @@ export async function expressStudio(ctx: AppContext, userId: string, photo: Buff
   if (!name) return skip(`the quick look named nothing in ${nameMs} ms`);
   if (!CATEGORIES.has(name.category === 'swimwear' ? 'top' : name.category)) return null;
   const desc: GarmentDescription = { category: name.category === 'swimwear' ? 'top' : name.category, subcategory: '', colors: [], pattern: null, materials: [], text: null, brand: null };
-  const prompt = buildStudioPrompt(desc, { name: { name: name.name, category: name.category }, partial: !name.whole, fidelity: true });
+  const prompt = buildStudioPrompt(desc, { name: { name: withoutColours(name.name), category: name.category }, partial: !name.whole, fidelity: true });
   let out;
+  const input = await studioInput(photo, null, false);
   const tEdit = Date.now();
   try {
-    out = await mlx.generate({ photo: await studioInput(photo, null, false), mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...mlx.expressCanvas }, { express: true });
+    out = await mlx.generate({ photo: input, mime: 'image/jpeg', prompt, seed: Math.floor(Math.random() * 2 ** 31), ...mlx.expressCanvas }, { express: true });
   } catch (e) {
     return skip(`the generator failed after ${Date.now() - tEdit} ms (${e instanceof Error ? e.message : String(e)})`);
   }
   const editMs = Date.now() - tEdit;
+  // A web search may find the shop's own photo, and then nothing is drawn: described only if it does not.
+  if (!web && ctx.cfg.CATALOG_PHOTO_AUTO) describeAhead(mlx, sourceImageId, input);
   await recordUsage(ctx, userId, 'mlx', cost).catch(() => undefined);
   const model = `${out.model} · exprés`;
   // Cut out like every studio photo, by the matting model that cuts the final one: a colour flood fill from
@@ -388,8 +393,24 @@ export async function expressStudio(ctx: AppContext, userId: string, photo: Buff
     .then(async (m) => (m.coverage >= 0.01 ? { image: await upscaleStudio(Buffer.from(m.png_base64, 'base64')), ms: Date.now() - tCut } : null))
     .catch(() => null);
   const image = await upscaleStudio(out.image);
-  const imageId = await withUser(ctx.db, userId, (trx) => storeGenerated(ctx, trx, userId, image, 'studio', { model, garmentId: null, parentImageId: sourceImageId }));
+  const imageId = await withUser(ctx.db, userId, (trx) => storeGenerated(ctx, trx, userId, image, 'studio', { model, garmentId: null, parentImageId: sourceImageId, preview: true }));
   return { imageId, name, preview: { imageId, model, ms: Date.now() - t0, generationMs: out.seconds ? Math.round(out.seconds * 1000) : null, nameMs, editMs, name: name.name }, cut };
+}
+
+/**
+ * The full descriptions started before their catalogue-photo job exists, by photo. The final photo waits for
+ * its garment's description (4-20 s on the GPU), which used to start only once the vision service had cut
+ * the garment out and the job had been queued: the GPU stood idle meanwhile. Kept in memory: imports and
+ * catalogue photos run in the same process; anywhere else, the job asks for the description itself.
+ */
+const descriptionsAhead = new Map<string, Promise<FoundGarment[] | null>>();
+const AHEAD_MS = 10 * 60_000;
+
+function describeAhead(mlx: MlxPackshot, sourceImageId: string, photo: Buffer): void {
+  const found = mlx.garments(photo);
+  descriptionsAhead.set(sourceImageId, found);
+  // Never read when the import finds no garment, or an official photo of it.
+  setTimeout(() => descriptionsAhead.get(sourceImageId) === found && descriptionsAhead.delete(sourceImageId), AHEAD_MS).unref();
 }
 
 /** The import's express studio photo goes to the detection's catalogue-photo job, as its preview. */
@@ -416,7 +437,7 @@ async function replacePreview(ctx: AppContext, userId: string, jobId: string, im
   return withUser(ctx.db, userId, async (trx) => {
     const source = await trx.selectFrom('catalog_photo_jobs').select('source_image_id').where('id', '=', jobId).where('status', 'in', [...ACTIVE, 'failed']).executeTakeFirst();
     if (!source) return null; // cancelled or finished meanwhile: nothing to show
-    const imageId = await storeGenerated(ctx, trx, userId, image, 'studio', { model: info.model, garmentId: null, parentImageId: source.source_image_id });
+    const imageId = await storeGenerated(ctx, trx, userId, image, 'studio', { model: info.model, garmentId: null, parentImageId: source.source_image_id, preview: true });
     const job = await trx.selectFrom('catalog_photo_jobs').select(['garment_id', 'generation']).where('id', '=', jobId).where('status', 'in', [...ACTIVE, 'failed']).forUpdate().executeTakeFirst();
     const previous = (job?.generation as GenerationState | null)?.preview ?? null;
     if (!job || (onlyIf && previous?.imageId !== onlyIf)) return previous;
@@ -1254,7 +1275,9 @@ const studio = (k: CatalogCheckResult) => !k.presentation.codes.some((c) => ['ba
 async function describeFully(ctx: AppContext, m: Material): Promise<NonNullable<Material['vlm']> | null> {
   const vlm = localVlm(ctx);
   if (!vlm) return null;
-  const found = await vlm.garments(m.multiInPhoto ? await studioInput(m.photo, null, false) : m.generatorInput);
+  const ahead = descriptionsAhead.get(m.job.source_image_id);
+  descriptionsAhead.delete(m.job.source_image_id);
+  const found = await (ahead ?? vlm.garments(m.multiInPhoto ? await studioInput(m.photo, null, false) : m.generatorInput));
   if (!found?.length) return null;
   const area = (b: [number, number, number, number]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
   const overlap = (a: [number, number, number, number], b: [number, number, number, number]) => {

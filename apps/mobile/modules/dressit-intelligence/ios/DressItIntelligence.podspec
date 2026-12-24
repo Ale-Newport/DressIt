@@ -13,7 +13,7 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   # Newer than the deployment target: weak-linked and guarded with #available at runtime.
   s.weak_frameworks = 'FoundationModels'
-  s.frameworks = 'Vision', 'CoreImage'
+  s.frameworks = 'Vision', 'CoreImage', 'PhotosUI'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'SWIFT_COMPILATION_MODE' => 'wholemodule' }
   s.source_files = '**/*.{h,m,swift}'
 end

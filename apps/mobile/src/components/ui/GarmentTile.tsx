@@ -6,7 +6,7 @@ import { colorHex, colorLabel, statusLabel, subcategoryLabel } from '@/lib/vocab
 import { radius, space, useTheme } from '@/theme';
 
 import { Badge } from './Badge';
-import { CutoutImage } from './CutoutImage';
+import { AiBadge, CutoutImage } from './CutoutImage';
 import { GarmentSilhouette } from './GarmentSilhouette';
 import { Icon } from './Icon';
 import { Text } from './Text';
@@ -48,6 +48,8 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
   const { t } = useTranslation();
   const img = garment.image;
   const label = describeGarment(garment);
+  // The studio state takes the corner of the "IA" label, which goes to the top meanwhile.
+  const aiOnTop = !!garment.studio && garment.status === 'available' && !garment.isDemo && !!img?.generatedBy;
   return (
     <Pressable
       onPress={onPress}
@@ -69,7 +71,7 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
         ]}
       >
         {img ? (
-          <CutoutImage image={img} inset={0.1} compactLabel recyclingKey={garment.id} testID={`${testID ?? `garment-tile-${garment.id}`}-image`} />
+          <CutoutImage image={img} inset={0.1} compactLabel aiLabel={!aiOnTop} recyclingKey={garment.id} testID={`${testID ?? `garment-tile-${garment.id}`}-image`} />
         ) : (
           <GarmentSilhouette
             category={garment.category}
@@ -79,7 +81,7 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
           />
         )}
         <View style={styles.topRow} pointerEvents="none">
-          {garment.isDemo ? <Badge label={t('badges.demo')} tone="inverse" /> : <View />}
+          {garment.isDemo ? <Badge label={t('badges.demo')} tone="inverse" /> : aiOnTop ? <View style={styles.aiOnTop}><AiBadge compact /></View> : <View />}
           {selectionMode ? (
             <View style={[styles.check, { backgroundColor: selected ? colors.accent : colors.surface, borderColor: colors.lineStrong }]}>
               {selected ? <Icon name="check" size={14} color={colors.accentInk} /> : null}
@@ -126,6 +128,7 @@ const styles = StyleSheet.create({
   spinner: { transform: [{ scale: 0.6 }], width: 12, height: 12 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   dimmed: { opacity: 0.7 },
+  aiOnTop: { width: 24, height: 18, marginLeft: -space.sm + 2, marginTop: -space.sm + 2 },
   topRow: { position: 'absolute', top: space.sm, left: space.sm, right: space.sm, flexDirection: 'row', justifyContent: 'space-between' },
   check: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   status: { position: 'absolute', bottom: space.sm, left: space.sm },

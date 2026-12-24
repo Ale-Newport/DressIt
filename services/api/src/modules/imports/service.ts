@@ -110,6 +110,8 @@ export async function jobDto(ctx: AppContext, trx: Tx, userId: string, job: Sele
   const cutouts = cutoutIds.length ? await trx.selectFrom('garment_images').select(['id', 'width', 'height']).where('id', 'in', cutoutIds).execute() : [];
   const byId = new Map(cutouts.map((c) => [c.id, c]));
   const catalog = await summariesForDetections(ctx, trx, userId, dets.map((d) => d.id));
+  const early = dets.length ? null : (job.input as { preview?: { imageId: string; name: string } }).preview;
+  const drawn = early ? await trx.selectFrom('garment_images').selectAll().where('id', '=', early.imageId).executeTakeFirst() : undefined;
   return {
     id: job.id,
     kind: job.kind as ImportJobDto['kind'],
@@ -118,6 +120,7 @@ export async function jobDto(ctx: AppContext, trx: Tx, userId: string, job: Sele
     total: job.total,
     processed: job.processed,
     detections: dets.map((d) => detectionDto(ctx, userId, d, d.cutout_image_id ? byId.get(d.cutout_image_id) : undefined, catalog.get(d.id) ?? null)),
+    preview: early && drawn ? { image: imageRef(ctx.signer, userId, drawn), name: early.name } : null,
     error: job.error,
     createdAt: job.created_at.toISOString(),
     updatedAt: job.updated_at.toISOString(),
@@ -128,6 +131,37 @@ export async function getJob(trx: Tx, id: string) {
   const job = await trx.selectFrom('import_jobs').selectAll().where('id', '=', id).executeTakeFirst();
   if (!job) throw notFound('Importación');
   return job;
+}
+
+/**
+ * An import the user takes back before adding anything (a photo tapped by mistake in the picker, whose
+ * transformation had already started): it stops, and the photo goes with everything made from it. It still
+ * counts for the day's limit. Returns the stored files, to delete once this is committed.
+ */
+export async function cancelImport(trx: Tx, jobId: string): Promise<string[]> {
+  const job = await trx.selectFrom('import_jobs').selectAll().where('id', '=', jobId).where('kind', '=', 'image_analysis').forUpdate().executeTakeFirst();
+  if (!job) throw notFound('Importación');
+  if (job.status === 'cancelled') return [];
+  const added = await trx.selectFrom('import_detections').select('id').where('job_id', '=', jobId).where('state', '=', 'accepted').executeTakeFirst();
+  if (added) throw badRequest('Esta foto ya está en tu armario: bórrala desde la prenda.');
+  await trx.updateTable('import_jobs').set({ status: 'cancelled', error: null, completed_at: new Date() }).where('id', '=', jobId).execute();
+  await trx.deleteFrom('import_detections').where('job_id', '=', jobId).execute();
+  const ids = (job.input as { imageIds?: string[] }).imageIds ?? [];
+  if (!ids.length) return [];
+  // Not a photo that is also a garment's, or part of another import.
+  const mine = await trx
+    .selectFrom('garment_images as i')
+    .select('i.id')
+    .where('i.id', 'in', ids)
+    .where('i.garment_id', 'is', null)
+    .where((eb) => eb.not(eb.exists(eb.selectFrom('import_jobs as j').select('j.id').where('j.id', '!=', jobId).where('j.status', '!=', 'cancelled').where(sql<boolean>`j.input->'imageIds' ? i.id::text`))))
+    .where((eb) => eb.not(eb.exists(eb.selectFrom('garment_images as c').select('c.id').whereRef('c.parent_image_id', '=', 'i.id').where('c.garment_id', 'is not', null))))
+    .execute();
+  if (!mine.length) return [];
+  const own = mine.map((m) => m.id);
+  const files = await trx.selectFrom('garment_images').select(['storage_key', 'thumb_storage_key']).where((eb) => eb.or([eb('id', 'in', own), eb('parent_image_id', 'in', own)])).execute();
+  await trx.deleteFrom('garment_images').where('id', 'in', own).execute(); // its cut-outs and previews go by cascade
+  return files.flatMap((f) => [f.storage_key, f.thumb_storage_key]).filter((k): k is string => !!k);
 }
 
 async function refreshJobStatus(trx: Tx, jobId: string) {

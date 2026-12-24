@@ -141,18 +141,14 @@ describe('visual outfit calendar', () => {
     expect(body.pending).toBe(2);
     expect(body.days[0].planned[0].render).toMatchObject({ status: 'pending', image: null });
     await drainCalendarWork();
-    // One render queued per poll, today's look first.
-    expect(await jobCount(u.id)).toBe(1);
-    const first = await admin((c) => c.query("select outfit_id, method, input->>'source' as source from generation_jobs where user_id = $1", [u.id]));
-    expect(first.rows[0]).toMatchObject({ outfit_id: b, method: 'fast', source: 'calendar' });
-    await t.queue.drain();
-
-    // Next polls: the finished render is cut out, the next look is rendered.
-    for (let i = 0; i < 4 && body.pending > 0; i++) {
-      body = (await looks(u.auth, today, addDays(today, 6))).json();
-      await drainCalendarWork();
+    // Today's look first; when it is finished it is cut out and the next one follows, with nobody asking again.
+    for (let i = 0; i < 4; i++) {
       await t.queue.drain();
+      await drainCalendarWork();
     }
+    const jobs = await admin((c) => c.query("select outfit_id, method, input->>'source' as source from generation_jobs where user_id = $1 order by created_at", [u.id]));
+    expect(jobs.rows).toEqual([b, a].map((outfit_id) => ({ outfit_id, method: 'fast', source: 'calendar' })));
+
     body = (await looks(u.auth, today, addDays(today, 6))).json();
     expect(body.pending).toBe(0);
     const lookA = body.days[2].planned[0].render;
@@ -189,6 +185,61 @@ describe('visual outfit calendar', () => {
     await consent(u.auth, 'avatar', false);
     expect(await admin(async (c) => (await c.query("select count(*)::int as n from garment_images where user_id = $1 and kind = 'avatar_render'", [u.id])).rows[0].n)).toBe(0);
     expect((await looks(u.auth, today, addDays(today, 6))).json()).toMatchObject({ pending: 0, avatar: { ready: false, missing: 'photo' } }); // the photos went with it
+  });
+});
+
+describe('looks made before the calendar is opened', () => {
+  /** A user with an avatar and a garment, and a renderer whose image passes for that garment. */
+  async function dressed() {
+    const u = await registerUser(t);
+    await consent(u.auth, 'avatar');
+    await consent(u.auth, 'ai_image_generation');
+    const up = async (kind: string) => {
+      const m = multipart(await testImage({ r: 220, g: 210, b: 200 }), { kind });
+      return (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...m.headers }, payload: m.payload })).json().imageId as string;
+    };
+    await t.app.inject({ method: 'PUT', url: '/v1/me/avatar', headers: u.auth, payload: { faceImageId: await up('self_face'), bodyImageId: await up('self_body'), attestedSelf: true, attestedAdult: true } });
+    const [top] = await digitise(u.auth, { r: 120, g: 120, b: 120 });
+    await t.queue.drain();
+    await drainCalendarWork();
+    resetCalendarState();
+    catalogState.mlxTryon = await sharp({ create: { width: 320, height: 480, channels: 3, background: { r: 60, g: 60, b: 60 } } }).png().toBuffer();
+    await admin((c) => c.query('update garment_embeddings set embedding = $1::vector where garment_id = $2', [`[${fakeEmbed(catalogState.mlxTryon!).join(',')}]`, top!.id]));
+    return { u, top: top!, today: await todayOf(u.auth), plan: await outfit(u.auth, [['base', top!.id]]) };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) {
+      await drainCalendarWork();
+      await t.queue.drain();
+    }
+  };
+
+  it('planning an outfit renders and cuts out its look: the first visit already shows it', async () => {
+    const { u, today, plan } = await dressed();
+    await t.app.inject({ method: 'POST', url: '/v1/planner', headers: u.auth, payload: { date: addDays(today, 1), outfitId: plan } });
+    await settle();
+    const body = (await looks(u.auth, today, addDays(today, 6), '&render=0')).json();
+    expect(body.pending).toBe(0);
+    expect(body.days[1].planned[0].render).toMatchObject({ status: 'ready', image: { isCutout: true } });
+  });
+
+  it('a look waits for the final photo of a garment just added, and one planned far away for the calendar', async () => {
+    const { u, top, today, plan } = await dressed();
+    await admin((c) => c.query("insert into catalog_photo_jobs (user_id, garment_id, source_image_id, trigger, mode, status) select user_id, id, primary_image_id, 'import', 'auto', 'generating' from garments where id = $1", [top.id]));
+    await t.app.inject({ method: 'POST', url: `/v1/outfits/${plan}/wear`, headers: u.auth, payload: { date: today } });
+    await settle();
+    expect(await jobCount(u.id)).toBe(0);
+    expect((await looks(u.auth, today, today, '&render=0')).json().days[0].worn[0].render).toMatchObject({ status: 'pending', image: null });
+
+    await admin((c) => c.query("update catalog_photo_jobs set status = 'ready' where garment_id = $1", [top.id]));
+    await looks(u.auth, today, today);
+    await settle();
+    expect(await jobCount(u.id)).toBe(1);
+
+    const far = await outfit(u.auth, [['mid', top.id]]);
+    await t.app.inject({ method: 'POST', url: '/v1/planner', headers: u.auth, payload: { date: addDays(today, 20), outfitId: far } });
+    await settle();
+    expect(await jobCount(u.id)).toBe(1);
   });
 });
 

@@ -111,13 +111,18 @@ export async function storeCutout(ctx: AppContext, trx: Tx, userId: string, pare
       phash: await dHash(trimmed.data),
       parent_image_id: parentImageId,
     })
-    .execute();
+    .execute()
+    .catch(async (e) => {
+      // Its photo is gone (an import cancelled meanwhile): nothing made from it stays behind.
+      await deleteUserFiles(ctx, [key, thumbKey]);
+      throw e;
+    });
   return id;
 }
 
 /**
- * Stores an AI-generated image (studio photo: transparent PNG trimmed to the garment; avatar
- * render: JPEG). `generated_by` records the model so the app can label it as generated.
+ * Stores an AI-generated image (studio photo: transparent PNG trimmed to the garment, or a JPEG on its
+ * grey, whole and several times lighter, for a `preview` not cut out yet; avatar render: JPEG). `generated_by` records the model so the app can label it as generated.
  */
 export async function storeGenerated(
   ctx: AppContext,
@@ -125,10 +130,10 @@ export async function storeGenerated(
   userId: string,
   image: Buffer,
   kind: 'studio' | 'avatar_render',
-  opts: { model: string; garmentId?: string | null; parentImageId?: string | null },
+  opts: { model: string; garmentId?: string | null; parentImageId?: string | null; preview?: boolean },
 ): Promise<string> {
   const id = randomUUID();
-  const transparent = kind === 'studio';
+  const transparent = kind === 'studio' && !(opts.preview && (await sharp(image).stats()).isOpaque);
   // Machine-readable "AI-generated" marking in the file itself (EU AI Act art. 50); the app also labels it visibly.
   const exif = { IFD0: { ImageDescription: `AI-generated image (${opts.model}) - DressIt`, Software: 'DressIt' } };
   const out = transparent
@@ -157,7 +162,12 @@ export async function storeGenerated(
       parent_image_id: opts.parentImageId ?? null,
       generated_by: opts.model,
     })
-    .execute();
+    .execute()
+    .catch(async (e) => {
+      // Its photo is gone (an import cancelled meanwhile): nothing made from it stays behind.
+      await deleteUserFiles(ctx, [key, thumbKey]);
+      throw e;
+    });
   return id;
 }
 

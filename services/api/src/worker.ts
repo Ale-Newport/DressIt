@@ -5,6 +5,7 @@ import { BullJobQueue } from './jobs/queue.ts';
 import { processImageAnalysis } from './modules/imports/photo-pipeline.ts';
 import { createImageGenerator } from './modules/imagegen/generator.ts';
 import { TryonClient } from './modules/imagegen/tryon.ts';
+import { prepareLooks } from './modules/calendar/looks.ts';
 import { processGeneration } from './modules/imagegen/service.ts';
 import { createCatalogPhotoProviders, processCatalogPhoto } from './modules/catalog-photo/service.ts';
 import { VisionClient } from './modules/vision/client.ts';
@@ -34,8 +35,14 @@ const ctx: AppContext = {
   catalogPhoto: createCatalogPhotoProviders(cfg, imagegen),
 };
 await queue.startWorker((job, attempt) => processImageAnalysis(ctx, job, attempt));
-await queue.startGenerationWorker((job, attempt) => processGeneration(ctx, job, attempt));
-await queue.startCatalogPhotoWorker((job, attempt) => processCatalogPhoto(ctx, job, attempt), cfg.CATALOG_PHOTO_CONCURRENCY);
+await queue.startGenerationWorker(async (job, attempt) => {
+  await processGeneration(ctx, job, attempt);
+  if (job.background) prepareLooks(ctx, job.userId); // the calendar's next look
+});
+await queue.startCatalogPhotoWorker(async (job, attempt) => {
+  await processCatalogPhoto(ctx, job, attempt);
+  prepareLooks(ctx, job.userId); // looks that were waiting for this garment's photo
+}, cfg.CATALOG_PHOTO_CONCURRENCY);
 console.log('Worker de DressIt escuchando las colas image-analysis, image-generation y catalog-photo');
 const stop = async () => {
   await queue.close();

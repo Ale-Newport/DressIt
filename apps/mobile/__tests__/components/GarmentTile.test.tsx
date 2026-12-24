@@ -21,6 +21,15 @@ describe('GarmentTile', () => {
     expect(screen.queryByTestId('garment-tile-g1-placeholder')).toBeNull();
   });
 
+  it('labels an AI picture once, also while its studio photo is a preview', async () => {
+    const image = { id: 'img1', url: 'https://x/full', thumbUrl: 'https://x/thumb', width: 10, height: 10, isCutout: true, license: 'user_owned' as const, attribution: null, generatedBy: 'FLUX' };
+    const { rerender } = await render(<GarmentTile garment={garment({ image, studio: 'preview' })} />);
+    expect(screen.getByTestId('garment-tile-g1-studio')).toBeOnTheScreen();
+    expect(screen.getAllByLabelText('Imagen generada con IA')).toHaveLength(1);
+    await rerender(<GarmentTile garment={garment({ image })} />);
+    expect(screen.getAllByLabelText('Imagen generada con IA')).toHaveLength(1);
+  });
+
   it('picks a silhouette shape per category', () => {
     expect(silhouetteShapeFor('top', 'camisa')).toBe('shirt');
     expect(silhouetteShapeFor('bottom', 'falda')).toBe('skirt');

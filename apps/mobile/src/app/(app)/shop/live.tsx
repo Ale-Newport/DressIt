@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { BrandLinks, ConditionFilter, firstQuery, LiveStatus, OfferCard, OfferDetails, useShopResults } from '@/components/shop/LiveCatalog';
 import { Button, Chip, OfflineBanner, Text, TextField } from '@/components/ui';
 import type { LiveOffer } from '@/lib/liveCatalog';
-import { brandIn, isShopBrand } from '@/lib/shopBrands';
+import { brandIn, isRetailBrand, isShopBrand } from '@/lib/shopBrands';
 import { liveStores, storefronts } from '@/lib/storefronts';
 import { space, useTheme } from '@/theme';
 
@@ -17,15 +17,16 @@ export default function LiveScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ store?: string }>();
-  const store = params.store && (isShopBrand(params.store) || Object.hasOwn(liveStores, params.store)) ? params.store as keyof typeof storefronts : undefined;
+  const store = params.store && (isShopBrand(params.store) || isRetailBrand(params.store) || Object.hasOwn(liveStores, params.store)) ? params.store as keyof typeof storefronts : undefined;
   const shop = store ? liveStores[store] : undefined;
-  const initial = isShopBrand(store) ? store : shop?.query ?? firstQuery;
+  const retail = !shop && isRetailBrand(store) ? store : undefined;
+  const initial = isShopBrand(store) ? store : retail ?? shop?.query ?? firstQuery;
   const [input, setInput] = useState('');
   const [query, setQuery] = useState(initial);
   const [selected, select] = useState<LiveOffer>();
-  const brand = isShopBrand(store) ? store : shop ? undefined : brandIn(query);
+  const brand = isShopBrand(store) ? store : shop || retail ? undefined : brandIn(query);
   const destination = store ?? brand;
-  const results = useShopResults(query, shop?.id, brand);
+  const results = useShopResults(query, { shop, brand, retail });
   function submit(value: string) {
     Keyboard.dismiss();
     setInput(value.trim());
@@ -59,7 +60,7 @@ export default function LiveScreen() {
           onPress={() => destination ? router.push({ pathname: '/import/browser', params: { url: storefronts[destination] } }) : router.push('/shop/stores')}
           testID="live-fallback" />
       </View>
-      <Text variant="caption" tone="muted">{brand ? t('live.independent', { brand, count: results.offers.length }) : t('live.results', { query })}</Text>
+      <Text variant="caption" tone="muted">{brand ? t('live.independent', { brand, count: results.offers.length }) : retail ? t('live.retail', { brand: retail }) : t('live.results', { query })}</Text>
       <FlatList key={query + String(results.newOnly)} data={results.offers} keyExtractor={item => item.variantId} numColumns={2}
         initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}

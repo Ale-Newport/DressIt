@@ -21,6 +21,8 @@ export type JobProcessor = (job: ImageAnalysisJob, attempt: AttemptInfo) => Prom
 export interface GenerationJob {
   generationId: string;
   userId: string;
+  /** Made ahead of time (the calendar's looks): whoever asked for theirs and is waiting goes first. */
+  background?: boolean;
 }
 export type GenerationProcessor = (job: GenerationJob, attempt: AttemptInfo) => Promise<void>;
 const GENERATION_QUEUE = 'image-generation';
@@ -45,6 +47,62 @@ const laneOf = (job: CatalogPhotoJob): CatalogLane => (job.quality === 'max' ? '
 const CATALOG_ATTEMPTS = 2;
 
 const MAX_ATTEMPTS = 5;
+
+interface Waiting {
+  userId: string;
+  background: boolean;
+  start: () => void;
+}
+
+/**
+ * A few jobs at a time, shared fairly: when a place is free it goes to a job someone is waiting for before
+ * one made ahead of time, then to the user with fewer jobs running, then to the one served longest ago. With
+ * a single line, one photo of a user waited for the sixty another had just imported.
+ */
+export class FairLane {
+  limit: number;
+  private readonly running = new Map<string, number>();
+  private readonly waiting: Waiting[] = [];
+  private readonly served = new Map<string, number>();
+  private turn = 0;
+  constructor(limit: number) {
+    this.limit = limit;
+  }
+  private get active() {
+    return [...this.running.values()].reduce((a, b) => a + b, 0);
+  }
+  private take(userId: string) {
+    this.running.set(userId, (this.running.get(userId) ?? 0) + 1);
+    this.served.set(userId, ++this.turn);
+  }
+  private next(): Waiting | undefined {
+    const rank = (w: Waiting) => [w.background ? 1 : 0, this.running.get(w.userId) ?? 0, this.served.get(w.userId) ?? 0];
+    let best = 0;
+    for (let i = 1; i < this.waiting.length; i++) {
+      const [a, b] = [rank(this.waiting[i]!), rank(this.waiting[best]!)];
+      const k = a.findIndex((x, j) => x !== b[j]);
+      if (k >= 0 && a[k]! < b[k]!) best = i;
+    }
+    return this.waiting.splice(best, 1)[0];
+  }
+  async run(job: { userId: string; background?: boolean }, work: () => Promise<void>): Promise<void> {
+    if (this.active < this.limit) this.take(job.userId);
+    else await new Promise<void>((start) => this.waiting.push({ userId: job.userId, background: !!job.background, start }));
+    try {
+      await work();
+    } finally {
+      const left = this.running.get(job.userId)! - 1;
+      if (left) this.running.set(job.userId, left);
+      else this.running.delete(job.userId);
+      const next = this.next();
+      // Its place is taken here, before it wakes up: nobody arriving meanwhile gets it too.
+      if (next) {
+        this.take(next.userId);
+        next.start();
+      } else this.served.clear();
+    }
+  }
+}
 
 export interface JobQueue {
   enqueueImageAnalysis(job: ImageAnalysisJob): Promise<void>;
@@ -96,6 +154,7 @@ export class BullJobQueue implements JobQueue {
   async enqueueGeneration(job: GenerationJob) {
     await this.genQueue().add('generate', job, {
       jobId: job.generationId,
+      ...(job.background ? { priority: 10 } : {}), // BullMQ takes jobs without a priority first
       attempts: GENERATION_ATTEMPTS,
       backoff: { type: 'fixed', delay: 15_000 },
       removeOnComplete: 1000,
@@ -149,14 +208,11 @@ export class InlineJobQueue implements JobQueue {
   private generationProcessor: GenerationProcessor | null = null;
   private catalogProcessor: CatalogPhotoProcessor | null = null;
   /** Generation runs one job at a time, like the real worker. */
-  private generationChain: Promise<void> = Promise.resolve();
-  /** Catalogue photos run in their lane (CATALOG_LANES), in order: standard ones CATALOG_PHOTO_CONCURRENCY at a time. */
-  private readonly catalogLanes: Record<CatalogLane, { limit: number; running: number; waiting: Array<() => void> }> = {
-    standard: { limit: 1, running: 0, waiting: [] },
-    max: { limit: 1, running: 0, waiting: [] },
-  };
+  private readonly generationLane = new FairLane(1);
+  /** Catalogue photos run in their lane (CATALOG_LANES): standard ones CATALOG_PHOTO_CONCURRENCY at a time. */
+  private readonly catalogLanes: Record<CatalogLane, FairLane> = { standard: new FairLane(1), max: new FairLane(1) };
   /** Photo analyses, a few at a time like the Redis worker (each one holds database connections and calls the vision and AI services). */
-  private readonly analysisLane: { limit: number; running: number; waiting: Array<() => void> } = { limit: 2, running: 0, waiting: [] };
+  private readonly analysisLane = new FairLane(2);
   private readonly pending = new Set<Promise<void>>();
   private readonly retries: number;
   constructor(retries = 2) {
@@ -174,7 +230,7 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = this.slot(this.analysisLane, run).finally(() => this.pending.delete(p));
+    const p = this.analysisLane.run(job, run).finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
   async startWorker(processor: JobProcessor, concurrency = 2) {
@@ -193,7 +249,7 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = (this.generationChain = this.generationChain.then(run, run)).finally(() => this.pending.delete(p));
+    const p = this.generationLane.run(job, run).finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
   async startGenerationWorker(processor: GenerationProcessor) {
@@ -211,20 +267,8 @@ export class InlineJobQueue implements JobQueue {
         }
       }
     };
-    const p = this.slot(this.catalogLanes[laneOf(job)], run).finally(() => this.pending.delete(p));
+    const p = this.catalogLanes[laneOf(job)].run(job, run).finally(() => this.pending.delete(p));
     this.pending.add(p);
-  }
-  private async slot(lane: { limit: number; running: number; waiting: Array<() => void> }, run: () => Promise<void>): Promise<void> {
-    if (lane.running < lane.limit) lane.running++;
-    else await new Promise<void>((r) => lane.waiting.push(r));
-    try {
-      await run();
-    } finally {
-      // Hand the slot to the next job waiting, if any.
-      const next = lane.waiting.shift();
-      if (next) next();
-      else lane.running--;
-    }
   }
   async startCatalogPhotoWorker(processor: CatalogPhotoProcessor, concurrency = 1) {
     this.catalogProcessor = processor;
