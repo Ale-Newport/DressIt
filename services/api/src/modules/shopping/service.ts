@@ -28,7 +28,7 @@ import {
   type EngineGarment,
 } from '@dressit/stylist-engine';
 import type { AppContext } from '../../context.ts';
-import { parseVector, type Tx } from '../../db/index.ts';
+import { parseVector, withUser, type Tx } from '../../db/index.ts';
 import { badRequest, notFound } from '../../lib/errors.ts';
 import { engineDuration } from '../../lib/metrics.ts';
 import { catalogBase, catalogDto, catalogSize, getCatalogProduct, importedSummary, nearestProducts, type CatalogRow } from '../catalog/service.ts';
@@ -256,12 +256,23 @@ export async function simulate(app: AppContext, trx: Tx, userId: string, body: {
   };
 }
 
-export async function visualSearch(app: AppContext, trx: Tx, body: { imageId: string; category?: string; limit?: number }): Promise<VisualSearchResponse> {
+export async function visualSearch(app: AppContext, userId: string, body: { imageId: string; category?: string; limit?: number }): Promise<VisualSearchResponse> {
+  const found = await withUser(app.db, userId, (trx) => identicalPhotos(app, trx, body));
+  if (!found) return { results: [], searchedProducts: 0, sources: [], message: 'Todavía no hay fotografías de catálogo indexadas.' };
+  const { img, identical } = found;
+  const known = identical[0];
+  // The vision service can take minutes to wake up: no transaction (one of the pool's few) waits for it.
+  const { embedding, model } = known ? { embedding: parseVector(known.embedding)!, model: known.model } : await app.vision.embedImage(img.body, img.mime, { segment: true });
+  return withUser(app.db, userId, (trx) => similarProducts(app, trx, body, found, embedding, model));
+}
+
+/** The user's photo and the products with that very photograph; null when no catalogue photo is indexed. */
+async function identicalPhotos(app: AppContext, trx: Tx, body: { imageId: string; category?: string }) {
   const count = await sql<{
     n: number;
   }>`select count(*)::int n from product_embeddings e join catalog_products p on p.id=e.product_id where p.is_active or p.archive_until>now()`.execute(trx);
   const size = count.rows[0]!.n;
-  if (!size) return { results: [], searchedProducts: 0, sources: [], message: 'Todavía no hay fotografías de catálogo indexadas.' };
+  if (!size) return null;
   const img = await loadImageBytes(app, trx, body.imageId);
   const original = await trx.selectFrom('garment_images').select('sha256').where('id', '=', body.imageId).executeTakeFirstOrThrow();
   const identical = await trx
@@ -273,10 +284,17 @@ export async function visualSearch(app: AppContext, trx: Tx, body: { imageId: st
     .$if(!!body.category, (q) => q.where('p.category', '=', body.category!))
     .limit(10)
     .execute();
-  const known = identical[0];
-  const { embedding, model } = known
-    ? { embedding: parseVector(known.embedding)!, model: known.model }
-    : await app.vision.embedImage(img.body, img.mime, { segment: true });
+  return { size, img, identical };
+}
+
+async function similarProducts(
+  app: AppContext,
+  trx: Tx,
+  body: { category?: string; limit?: number },
+  { size, identical }: { size: number; identical: Array<{ product_id: string }> },
+  embedding: number[],
+  model: string,
+): Promise<VisualSearchResponse> {
   const near = await nearestProducts(trx, embedding, Math.min(body.limit ?? 20, 50), body.category, model);
   const same = new Set(identical.map((i) => i.product_id));
   const candidates = [...identical.map((i) => ({ id: i.product_id, cos: 1 })), ...near.filter((n) => !same.has(n.id))].slice(0, body.limit ?? 20);

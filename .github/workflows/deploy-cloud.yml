@@ -93,7 +93,12 @@ jobs:
         run: |
           host=dressit-api$([ "$TARGET" = production ] || echo -staging).anewportd.workers.dev
           curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "https://$host/_edge/health"
-          # The first request wakes the API container (cold start up to a minute).
-          curl -fsS --retry 8 --retry-delay 15 --retry-all-errors --max-time 90 "https://$host/health"
-          # The database through the API (Neon resumes a suspended compute in about a second).
-          curl -fsS --retry 4 --retry-delay 10 --retry-all-errors --max-time 60 -o /dev/null -w '%{http_code}\n' "https://$host/v1/auth/login" -H 'content-type: application/json' -d '{"email":"smoke@example.invalid","password":"x"}' | grep -qx 401
+          # A failed sign-in wakes the API container (cold start up to a minute) and reads the database (Neon
+          # resumes in about a second). /health does not: without a session, the Worker lets only sign-ins through.
+          for attempt in 1 2 3 4 5 6 7 8; do
+            code=$(curl -s --max-time 90 -o /dev/null -w '%{http_code}' "https://$host/v1/auth/login" -H 'content-type: application/json' -d '{"email":"smoke@example.invalid","password":"x"}' || true)
+            echo "sign-in: $code"
+            [ "$code" = 401 ] && exit 0
+            sleep 15
+          done
+          exit 1

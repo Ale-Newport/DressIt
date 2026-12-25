@@ -21,7 +21,7 @@ jest.mock('expo-file-system', () => {
       mockDeleted.push(`${this.name}/`);
     }
     list() {
-      return [new Directory('ImagePicker'), new Directory('ImageManipulator'), new Directory('io.sentry'), new File('dressit-export-2026-12-09.json'), new File('describe-g1.jpg'), new File('other.bin')];
+      return [new Directory('ImagePicker'), new Directory('ImageManipulator'), new Directory('dressit-picked'), new Directory('dressit-lift'), new Directory('io.sentry'), new File('dressit-export-2026-12-09.json'), new File('describe-g1.jpg'), new File('other.bin')];
     }
   }
   return { File, Directory, Paths: { cache: '/cache' } };
@@ -48,7 +48,7 @@ describe('wipeLocalAccountData', () => {
     await wipeLocalAccountData();
     expect([...(await AsyncStorage.getAllKeys())].sort()).toEqual(['dressit.installed.v1', 'dressit.theme.preference']);
     expect(Image.clearDiskCache).toHaveBeenCalled();
-    expect(mockDeleted.sort()).toEqual(['ImageManipulator/', 'ImagePicker/', 'describe-g1.jpg', 'dressit-export-2026-12-09.json']);
+    expect(mockDeleted.sort()).toEqual(['ImageManipulator/', 'ImagePicker/', 'describe-g1.jpg', 'dressit-export-2026-12-09.json', 'dressit-lift/', 'dressit-picked/']);
   });
 });
 

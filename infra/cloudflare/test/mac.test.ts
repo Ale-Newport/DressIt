@@ -86,6 +86,16 @@ describe('Mac first', () => {
     expect(mock).toHaveBeenCalledTimes(2);
   });
 
+  it.each([400, 413, 415, 422])('passes on a refusal (%i) without waking the cloud or giving up on the Mac', async (status) => {
+    const { route, mock, cloud } = setup((url) => (url.endsWith('health') ? health() : new Response('{"detail":"no"}', { status, headers: { 'x-dressit-length': '15' } })));
+    const result = await route();
+    expect(result.status).toBe(status);
+    expect(await result.text()).toBe('{"detail":"no"}');
+    await route();
+    expect(cloud).not.toHaveBeenCalled();
+    expect(mock).toHaveBeenCalledTimes(3); // one probe, two jobs
+  });
+
   it('keeps secrets out of all containers and falls back without configuration', async () => {
     for (const name of ['api', 'vision', 'ai'] as const) expect(containerEnv(name, { MAC_SECRET: secret })).not.toHaveProperty('MAC_SECRET');
     const cloud = fallback();

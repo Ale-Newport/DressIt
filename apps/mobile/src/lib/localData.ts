@@ -7,9 +7,10 @@ const ACCOUNT_KEY_PREFIXES = ['dressit.search.v1.', 'dressit.draft.v1.', 'dressi
 
 /**
  * Files in the app's cache folder that hold the user's photos or data: picked and camera photos,
- * their re-encoded upload copies, the data export, images saved for the on-device description.
+ * their re-encoded upload copies, cut-outs lifted from them, the data export, images saved for the
+ * on-device description.
  */
-const CACHE_DIRS = ['ImagePicker', 'ImageManipulator', 'Camera'];
+const CACHE_DIRS = ['ImagePicker', 'ImageManipulator', 'Camera', 'dressit-picked', 'dressit-lift'];
 const CACHE_FILE_PREFIXES = ['dressit-export-', 'describe-'];
 
 /** Marks that this installation has started once (AsyncStorage is erased with the app; the Keychain is not). */

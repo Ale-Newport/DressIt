@@ -24,6 +24,7 @@ import * as imagegen from './modules/imagegen/service.ts';
 import * as recut from './modules/images/recut.ts';
 import * as catalogPhoto from './modules/catalog-photo/service.ts';
 import * as billing from './modules/billing/service.ts';
+import { UserTurns } from './lib/user-turns.ts';
 import { RETAILERS } from './modules/retail/registry.ts';
 
 // ---------------------------------------------------------------------------
@@ -106,16 +107,19 @@ const slot = z.string().regex(/^(base|mid|outer|bottom|one_piece|footwear|access
 type Handler<T> = (trx: Tx, req: FastifyRequest, reply: FastifyReply) => Promise<T>;
 
 export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth: preHandlerAsyncHookHandler) {
+  // Some handlers wait for a shop, the weather or a model with their transaction open: one account can hold at
+  // most 4 of the pool's 10 connections, and its other requests wait for their turn.
+  const turns = new UserTurns(4);
   /** Authenticated, RLS-scoped handler. */
   const user =
     <T>(fn: Handler<T>) =>
     async (req: FastifyRequest, reply: FastifyReply) =>
-      withUser(ctx.db, req.userId, (trx) => fn(trx, req, reply));
+      turns.run(req.userId, () => withUser(ctx.db, req.userId, (trx) => fn(trx, req, reply)));
   /** `user`, for what puts an outfit on the calendar: once saved, its look starts being made, before anyone opens the calendar. */
   const planning =
     <T>(fn: Handler<T>) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
-      const result = await withUser(ctx.db, req.userId, (trx) => fn(trx, req, reply));
+      const result = await turns.run(req.userId, () => withUser(ctx.db, req.userId, (trx) => fn(trx, req, reply)));
       prepareLooks(ctx, req.userId, (err) => req.log.warn({ err }, 'Calendario: no se ha podido preparar un look'));
       return result;
     };
@@ -341,7 +345,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     user(async (trx, req, reply) => {
       const id = parse(uuid, (req.params as { id: string }).id);
       const imgs = await trx.selectFrom('garment_images').select(['storage_key', 'thumb_storage_key']).where('garment_id', '=', id).execute();
-      const r = await trx.deleteFrom('garments').where('id', '=', id).returning('id').executeTakeFirst();
+      const r = await billing.keepingUsage(trx, req.userId, () => trx.deleteFrom('garments').where('id', '=', id).returning('id').executeTakeFirst());
       if (!r) throw notFound('Prenda');
       await images.deleteUserFiles(ctx, imgs.flatMap((i) => [i.storage_key, i.thumb_storage_key]));
       return reply.status(204).send();
@@ -574,7 +578,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   );
   app.get('/v1/imports/:jobId', authed, user(async (trx, req) => imports.jobDto(ctx, trx, req.userId, await imports.getJob(trx, parse(uuid, (req.params as { jobId: string }).jobId)))));
   app.delete('/v1/imports/:jobId', authed, async (req, reply) => {
-    const files = await withUser(ctx.db, req.userId, (trx) => imports.cancelImport(trx, parse(uuid, (req.params as { jobId: string }).jobId)));
+    const files = await withUser(ctx.db, req.userId, (trx) => imports.cancelImport(trx, req.userId, parse(uuid, (req.params as { jobId: string }).jobId)));
     await images.deleteUserFiles(ctx, files); // after commit
     return reply.status(204).send();
   });
@@ -599,14 +603,14 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
       return wardrobe.getGarmentDetail(trx, ctx.signer, id);
     }),
   );
-  const recutBody = z.object({ points: z.array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.union([z.literal(0), z.literal(1)])])).min(1).max(20) });
+  const recutBody = z.object({ points: z.array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.union([z.literal(0), z.literal(1)])])).min(1).max(20).refine((p) => p.some(([, , inside]) => inside === 1), 'marca al menos un punto de la prenda') });
   app.post(
     '/v1/imports/:jobId/detections/:detectionId/recut',
     { ...authed, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
-    user((trx, req) => {
+    async (req) => {
       const p = req.params as { jobId: string; detectionId: string };
-      return recut.recutDetection(ctx, trx, req.userId, parse(uuid, p.jobId), parse(uuid, p.detectionId), parse(recutBody, req.body).points as recut.RecutPoint[]);
-    }),
+      return recut.recutDetection(ctx, req.userId, parse(uuid, p.jobId), parse(uuid, p.detectionId), parse(recutBody, req.body).points as recut.RecutPoint[]);
+    },
   );
   app.get(
     '/v1/imports/:jobId/detections/:detectionId/recut',
@@ -620,7 +624,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   app.post(
     '/v1/garments/:id/recut',
     { ...authed, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
-    user((trx, req) => recut.recutGarment(ctx, trx, req.userId, parse(uuid, (req.params as { id: string }).id), parse(recutBody, req.body).points as recut.RecutPoint[])),
+    async (req) => recut.recutGarment(ctx, req.userId, parse(uuid, (req.params as { id: string }).id), parse(recutBody, req.body).points as recut.RecutPoint[]),
   );
   app.post(
     '/v1/imports/:jobId/detections/:detectionId/reject',
@@ -699,7 +703,8 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
     '/v1/outfits/:id',
     authed,
     user(async (trx, req, reply) => {
-      const r = await trx.deleteFrom('outfits').where('id', '=', parse(uuid, (req.params as { id: string }).id)).returning('id').executeTakeFirst();
+      const id = parse(uuid, (req.params as { id: string }).id);
+      const r = await billing.keepingUsage(trx, req.userId, () => trx.deleteFrom('outfits').where('id', '=', id).returning('id').executeTakeFirst());
       if (!r) throw notFound('Conjunto');
       return reply.status(204).send();
     }),
@@ -908,7 +913,7 @@ export async function routes(app: FastifyInstance, ctx: AppContext, requireAuth:
   }));
   app.get('/v1/shopping/gaps', authed, user((trx, req) => shopping.gaps(ctx, trx, req.userId)));
   app.post('/v1/shopping/simulate', authed, user((trx, req) => shopping.simulate(ctx, trx, req.userId, parse(z.object({ product: productRef, occasion: z.string().max(30).optional(), limit: z.number().int().min(1).max(10).optional() }), req.body))));
-  app.post('/v1/shopping/visual-search', authed, user((trx, req) => shopping.visualSearch(ctx, trx, parse(z.object({ imageId: uuid, category: z.enum(CATEGORIES).optional(), limit: z.number().int().min(1).max(50).optional() }), req.body))));
+  app.post('/v1/shopping/visual-search', { ...authed, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => shopping.visualSearch(ctx, req.userId, parse(z.object({ imageId: uuid, category: z.enum(CATEGORIES).optional(), limit: z.number().int().min(1).max(50).optional() }), req.body)));
   app.post('/v1/shopping/outbound', authed, user((trx, req) => {
     const b = parse(z.object({ product: productRef, context: z.string().max(40).optional() }), req.body);
     return shopping.outbound(ctx, trx, req.userId, b.product, b.context);

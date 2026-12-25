@@ -76,6 +76,37 @@ describe('DressIt Free', () => {
     expect((await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/catalog-photo`, headers: u.auth, payload: { mode: 'search' } })).statusCode).toBe(202);
     await t.queue.drain();
   });
+
+  it('does not give a studio photo back when its garment or its import is deleted', async () => {
+    const solid = () => sharp({ create: { width: 448, height: 560, channels: 3, background: { r: 60, g: 90, b: 140 } } }).png().toBuffer();
+    const kept = { used: 1, limit: 1 };
+    for (const remove of ['garment', 'import'] as const) {
+      const u = await registerUser(t);
+      await consent(u.auth, 'ai_image_generation');
+      catalogState.outputs = [await solid()];
+      const imp = await importPhoto(u.auth);
+      expect((await plan(u.auth)).usage.studioPhoto, remove).toEqual(kept);
+      let url = `/v1/imports/${imp.id}`;
+      if (remove === 'garment') url = `/v1/garments/${(await t.app.inject({ method: 'POST', url: `${url}/detections/${imp.detections[0]!.id}/accept`, headers: u.auth, payload: {} })).json().id}`;
+      expect((await t.app.inject({ method: 'DELETE', url, headers: u.auth })).statusCode).toBe(204);
+      expect((await plan(u.auth)).usage.studioPhoto, remove).toEqual(kept);
+      expect((await importPhoto(u.auth)).detections[0]!.catalogPhoto, remove).toBeNull();
+    }
+  });
+
+  it('counts the first studio photo of an import taken back before its garment existed', async () => {
+    const u = await registerUser(t);
+    await consent(u.auth, 'ai_image_generation');
+    const up = multipart(await testImage({ r: 60, g: 90, b: 140 }), { kind: 'garment_photo' });
+    const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
+    const importing = async (input: object) => {
+      const id = (await asAdmin((c) => c.query(`insert into import_jobs (user_id, kind, status, input, total) values ($1, 'image_analysis', 'processing', $2, 1) returning id`, [u.id, JSON.stringify(input)]))).rows[0].id;
+      expect((await t.app.inject({ method: 'DELETE', url: `/v1/imports/${id}`, headers: u.auth })).statusCode).toBe(204);
+      return (await plan(u.auth)).usage.studioPhoto.used;
+    };
+    expect(await importing({ imageIds: [] })).toBe(0);
+    expect(await importing({ imageIds: [img.imageId], preview: { imageId: img.imageId, name: 'Camiseta' } })).toBe(1);
+  });
 });
 
 describe('RevenueCat webhook', () => {

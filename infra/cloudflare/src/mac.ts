@@ -10,6 +10,9 @@ type Probe = { until: number; health: string | null };
 const probes = new WeakMap<Gateway, Partial<Record<Target, Probe>>>();
 const TTL = 5000;
 
+/** What the service answers to a request that is wrong whoever serves it: final, not a sign that the Mac is down. */
+const REFUSED = new Set([400, 413, 415, 422]);
+
 async function local(gateway: Gateway, secret: string, path: string, timeout: number, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set('authorization', 'Bearer ' + secret);
@@ -20,8 +23,8 @@ async function local(gateway: Gateway, secret: string, path: string, timeout: nu
   // *after* status 200. The gateway reports the length independently of HTTP framing.
   const bytes = await response.arrayBuffer();
   const length = response.headers.get('x-dressit-length');
-  if (response.status !== 200 || !bytes.byteLength || length !== String(bytes.byteLength)) throw Error('Mac unavailable');
-  return { bytes, headers: response.headers };
+  if ((response.status !== 200 && !(init.method && REFUSED.has(response.status))) || !bytes.byteLength || length !== String(bytes.byteLength)) throw Error('Mac unavailable');
+  return { bytes, headers: response.headers, status: response.status };
 }
 
 export async function macFirst(
@@ -63,7 +66,7 @@ export async function macFirst(
       const value = result.headers.get(key);
       if (value) output.set(key, value);
     }
-    return new Response(result.bytes, { headers: output });
+    return new Response(result.bytes, { status: result.status, headers: output });
   } catch {
     cache[target] = { until: Date.now() + TTL, health: null };
     // Never log a photo, URL parameters, or the secret. Retry exactly once via

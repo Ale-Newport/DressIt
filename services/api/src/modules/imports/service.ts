@@ -13,6 +13,7 @@ import { parseVector, toVectorLiteral, type Tx } from '../../db/index.ts';
 import type { ImportDetections, ImportJobs } from '../../db/types.ts';
 import { AppError, badRequest, notFound } from '../../lib/errors.ts';
 import { businessEvents } from '../../lib/metrics.ts';
+import { keepingUsage, noteDeletedUses } from '../billing/service.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
 import { createGarment } from '../wardrobe/service.ts';
 import { RETAILERS, retailerForHost } from '../retail/registry.ts';
@@ -138,12 +139,13 @@ export async function getJob(trx: Tx, id: string) {
  * transformation had already started): it stops, and the photo goes with everything made from it. It still
  * counts for the day's limit. Returns the stored files, to delete once this is committed.
  */
-export async function cancelImport(trx: Tx, jobId: string): Promise<string[]> {
+export async function cancelImport(trx: Tx, userId: string, jobId: string): Promise<string[]> {
   const job = await trx.selectFrom('import_jobs').selectAll().where('id', '=', jobId).where('kind', '=', 'image_analysis').forUpdate().executeTakeFirst();
   if (!job) throw notFound('Importación');
   if (job.status === 'cancelled') return [];
   const added = await trx.selectFrom('import_detections').select('id').where('job_id', '=', jobId).where('state', '=', 'accepted').executeTakeFirst();
   if (added) throw badRequest('Esta foto ya está en tu armario: bórrala desde la prenda.');
+  const hadPhoto = await trx.selectFrom('catalog_photo_jobs').select('id').where('detection_id', 'in', (eb) => eb.selectFrom('import_detections').select('id').where('job_id', '=', jobId)).executeTakeFirst();
   await trx.updateTable('import_jobs').set({ status: 'cancelled', error: null, completed_at: new Date() }).where('id', '=', jobId).execute();
   await trx.deleteFrom('import_detections').where('job_id', '=', jobId).execute();
   const ids = (job.input as { imageIds?: string[] }).imageIds ?? [];
@@ -160,7 +162,9 @@ export async function cancelImport(trx: Tx, jobId: string): Promise<string[]> {
   if (!mine.length) return [];
   const own = mine.map((m) => m.id);
   const files = await trx.selectFrom('garment_images').select(['storage_key', 'thumb_storage_key']).where((eb) => eb.or([eb('id', 'in', own), eb('parent_image_id', 'in', own)])).execute();
-  await trx.deleteFrom('garment_images').where('id', 'in', own).execute(); // its cut-outs and previews go by cascade
+  await keepingUsage(trx, userId, () => trx.deleteFrom('garment_images').where('id', 'in', own).execute()); // its cut-outs and previews go by cascade
+  // Its first studio photo had been drawn and shown, but its job (what the allowance counts) did not exist yet.
+  if ((job.input as { preview?: unknown }).preview && !hadPhoto) await noteDeletedUses(trx, userId, 'studioPhoto', 1);
   return files.flatMap((f) => [f.storage_key, f.thumb_storage_key]).filter((k): k is string => !!k);
 }
 
@@ -182,11 +186,11 @@ export async function acceptDetection(ctx: AppContext, trx: Tx, userId: string, 
   const conf: Record<string, number> = {};
   if (!overrides.subcategory) conf.subcategory = p.subcategory?.confidence ?? GUESS_CONFIDENCE;
   if (!overrides.subcategory && p.category) conf.category = p.category.confidence;
-  if (!overrides.pattern && p.pattern) conf.pattern = p.pattern.confidence;
+  if (overrides.pattern === undefined && p.pattern) conf.pattern = p.pattern.confidence;
   if (!overrides.materials && p.materials) conf.materials = p.materials.confidence;
   if (!overrides.styles && p.styles) conf.styles = p.styles.confidence;
   if (!overrides.seasons && p.seasons) conf.seasons = p.seasons.confidence;
-  if (!overrides.fit && p.fit) conf.fit = p.fit.confidence;
+  if (overrides.fit === undefined && p.fit) conf.fit = p.fit.confidence;
   if (!overrides.colors && p.colors) conf.colors = 0.85;
   const garmentId = await createGarment(
     trx,
@@ -196,11 +200,12 @@ export async function acceptDetection(ctx: AppContext, trx: Tx, userId: string, 
       name: acceptedName(p, overrides),
       subcategory,
       colors: overrides.colors ?? p.colors?.map((c) => ({ hex: c.hex, share: c.share })),
-      pattern: overrides.pattern ?? p.pattern?.value ?? null,
+      // Null is the user's own answer ("none"): only what was not sent comes from the photo.
+      pattern: overrides.pattern !== undefined ? overrides.pattern : (p.pattern?.value ?? null),
       materials: overrides.materials ?? p.materials?.value,
       styles: (overrides.styles ?? p.styles?.value) as GarmentWriteDto['styles'],
       seasons: (overrides.seasons ?? p.seasons?.value) as GarmentWriteDto['seasons'],
-      fit: (overrides.fit ?? p.fit?.value ?? null) as GarmentWriteDto['fit'],
+      fit: (overrides.fit !== undefined ? overrides.fit : (p.fit?.value ?? null)) as GarmentWriteDto['fit'],
       imageId: det.image_id,
     },
     { source: garmentSource, attributeSource: 'vision', confidence: conf },

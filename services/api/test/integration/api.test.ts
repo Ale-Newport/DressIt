@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OutfitDto, RecommendationResponse, RetailerIntegrationDto } from '@dressit/shared';
 import { readFeed } from '../../src/modules/catalog/providers.ts';
 import { withUser } from '../../src/db/index.ts';
@@ -339,6 +339,20 @@ describe('photo digitisation', () => {
     expect((await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}`, headers: u.auth })).json().image).toMatchObject({ isCutout: true, license: 'user_owned' });
     expect((await t.app.inject({ method: 'POST', url: `/v1/catalog-photos/${cp.id}/choose`, headers: u.auth, payload: { choice: 'official', matchId: 'nope' } })).statusCode).toBe(400);
   });
+  it('keeps a pattern the user cleared in the review instead of bringing back the predicted one', async () => {
+    const u = await registerUser(t);
+    const accept = async (r: number, overrides: object) => {
+      const up = multipart(await testImage({ r, g: 90, b: 140 }), { kind: 'garment_photo' });
+      const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
+      const job = (await t.app.inject({ method: 'POST', url: '/v1/imports/photos', headers: u.auth, payload: { imageIds: [img.imageId], mode: 'single', source: 'camera' } })).json();
+      await t.queue.drain();
+      const det = (await t.app.inject({ method: 'GET', url: `/v1/imports/${job.id}`, headers: u.auth })).json().detections[0];
+      expect(det.predicted.pattern.value).toBeTruthy();
+      return (await t.app.inject({ method: 'POST', url: `/v1/imports/${job.id}/detections/${det.id}/accept`, headers: u.auth, payload: { overrides } })).json().pattern;
+    };
+    expect(await accept(61, {})).toBeTruthy();
+    expect(await accept(62, { pattern: null })).toBeNull();
+  });
   it('lets the user correct a cutout with points, keeping every previous version', async () => {
     const u = await registerUser(t);
     const up = multipart(await testImage({ r: 60, g: 90, b: 140 }), { kind: 'garment_photo' });
@@ -366,6 +380,8 @@ describe('photo digitisation', () => {
     expect((await t.app.inject({ method: 'GET', url: `/v1/garments/${garment.id}/recut`, headers: u.auth })).json().id).toBe(img.imageId);
     // Validation: points must be in the photo.
     expect((await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/recut`, headers: u.auth, payload: { points: [[1.4, 0.4, 1]] } })).statusCode).toBe(400);
+    // Only "not garment" points: nothing to cut out, refused before reaching the vision service.
+    expect((await t.app.inject({ method: 'POST', url: `/v1/garments/${garment.id}/recut`, headers: u.auth, payload: { points: [[0.5, 0.5, 0]] } })).statusCode).toBe(400);
   });
   it('detects several garments in one photo (batch) and requires the type when the model abstains', async () => {
     const u = await registerUser(t);
@@ -535,19 +551,43 @@ describe('catalog and personal shopper', () => {
     expect(out.isAffiliate).toBe(true);
     expect(out.disclosure).toMatch(/No influye en el orden/);
   });
-  it('visual search returns "similar" (never "exact") results from authorised catalogs', async () => {
+  const indexProducts = async () => {
     const r = await ingestFixture();
     // Embed products with the (fake) vision service like the ingestion script does.
     for (const p of r.needEmbedding) {
       const e = await t.ctx.vision.embedImage(Buffer.from(p.imageUrl), 'image/jpeg');
       await t.ctx.db.insertInto('product_embeddings').values({ product_id: p.id, model: e.model, image_url: p.imageUrl, embedding: `[${e.embedding.join(',')}]` }).onConflict((oc) => oc.doNothing()).execute();
     }
+  };
+  it('visual search returns "similar" (never "exact") results from authorised catalogs', async () => {
+    await indexProducts();
     const u = await registerUser(t);
     const up = multipart(await testImage({ r: 200, g: 200, b: 200 }), { kind: 'visual_search' });
     const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
     const res = (await t.app.inject({ method: 'POST', url: '/v1/shopping/visual-search', headers: u.auth, payload: { imageId: img.imageId } })).json();
     expect(res.searchedProducts).toBeGreaterThan(0);
     for (const x of res.results) expect(x.match).toBe('similar');
+  });
+  it('a vision service that takes long does not hold the database connections of everyone else', async () => {
+    await indexProducts();
+    const u = await registerUser(t);
+    const up = multipart(await testImage({ r: 12, g: 180, b: 90 }), { kind: 'visual_search' });
+    const img = (await t.app.inject({ method: 'POST', url: '/v1/uploads', headers: { ...u.auth, ...up.headers }, payload: up.payload })).json();
+    const real = t.ctx.vision.embedImage.bind(t.ctx.vision);
+    let wake!: () => void;
+    const asleep = new Promise<void>((r) => (wake = r));
+    const spy = vi.spyOn(t.ctx.vision, 'embedImage').mockImplementation(async (...a) => (await asleep, real(...a)));
+    const searches = Array.from({ length: 12 }, () => t.app.inject({ method: 'POST', url: '/v1/shopping/visual-search', headers: u.auth, payload: { imageId: img.imageId } }).then((r) => r.statusCode));
+    try {
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(12), { timeout: 5000 });
+      const other = await registerUser(t);
+      const me = await Promise.race([t.app.inject({ method: 'GET', url: '/v1/me', headers: other.auth }).then((r) => r.statusCode), new Promise((r) => setTimeout(r, 5000, 'blocked'))]);
+      expect(me).toBe(200);
+    } finally {
+      wake();
+      expect(await Promise.all(searches)).toEqual(Array(12).fill(200));
+      spy.mockRestore();
+    }
   });
 });
 

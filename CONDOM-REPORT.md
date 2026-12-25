@@ -201,6 +201,24 @@ licencias de texturas (CC0) y fuentes (OFL) correctas.
 | Paneles de Neon, RevenueCat, PostHog y Sentry | Sin acceso |
 | Prueba de penetración profesional | Fuera del alcance; recomendable antes de manejar datos a escala |
 
+## Revisión del código nuevo (25 de diciembre de 2026)
+
+Lo escrito después del 9 de diciembre: 230 tiendas, importación rápida, looks del calendario, turnos de la GPU y
+el Mac como servidor preferente. Cinco fallos confirmados, arreglados y con su test:
+
+| # | Gravedad | Fallo | Arreglo |
+|---|---|---|---|
+| N1 | Alta | Cualquier petición sin sesión (un escáner pidiendo `/wp-login.php`) despertaba el contenedor de la API; repetida, agotaba las horas del mes y dejaba la app parada hasta el día 1 | El Worker comprueba sesión, enlace firmado o secreto del webhook antes de arrancar nada (`infra/cloudflare/src/admission.ts`) |
+| N2 | Alta | La búsqueda por foto y el recorte manual esperaban a Vision con una conexión de la base abierta: 10 a la vez dejaban la API sin responder a nadie | Vision se llama fuera de la transacción; cada cuenta ocupa como mucho 4 de las 10 conexiones (`lib/user-turns.ts`) |
+| N3 | Media | Una petición mal formada (400/422) hacía creer que el Mac estaba caído y se repetía en la nube, de pago | Esa respuesta es definitiva; el recorte exige al menos un punto de la prenda |
+| N4 | Media | Borrar la prenda, el conjunto o la importación devolvía el cupo mensual de fotos y probador | El uso se anota al borrar (`billing.keepingUsage`) |
+| N5 | Baja | Al cerrar sesión quedaban en el teléfono las fotos elegidas para subir y sus recortes | Se borran esas dos carpetas |
+
+Queda abierto: iniciar sesión, registrarse y recuperar la contraseña siguen despertando la API, porque no pueden
+llevar sesión; con el límite por IP y el tope mensual no hay coste extra, pero alguien insistente puede gastar horas.
+No hay tope de almacenamiento por usuario. No demostrado: cancelar una importación en el instante en que se guarda
+su primera foto podría dejar un archivo suelto en R2.
+
 ## Registro de arreglos
 
 Cada arreglo de código tiene su commit; donde se indica, la prueba nueva falla con el código anterior y pasa

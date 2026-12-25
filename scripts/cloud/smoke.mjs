@@ -82,8 +82,9 @@ async function register(tag) {
 try {
 const edge = await call('GET', '/_edge/health');
 check(edge.status === 200, 'Worker answers');
-const api = await call('GET', '/health', { timeout: 120_000, retries: 8 });
-check(api.status === 200, 'API answers', api.json?.error?.code);
+for (const path of ['/health', '/wp-login.php']) check((await call('GET', path)).status === 404, `${path} does not wake the API`);
+const api = await call('POST', '/v1/auth/login', { body: { email: 'smoke@example.invalid', password: 'x' }, timeout: 120_000, retries: 8 });
+check(api.status === 401, 'API answers', api.json?.error?.code);
 
 const a = await register('a');
 const b = await register('b');

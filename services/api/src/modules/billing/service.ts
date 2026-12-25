@@ -35,13 +35,37 @@ function limits(ctx: AppContext, premium: boolean): Record<MeteredFeature, numbe
     : { studioPhoto: c.FREE_STUDIO_PHOTOS_PER_MONTH, tryOn: c.FREE_TRYONS_PER_MONTH };
 }
 
+/** `external_api_usage.provider` of the uses whose job was deleted with its garment, outfit or import. */
+const deletedUses = (feature: MeteredFeature) => `deleted:${feature}`;
+
 /** Uses this calendar month (UTC) inside the user's RLS scope. A job that failed is not counted. */
 async function used(trx: Tx, feature: MeteredFeature): Promise<number> {
+  const kept = await sql<{ n: string }>`select coalesce(sum(calls), 0) as n from external_api_usage where provider = ${deletedUses(feature)} and day >= date_trunc('month', now() at time zone 'utc')::date`.execute(trx);
   const r =
     feature === 'studioPhoto'
       ? await sql<{ n: string }>`select count(*) as n from catalog_photo_jobs where mode <> 'search' and status <> 'failed' and created_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'`.execute(trx)
       : await sql<{ n: string }>`select count(*) as n from generation_jobs where kind = 'avatar' and status in ('queued', 'running', 'done') and created_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'`.execute(trx);
-  return Number(r.rows[0]?.n ?? 0);
+  return Number(r.rows[0]?.n ?? 0) + Number(kept.rows[0]?.n ?? 0);
+}
+
+/** Notes `n` uses of this month whose job no longer exists. */
+export async function noteDeletedUses(trx: Tx, userId: string, feature: MeteredFeature, n: number): Promise<void> {
+  if (n <= 0) return;
+  await sql`insert into external_api_usage (user_id, provider, day, calls) values (${userId}, ${deletedUses(feature)}, (now() at time zone 'utc')::date, ${n})
+    on conflict (user_id, provider, day) do update set calls = external_api_usage.calls + excluded.calls`.execute(trx);
+}
+
+/**
+ * Runs a deletion that may take studio photos or try-ons with it (a garment, an outfit, an import) without
+ * giving their uses back: importing, saving the picture and deleting it would make the allowance endless.
+ */
+export async function keepingUsage<T>(trx: Tx, userId: string, remove: () => Promise<T>): Promise<T> {
+  const count = async () => ({ studioPhoto: await used(trx, 'studioPhoto'), tryOn: await used(trx, 'tryOn') });
+  const before = await count();
+  const result = await remove();
+  const after = await count();
+  for (const feature of ['studioPhoto', 'tryOn'] as const) await noteDeletedUses(trx, userId, feature, before[feature] - after[feature]);
+  return result;
 }
 
 export async function planStatus(ctx: AppContext, trx: Tx): Promise<PlanStatusDto> {

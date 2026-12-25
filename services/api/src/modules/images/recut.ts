@@ -5,18 +5,36 @@
  */
 import type { ImageRefDto } from '@dressit/shared';
 import type { AppContext } from '../../context.ts';
-import type { Tx } from '../../db/index.ts';
+import { withUser, type Tx } from '../../db/index.ts';
 import { badRequest, notFound } from '../../lib/errors.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
 import { loadImageBytes, storeCutout } from './service.ts';
 
 export type RecutPoint = [number, number, 0 | 1];
 
-async function recutFrom(ctx: AppContext, trx: Tx, userId: string, originalId: string, points: RecutPoint[], box: [number, number, number, number] | null) {
-  const { body, mime } = await loadImageBytes(ctx, trx, originalId);
-  const seg = await ctx.vision.segmentPoints(body, mime, points, box);
-  const id = await storeCutout(ctx, trx, userId, originalId, Buffer.from(seg.cutout_png_base64, 'base64'));
-  return { id, seg };
+/**
+ * Cuts the photo `find` returns and hands the new cutout to `save`. The vision service can take minutes to
+ * wake up: no transaction (one of the pool's few) waits for it. `find` runs again before saving, in case the
+ * garment or the detection changed meanwhile.
+ */
+async function recutFrom(
+  ctx: AppContext,
+  userId: string,
+  points: RecutPoint[],
+  find: (trx: Tx) => Promise<string>,
+  save: (trx: Tx, id: string, bbox: [number, number, number, number]) => Promise<unknown>,
+): Promise<ImageRefDto> {
+  const { originalId, body, mime } = await withUser(ctx.db, userId, async (trx) => {
+    const originalId = await find(trx);
+    return { originalId, ...(await loadImageBytes(ctx, trx, originalId)) };
+  });
+  const seg = await ctx.vision.segmentPoints(body, mime, points, null);
+  return withUser(ctx.db, userId, async (trx) => {
+    if ((await find(trx)) !== originalId) throw badRequest('La foto ha cambiado mientras la recortábamos. Inténtalo de nuevo.');
+    const id = await storeCutout(ctx, trx, userId, originalId, Buffer.from(seg.cutout_png_base64, 'base64'));
+    await save(trx, id, seg.bbox);
+    return refOf(ctx, trx, userId, id);
+  });
 }
 
 /** Follows parent links (studio photo → cutout → original) up to the user's original photo. */
@@ -60,19 +78,21 @@ export async function detectionRecutSource(ctx: AppContext, trx: Tx, userId: str
 }
 
 /** New cutout for an owned garment; it becomes the garment's picture (older ones stay in its gallery). */
-export async function recutGarment(ctx: AppContext, trx: Tx, userId: string, garmentId: string, points: RecutPoint[]): Promise<ImageRefDto> {
-  const originalId = await garmentOriginal(trx, garmentId);
-  const { id } = await recutFrom(ctx, trx, userId, originalId, points, null);
-  await trx.updateTable('garment_images').set({ garment_id: garmentId }).where('id', '=', id).execute();
-  await trx.updateTable('garments').set({ primary_image_id: id }).where('id', '=', garmentId).execute();
-  return refOf(ctx, trx, userId, id);
+export async function recutGarment(ctx: AppContext, userId: string, garmentId: string, points: RecutPoint[]): Promise<ImageRefDto> {
+  return recutFrom(ctx, userId, points, (trx) => garmentOriginal(trx, garmentId), async (trx, id) => {
+    await trx.updateTable('garment_images').set({ garment_id: garmentId }).where('id', '=', id).execute();
+    await trx.updateTable('garments').set({ primary_image_id: id }).where('id', '=', garmentId).execute();
+  });
 }
 
 /** New cutout for a detection still in review (replaces the detection's cutout; the old file stays). */
-export async function recutDetection(ctx: AppContext, trx: Tx, userId: string, jobId: string, detectionId: string, points: RecutPoint[]): Promise<ImageRefDto> {
-  const d = await detectionRow(trx, jobId, detectionId);
-  if (d.state !== 'pending') throw badRequest('Esta detección ya está revisada.');
-  const { id, seg } = await recutFrom(ctx, trx, userId, d.image_id, points, null);
-  await trx.updateTable('import_detections').set({ cutout_image_id: id, bbox: JSON.stringify(seg.bbox) }).where('id', '=', d.id).execute();
-  return refOf(ctx, trx, userId, id);
+export async function recutDetection(ctx: AppContext, userId: string, jobId: string, detectionId: string, points: RecutPoint[]): Promise<ImageRefDto> {
+  const pending = async (trx: Tx) => {
+    const d = await detectionRow(trx, jobId, detectionId);
+    if (d.state !== 'pending') throw badRequest('Esta detección ya está revisada.');
+    return d.image_id;
+  };
+  return recutFrom(ctx, userId, points, pending, (trx, id, bbox) =>
+    trx.updateTable('import_detections').set({ cutout_image_id: id, bbox: JSON.stringify(bbox) }).where('id', '=', detectionId).execute(),
+  );
 }

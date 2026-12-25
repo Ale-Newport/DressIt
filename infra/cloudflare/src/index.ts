@@ -12,6 +12,7 @@
  */
 import { stagingOverflow } from './staging.ts';
 import { macFirst } from './mac.ts';
+import { admission } from './admission.ts';
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { addContainerTime, aiCallCostCents, containerEnv, containerRequest, containersWithinBudget, ipKey, isAllowedModel, publicRoute, Slots, visionModelsLoaded, withinBudget, type ContainerUsage, type InstanceType, type ServiceName } from './routing.ts';
 
@@ -336,6 +337,9 @@ export default {
     const { success } = await env.PUBLIC_LIMIT.limit({ key: ipKey(request.headers.get('cf-connecting-ip') ?? 'unknown') });
     if (!success)
       return Response.json({ error: { code: 'rate_limited', message: 'Demasiadas peticiones. Espera un momento.' } }, { status: 429, headers: { 'retry-after': '60' } });
+    const admitted = await admission(request, env);
+    if (admitted === 'not_found') return Response.json({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }, { status: 404 });
+    if (admitted === 'unauthorized') return Response.json({ error: { code: 'unauthorized', message: 'Necesitas iniciar sesión.' } }, { status: 401 });
     try {
       return await apiInstance(env).fetch(request);
     } catch (e) {
