@@ -216,3 +216,89 @@ export function colorFamilyFromText(text: string | null | undefined): ColorFamil
   for (const [re, fam] of COLOR_WORDS) if (re.test(text)) return fam;
   return null;
 }
+
+/**
+ * English colour words of the names the vision-language model gives ("Dark Grey Wool Coat") → the families the
+ * word can mean, the most typical first. "Blue" covers several: which one, the photo's own pixels tell.
+ * The most specific pattern goes first: "light blue" before "blue". Words with no clear family (mauve, taupe, khaki, gold, multicoloured) are left out on purpose.
+ */
+const NAMED_COLOURS: ReadonlyArray<[RegExp, readonly ColorFamilyId[]]> = [
+  [/off[- ]?white|cream|ivory|ecru/, ['crudo']],
+  [/(?:dark|charcoal)[- ]gr[ea]y|charcoal|anthracite/, ['antracita']],
+  [/light[- ]gr[ea]y/, ['gris']],
+  [/gr[ea]y/, ['gris', 'antracita']],
+  [/navy(?:[- ]blue)?|dark[- ]blue/, ['azul_marino']],
+  [/(?:light|pale|baby|sky)[- ]blue/, ['celeste']],
+  [/(?:royal|cobalt|bright)[- ]blue/, ['azul']],
+  [/turquoise|teal/, ['turquesa']],
+  [/blue/, ['denim', 'azul_marino', 'azul', 'celeste']],
+  [/black/, ['negro']],
+  [/white/, ['blanco']],
+  [/beige|sand/, ['beige']],
+  [/light[- ]brown|tan|camel/, ['camel']],
+  [/dark[- ]brown|chocolate/, ['marron']],
+  [/brown/, ['marron', 'camel']],
+  [/olive(?:[- ]green)?/, ['verde_oliva', 'caqui']],
+  [/mint(?:[- ]green)?/, ['menta']],
+  [/green/, ['verde', 'verde_oliva', 'menta', 'caqui']],
+  [/mustard(?:[- ]yellow)?/, ['mostaza']],
+  [/yellow/, ['amarillo', 'mostaza']],
+  [/rust|terracotta/, ['terracota']],
+  [/orange/, ['naranja', 'terracota']],
+  [/burgundy|maroon|wine|dark[- ]red/, ['burdeos']],
+  [/red/, ['rojo', 'burdeos']],
+  [/fuchsia|magenta|hot[- ]pink/, ['fucsia']],
+  [/pink/, ['rosa', 'fucsia']],
+  [/lilac|lavender|(?:light|pale)[- ]purple/, ['lila']],
+  [/purple|violet/, ['morado', 'lila']],
+];
+
+const NAMED_COLOUR = new RegExp(`\\b(?:${NAMED_COLOURS.map(([re], i) => `(?<c${i}>${re.source})`).join('|')})\\b`, 'g');
+
+/** For each colour an English garment name says, in order, the families it can mean; empty when it says none. */
+export function namedColours(name: string | null | undefined): Array<readonly ColorFamilyId[]> {
+  // What follows "with" is a detail: "Black Leather Briefcase with Gold Hardware".
+  const text = (name ?? '').toLowerCase().split(' with ')[0]!;
+  const jeans = /\b(denim|jeans)\b/.test(text);
+  const found: Array<readonly ColorFamilyId[]> = [];
+  for (const m of text.matchAll(NAMED_COLOUR)) {
+    const i = Object.entries(m.groups!).find(([, v]) => v !== undefined)![0].slice(1);
+    const families = NAMED_COLOURS[Number(i)]![1];
+    // Denim is a fabric (there is black denim): it only tells which blue a blue is.
+    const blue = families.some((f) => f === 'azul_marino' || f === 'celeste' || f === 'azul');
+    found.push(jeans && blue ? ['denim', ...families.filter((f) => f !== 'denim')] : families);
+  }
+  return found;
+}
+
+/**
+ * The garment's colours with the one its name says in front. Pixels alone take a black garment under a lamp
+ * for grey and a white one in the shade too; whoever names it knows better. When the largest measured colour
+ * can be any of those named, it stays (in a two-colour garment the pixels tell which covers more). Otherwise
+ * the measured one that the first named colour can mean goes first; when there is none, the closest one is a
+ * bad reading of it and takes its place.
+ */
+export function colorsWithNamed(colors: MeasuredColor[], name: string | null | undefined): MeasuredColor[] {
+  const named = namedColours(name);
+  if (!named.length || !colors.length || named.some((f) => f.includes(colors[0]!.family as ColorFamilyId))) return colors;
+  const families = named[0]!;
+  let at = colors.findIndex((c) => families.includes(c.family as ColorFamilyId));
+  let main = colors[at];
+  if (!main) {
+    const def = getColorFamily(families[0]!)!;
+    const lab = hexToLab(def.hex);
+    const distance = colors.map((c) => deltaE2000(lab, hexToLab(c.hex)));
+    at = distance.indexOf(Math.min(...distance));
+    main = { hex: def.hex, family: def.id, share: 0 };
+  }
+  // The main colour is also the largest: the stylist reads it from the shares.
+  const shares = colors.map((c) => c.share).sort((a, b) => b - a);
+  return [main, ...colors.filter((_, i) => i !== at)].map((c, i) => ({ ...c, share: shares[i]! }));
+}
+
+/** A colour of a garment, as measured in its photo. */
+export interface MeasuredColor {
+  hex: string;
+  family: string;
+  share: number;
+}

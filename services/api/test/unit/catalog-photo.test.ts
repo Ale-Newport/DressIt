@@ -482,6 +482,10 @@ describe('garments seen by the vision-language model (Alta-style detection)', ()
       subcategory: { value: 'falda', confidence: 0.9 },
       vlm: { name: 'Plaid Mini Skirt', nameEs: 'Falda mini de cuadros', visible: 'whole' },
     });
+    // The colour it names goes before the one a lamp gave the pixels.
+    const grey = [{ hex: '#8a8a8a', family: 'gris', share: 1 }];
+    expect(predictedWithVlm({ ...item, colors: grey }, { ...found, name: 'Black Mini Skirt' }).colors).toEqual([{ hex: '#1a1a1a', family: 'negro', share: 1 }]);
+    expect(predictedWithVlm({ ...item, colors: grey }, undefined).colors).toEqual(grey);
     // A name the vocabulary does not know keeps the classifier's type.
     expect(predictedWithVlm(item, { ...found, name: 'White Woven Thing' })).toMatchObject({ subcategory: { value: 'bufanda' }, vlm: { name: 'White Woven Thing' } });
     expect(predictedWithVlm(item, undefined)).not.toHaveProperty('vlm');

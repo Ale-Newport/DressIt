@@ -12,7 +12,7 @@ import { businessEvents } from '../../lib/metrics.ts';
 import type { AttemptInfo, ImageAnalysisJob } from '../../jobs/queue.ts';
 import { hamming, loadImageBytes, storeCutout } from '../images/service.ts';
 import type { VisionAnalysis, VisionItem } from '../vision/client.ts';
-import { getSubcategory } from '@dressit/shared';
+import { colorsWithNamed, getSubcategory } from '@dressit/shared';
 import { attachPreview, createForDetection, cutPreview, expressStudio, localVlm, type ExpressStudio } from '../catalog-photo/service.ts';
 import type { FoundGarment } from '../catalog-photo/generate.ts';
 import { importedSubcategory } from '../catalog-photo/prompt.ts';
@@ -147,6 +147,7 @@ export function predictedWithVlm(item: VisionItem, found: FoundGarment | undefin
   const def = sub ? getSubcategory(sub) : undefined;
   return {
     ...p,
+    ...(p.colors ? { colors: colorsWithNamed(p.colors, found.name) } : {}),
     ...(def ? { subcategory: { value: def.id, confidence: 0.9 }, category: { value: def.category, confidence: 0.9 } } : {}),
     vlm: { name: found.name, nameEs: found.nameEs, description: found.description, visible: found.visible, category: found.category, ...(found.attributes ? { attributes: found.attributes } : {}) },
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorFamilyFromText, deltaE2000, hexToLab, nearestColorFamily } from '../src/colors.ts';
+import { colorFamilyFromText, colorsWithNamed, deltaE2000, hexToLab, namedColours, nearestColorFamily } from '../src/colors.ts';
 import { SUBCATEGORIES, getSubcategory, OCCASIONS } from '../src/vocabulary.ts';
 
 describe('CIEDE2000', () => {
@@ -59,5 +59,50 @@ describe('vocabulary integrity', () => {
   });
   it('occasions have valid formality windows', () => {
     for (const o of OCCASIONS) expect(o.formality[0]).toBeLessThan(o.formality[1]);
+  });
+});
+
+describe('the colour a garment name says', () => {
+  const first = (name: string) => namedColours(name)[0]?.[0];
+  it.each([
+    ['Black Leather Briefcase with Gold Hardware', 'negro'],
+    ['Off-White Knit Jumper', 'crudo'],
+    ['Light Blue T-Shirt', 'celeste'],
+    ['Light Blue Jeans', 'denim'],
+    ['Blue Denim Jacket', 'denim'],
+    ['Dark Grey Wool Coat', 'antracita'],
+    ['Olive Green Puffer Jacket', 'verde_oliva'],
+    ['Plain Red T-Shirt', 'rojo'],
+    ['Black Denim Skirt', 'negro'],
+    ['Faded Denim Jeans', undefined],
+    ['Plaid Baseball Cap', undefined],
+    ['Tank Top', undefined],
+    ['', undefined],
+  ])('%s → %s', (name, family) => expect(first(name)).toBe(family));
+
+  it('names every colour, in order', () => {
+    expect(namedColours('Orange and Black Backpack').map((f) => f[0])).toEqual(['naranja', 'negro']);
+  });
+});
+
+describe('colorsWithNamed', () => {
+  const c = (family: string, hex: string, share: number) => ({ family, hex, share });
+  const grey = c('gris', '#8a8a8a', 0.6);
+  const charcoal = c('antracita', '#3a3b3e', 0.4);
+
+  it('a black garment that a lamp turned grey is black, and the largest colour', () => {
+    expect(colorsWithNamed([grey, charcoal], 'Black Polo Shirt')).toEqual([c('negro', '#1a1a1a', 0.6), c('gris', '#8a8a8a', 0.4)]);
+  });
+  it('puts first the measured colour the name means, with its own shade', () => {
+    expect(colorsWithNamed([grey, c('burdeos', '#6f1c2c', 0.4)], 'Red Suede Sneakers')).toEqual([c('burdeos', '#6f1c2c', 0.6), c('gris', '#8a8a8a', 0.4)]);
+  });
+  it('in a garment of two named colours, the pixels tell which covers more', () => {
+    const measured = [c('negro', '#111111', 0.9), c('terracota', '#b5563a', 0.1)];
+    expect(colorsWithNamed(measured, 'Orange and Black Backpack')).toEqual(measured);
+  });
+  it('leaves the pixels alone when they fit the name, or it says no colour', () => {
+    const measured = [c('azul_marino', '#1f2a44', 1)];
+    for (const name of ['Blue Jumper', 'Striped Jumper', 'Mauve Jumper', null]) expect(colorsWithNamed(measured, name)).toBe(measured);
+    expect(colorsWithNamed([], 'Black Jumper')).toEqual([]);
   });
 });

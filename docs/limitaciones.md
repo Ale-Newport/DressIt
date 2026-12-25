@@ -18,8 +18,9 @@ Lista honesta de lo que **no** funciona todavía o funciona con restricciones.
    de 16 días (más allá, viajes usan la estación del año).
 6. **Asistente**: entiende un conjunto amplio pero finito de formulaciones en español; no usa LLM por
    defecto.
-7. **Visión**: modelos *zero-shot*. Color principal correcto en ~70 % de fotos reales (el negro
-   fotografiado tiende a «antracita», el blanco en sombra a «gris»); detección multi-prenda con 64 % de
+7. **Visión**: modelos *zero-shot*. Color principal correcto en el 77 % de las fotos solo con los
+   píxeles (el negro fotografiado tiende a «antracita», el blanco en sombra a «gris») y en 46-47 de 47 al
+   importar, cuando Qwen nombra la prenda; detección multi-prenda con 64 % de
    precisión (por eso siempre pasa por revisión); en fotos con la prenda puesta la máscara puede incluir
    piel o solo parte de la prenda. Marca y material rara vez son deducibles: el sistema se abstiene en
    vez de inventar. Los pesos de IS-Net (eliminación de fondo) se entrenaron en parte con DIS5K

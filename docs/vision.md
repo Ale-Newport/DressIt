@@ -401,7 +401,14 @@ subcategoría y multi no cambian; estampado −1 foto (abstención), color princ
     "celeste". Las familias neutras vecinas se confunden.
   - Los soportes de exposición que no se quitan (ver arriba) pueden entrar en el recorte y en
     los colores.
-  - `colors` incluye hasta 3 colores; el principal acierta en el 70 % de los casos.
+  - `colors` incluye hasta 3 colores; el principal, solo con los píxeles, acierta en el 77 % (36 de 47 fotos,
+    medido el 25/12/2026).
+  - **Al importar manda el color que nombra Qwen** (`colorsWithNamed` en `packages/shared/src/colors.ts`): «Black
+    Polo Shirt» es negro aunque la luz lo haya vuelto gris. Si uno de los colores medidos encaja con el nombre, se
+    usa su tono exacto; en prendas de dos colores, los píxeles deciden cuál es el principal. Con las mismas 47
+    fotos: **47 de 47** con el nombre completo y **46 de 47** con el de la importación rápida, sin perder ninguna que
+    antes acertara. La regla se escribió viendo esas fotos, así que en fotos nuevas acertará algo menos. Sin Qwen,
+    o si el nombre no dice un color claro (malva, topo, caqui), queda el de los píxeles.
 - **Estampado.** Los tejidos de punto o canalé lisos se confunden con espiguilla o pata de gallo.
 - **Subcategorías finas**, como zapatillas frente a running o lona, o jersey frente a chaleco
   de punto: se ofrecen alternativas.
