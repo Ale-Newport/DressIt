@@ -1,7 +1,9 @@
 import { router, Stack } from 'expo-router';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useStackScreenOptions } from '@/components/navigation/stackOptions';
+import { restoreQuickImports } from '@/state/quickImport';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
@@ -13,6 +15,8 @@ export const unstable_settings = { anchor: '(tabs)' };
  */
 export default function AppLayout() {
   const { t } = useTranslation();
+  // Photos that were being added when the app was closed carry on by themselves.
+  useEffect(() => void restoreQuickImports(), []);
   const closeButton = (
     <Stack.Toolbar placement="left">
       <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t('actions.close')} onPress={() => router.back()} />

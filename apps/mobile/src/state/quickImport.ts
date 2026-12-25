@@ -1,12 +1,13 @@
 import type { ImportJobDto } from '@dressit/shared';
 import { useSyncExternalStore } from 'react';
 
-import { api } from '@/api/client';
+import { api, ApiError } from '@/api/client';
 import { qk } from '@/api/keys';
 import { queryClient } from '@/api/queryClient';
 import { intelligenceStatus, liftSubjectPreview } from '@/lib/intelligence';
 import type { PhotoDrafts } from '@/lib/media';
 
+import { dropOthers, dropPhoto, keepPhoto, keptUri, loadPending, savePending } from './pendingPhotos';
 import { uploadQueue } from './uploadQueue';
 
 /**
@@ -22,12 +23,17 @@ import { uploadQueue } from './uploadQueue';
  *
  * Photos start as soon as they exist: at the shutter with the camera, and when they are tapped in the
  * picker (startPhotoDrafts), before the user confirms the selection.
+ *
+ * Photos survive the app being closed (pendingPhotos): restoreQuickImports picks each one up where it was.
  */
 export type QuickItemStage = 'uploading' | 'analysing' | 'adding' | 'done' | 'error';
 
 export interface QuickItem {
   localId: string;
   uri: string;
+  /** Its copy in pendingPhotos, there until the garment is in the wardrobe. */
+  file: string;
+  source: 'camera' | 'gallery';
   /** On-device cutout of the photo (transparent PNG), when available. */
   previewUri: string | null;
   /** The first studio photo and the garment's name, once the server has them. */
@@ -57,8 +63,11 @@ let items: QuickItem[] = [];
 /** What the app shows: everything but drafts. */
 let shown: QuickItem[] = [];
 const listeners = new Set<() => void>();
+/** The list on disk has been read: until then it is not written, or photos still to be restored would be lost. */
+let restored = false;
 const emit = () => {
   shown = items.filter((i) => !i.draft);
+  if (restored) savePending(items.filter((i) => i.stage !== 'done').map(({ file, draft, multi, source, jobId, createdAt }) => ({ file, draft, multi, source, jobId, createdAt })));
   listeners.forEach((l) => l());
 };
 const patch = (localId: string, p: Partial<QuickItem>) => {
@@ -151,16 +160,17 @@ async function discard(jobId: string) {
 
 const isThere = (localId: string) => items.some((i) => i.localId === localId);
 
-function startOne(uri: string, opts: { multi?: boolean; source?: 'camera' | 'gallery'; draft?: boolean }): string {
+type StartOptions = { multi?: boolean; source?: 'camera' | 'gallery'; draft?: boolean; file?: string; createdAt?: number };
+
+function startOne(original: string, opts: StartOptions): string {
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const file = opts.file ?? keepPhoto(id, original);
+  const uri = keptUri(file) ?? original;
   const sessionId = uploadQueue.createSession(opts.source ?? 'gallery', opts.multi ? 'multi' : 'single');
   const [localId] = uploadQueue.enqueue(sessionId, [uri], 'garment_photo') as [string];
-  items = [{ localId, uri, previewUri: null, studio: null, draft: !!opts.draft, multi: !!opts.multi, stage: 'uploading', progress: 0, jobId: null, garmentIds: [], error: null, createdAt: Date.now() }, ...items];
+  items = [newItem(localId, uri, file, opts), ...items];
   emit();
-  if (intelligenceStatus().subjectLifting) {
-    liftSubjectPreview(uri)
-      .then((r) => r && patch(localId, { previewUri: r.uri }))
-      .catch(() => {});
-  }
+  cutOut(localId, uri);
   // Upload progress → tile; the job is created as soon as the upload settles.
   const unsubscribe = uploadQueue.subscribe(() => {
     const it = uploadQueue.getState().items.find((x) => x.localId === localId);
@@ -190,6 +200,53 @@ function startOne(uri: string, opts: { multi?: boolean; source?: 'camera' | 'gal
   return localId;
 }
 
+function newItem(localId: string, uri: string, file: string, opts: StartOptions): QuickItem {
+  return { localId, uri, file, source: opts.source ?? 'gallery', previewUri: null, studio: null, draft: !!opts.draft, multi: !!opts.multi, stage: 'uploading', progress: 0, jobId: null, garmentIds: [], error: null, createdAt: opts.createdAt ?? Date.now() };
+}
+
+function cutOut(localId: string, uri: string) {
+  if (!uri || !intelligenceStatus().subjectLifting) return;
+  liftSubjectPreview(uri)
+    .then((r) => r && patch(localId, { previewUri: r.uri }))
+    .catch(() => {});
+}
+
+/**
+ * Continues the photos the app was adding when it was closed: one the server has is followed to the
+ * wardrobe, one that had not left the phone is uploaded, and one the user never confirmed is taken back.
+ * Called once the user is signed in.
+ */
+export async function restoreQuickImports(): Promise<void> {
+  if (restored) return;
+  const pending = await loadPending();
+  if (restored) return;
+  restored = true;
+  // Oldest first: each one goes on top, as when they were added.
+  for (const p of [...pending].sort((a, b) => a.createdAt - b.createdAt)) {
+    const uri = keptUri(p.file);
+    if (p.draft) {
+      if (p.jobId) void discard(p.jobId);
+    } else if (p.jobId) {
+      const localId = `job_${p.jobId}`;
+      items = [{ ...newItem(localId, uri ?? '', p.file, p), stage: 'analysing', progress: 1, jobId: p.jobId }, ...items];
+      if (uri) cutOut(localId, uri);
+      void follow(p.jobId, [localId]);
+    } else if (uri) startOne(uri, p);
+  }
+  emit();
+  dropOthers(items.map((i) => i.file));
+}
+
+/** The session ended: nothing of this account's photos stays, in memory or on the phone. */
+export function forgetQuickImports() {
+  items = [];
+  for (const s of uploadQueue.getState().sessions) uploadQueue.clearSession(s.id);
+  restored = true;
+  emit();
+  dropOthers([]);
+  restored = false;
+}
+
 async function follow(jobId: string, localIds: string[]) {
   const started = Date.now();
   let adds = 0;
@@ -199,7 +256,8 @@ async function follow(jobId: string, localIds: string[]) {
     try {
       job = await api.get<ImportJobDto>(`/v1/imports/${jobId}`);
       queryClient.setQueryData(qk.imports.job(jobId), job);
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return localIds.forEach(dismissQuickItem); // deleted elsewhere
       if (Date.now() - started > ANALYSIS_TIMEOUT_MS) break;
       await sleep(POLL_MS * 2);
       continue;
@@ -254,20 +312,21 @@ async function follow(jobId: string, localIds: string[]) {
 }
 
 function dismissDone(localIds: string[]) {
-  items = items.filter((i) => !(localIds.includes(i.localId) && i.stage === 'done'));
-  emit();
+  items.filter((i) => localIds.includes(i.localId) && i.stage === 'done').forEach((i) => dismissQuickItem(i.localId));
 }
 
 export function dismissQuickItem(localId: string) {
+  const file = items.find((i) => i.localId === localId)?.file;
   items = items.filter((i) => i.localId !== localId);
   emit();
+  if (file) dropPhoto(file);
 }
 
 export function retryQuickItem(localId: string) {
   const it = items.find((i) => i.localId === localId);
   if (!it) return;
-  dismissQuickItem(localId);
-  startOne(it.uri, { multi: it.multi });
+  items = items.filter((i) => i.localId !== localId);
+  startOne(it.uri, { multi: it.multi, source: it.source, file: it.file });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
