@@ -29,6 +29,14 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
+      # Native libraries whose version the Expo SDK chooses (`npx expo install --check`), and React Native's
+      # own test preset, which must match React Native.
+      - dependency-name: "react-native-reanimated"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react-native-gesture-handler"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@react-native/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: uv
     directory: /services/vision
@@ -65,6 +73,10 @@ updates:
     labels: ["dependencies", "docker"]
     commit-message:
       prefix: "docker"
+    ignore:
+      # Node 25 dropped corepack from the image; services/api/Dockerfile uses it to install pnpm.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
     groups:
       base-images:
         patterns: ["*"]
