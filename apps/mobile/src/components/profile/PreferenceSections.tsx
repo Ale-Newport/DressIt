@@ -16,6 +16,9 @@ export interface SectionProps {
   onChange: (patch: PrefsDraft) => void;
 }
 
+/** What PUT /v1/me/preferences accepts: one more and it rejects everything being saved. */
+const LIMITS = { styles: 8, colors: 10, size: 10, brand: 60 };
+
 export const DEFAULT_DAY_WINDOW = { start: '08:00', end: '20:00' };
 export const DEFAULT_PRIORITIES: Record<Priority, number> = { comfort: 1 / 3, elegance: 1 / 3, practicality: 1 / 3 };
 const PRIORITIES: Priority[] = ['comfort', 'elegance', 'practicality'];
@@ -31,6 +34,7 @@ export function StylesSection({ value, onChange }: SectionProps) {
       <Label>{t('preferences.styles')}</Label>
       <ChipGroup
         options={options.styles}
+        max={LIMITS.styles}
         value={value.preferredStyles ?? []}
         onChange={(v) => onChange({ preferredStyles: (v as StyleId[]) ?? [] })}
         multiple
@@ -52,6 +56,7 @@ export function ColorsSection({ value, onChange }: SectionProps) {
         options={options.colors}
         value={fav}
         multiple
+        max={LIMITS.colors}
         testIDPrefix="pref-fav-color"
         accessibilityLabel={t('preferences.favoriteColors')}
         onChange={(v) => {
@@ -64,6 +69,7 @@ export function ColorsSection({ value, onChange }: SectionProps) {
         options={options.colors}
         value={avoid}
         multiple
+        max={LIMITS.colors}
         testIDPrefix="pref-avoid-color"
         accessibilityLabel={t('preferences.avoidedColors')}
         onChange={(v) => {
@@ -103,6 +109,7 @@ export function FitSizesSection({ value, onChange }: SectionProps) {
           value={sizes.top ?? ''}
           onChangeText={(v) => setSize('top', v)}
           placeholder="M"
+          maxLength={LIMITS.size}
           autoCapitalize="characters"
           returnKeyType="next"
           submitBehavior="submit"
@@ -115,6 +122,7 @@ export function FitSizesSection({ value, onChange }: SectionProps) {
           value={sizes.bottom ?? ''}
           onChangeText={(v) => setSize('bottom', v)}
           placeholder="40"
+          maxLength={LIMITS.size}
           returnKeyType="next"
           submitBehavior="submit"
           onSubmitEditing={() => shoesRef.current?.focus()}
@@ -126,12 +134,13 @@ export function FitSizesSection({ value, onChange }: SectionProps) {
           value={sizes.shoes ?? ''}
           onChangeText={(v) => setSize('shoes', v)}
           placeholder="41"
+          maxLength={LIMITS.size}
           keyboardType="numbers-and-punctuation"
           returnKeyType="next"
           submitBehavior="submit"
           onSubmitEditing={() => dressRef.current?.focus()}
         />
-        <TextField ref={dressRef} containerStyle={styles.half} label={t('preferences.sizeDress')} value={sizes.dress ?? ''} onChangeText={(v) => setSize('dress', v)} placeholder="38" returnKeyType="done" />
+        <TextField ref={dressRef} containerStyle={styles.half} label={t('preferences.sizeDress')} value={sizes.dress ?? ''} onChangeText={(v) => setSize('dress', v)} placeholder="38" maxLength={LIMITS.size} returnKeyType="done" />
       </View>
     </View>
   );
@@ -172,6 +181,7 @@ export function BrandsBudgetSection({ value, onChange }: SectionProps) {
           accessibilityLabel={t('preferences.brands')}
           onSubmitEditing={addBrand}
           returnKeyType="done"
+          maxLength={LIMITS.brand}
           testID="pref-brand-input"
         />
         <Button label={tc('actions.add')} variant="secondary" size="sm" onPress={addBrand} disabled={!brand.trim()} />
@@ -241,6 +251,17 @@ export function weightsToLevels(weights: Record<Priority, number> | undefined): 
   return out;
 }
 
+/**
+ * The levels to show for `weights`. The weights only keep proportions (1-1-1 and 3-3-3 are the same), so the
+ * levels the user tapped are kept while they still mean those weights; read back, "Poca" would jump to "Mucha".
+ */
+export function usePriorityLevels(weights: Record<Priority, number> | undefined, read = weightsToLevels) {
+  const [tapped, setTapped] = useState<Record<Priority, number> | null>(null);
+  const kept = tapped && levelsToWeights(tapped);
+  const same = !!kept && !!weights && PRIORITIES.every((p) => Math.abs(kept[p] - weights[p]) < 0.005);
+  return { levels: tapped && same ? tapped : read(weights), setTapped };
+}
+
 export function dayWindowError(value: PrefsDraft): boolean {
   const d = value.dayWindow;
   return !!d && hhmmToMinutes(d.end) <= hhmmToMinutes(d.start);
@@ -248,7 +269,7 @@ export function dayWindowError(value: PrefsDraft): boolean {
 
 export function RoutineSection({ value, onChange }: SectionProps) {
   const { t } = useTranslation('profile');
-  const levels = weightsToLevels(value.priorities);
+  const { levels, setTapped } = usePriorityLevels(value.priorities);
   const temp = value.temperatureSensitivity ?? 0;
   const day = value.dayWindow ?? DEFAULT_DAY_WINDOW;
   const LEVEL_LABELS = ['Poca', 'Media', 'Mucha'];
@@ -280,7 +301,11 @@ export function RoutineSection({ value, onChange }: SectionProps) {
             accessibilityLabel={t(`preferences.priority.${p}`)}
             segments={LEVEL_LABELS.map((l, i) => ({ id: String(i + 1), label: l, testID: `pref-priority-${p}-${i + 1}` }))}
             value={String(levels[p])}
-            onChange={(v) => onChange({ priorities: levelsToWeights({ ...levels, [p]: Number(v) }) })}
+            onChange={(v) => {
+              const next = { ...levels, [p]: Number(v) };
+              setTapped(next);
+              onChange({ priorities: levelsToWeights(next) });
+            }}
           />
         </View>
       ))}

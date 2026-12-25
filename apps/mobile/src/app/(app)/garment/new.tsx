@@ -60,6 +60,7 @@ interface PhotoState {
 export default function NewGarmentScreen() {
   const { t } = useTranslation('wardrobe');
   const { t: tc } = useTranslation();
+  const { t: tcap } = useTranslation('capture');
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
@@ -93,6 +94,8 @@ export default function NewGarmentScreen() {
     if (res.status === 'ok' && res.uris[0]) startUpload(res.uris[0]);
     else if (res.status === 'denied') toast.show({ message: t('new.cameraDenied'), tone: 'error' });
   };
+
+  const pickFailed = (message: string) => () => toast.show({ message, tone: 'error' });
 
   const save = () => {
     if (missingRequired) {
@@ -146,8 +149,8 @@ export default function NewGarmentScreen() {
             <Text variant="small" tone="muted">
               {t('new.photoBody')}
             </Text>
-            <Button label={t('new.takePhoto')} icon="camera" size="sm" variant="secondary" onPress={() => takePhoto().then(handlePick)} testID="garment-new-take-photo" />
-            <Button label={t('new.pickPhoto')} icon="image" size="sm" variant="secondary" onPress={() => pickFromLibrary().then(handlePick)} testID="garment-new-pick-photo" />
+            <Button label={t('new.takePhoto')} icon="camera" size="sm" variant="secondary" onPress={() => takePhoto().then(handlePick).catch(pickFailed(tcap('camera.captureError')))} testID="garment-new-take-photo" />
+            <Button label={t('new.pickPhoto')} icon="image" size="sm" variant="secondary" onPress={() => pickFromLibrary().then(handlePick).catch(pickFailed(t('add.pickError')))} testID="garment-new-pick-photo" />
             {photo ? <Button label={t('new.removePhoto')} size="sm" variant="ghost" onPress={() => setPhoto(null)} /> : null}
           </View>
         </View>

@@ -8,7 +8,17 @@ import { timeAgo } from '@/lib/format';
 import { colorHex, colorLabel, humanize, styleLabel } from '@/lib/vocab';
 import { space } from '@/theme';
 
-const pct = (w: number) => Math.round((w <= 1 ? w * 100 : w) * 10) / 10;
+/** Learned style and colour affinities go from −1 to 1. */
+const pct = (w: number) => Math.round(w * 1000) / 10;
+/** Rejected looks push affinities below zero: those do not belong in "what weighs most". */
+const liked = <T extends { weight: number }>(list: T[]) => list.filter((x) => x.weight > 0);
+/** Ranking weights are coefficients (0.3, 1.4…), not fractions: what each criterion counts is its share of the total. */
+function shares(weights: Record<string, number>) {
+  const total = Object.values(weights).reduce((a, w) => a + w, 0) || 1;
+  return Object.entries(weights)
+    .sort((a, b) => b[1] - a[1])
+    .map(([key, w]) => ({ key, value: pct(w / total) }));
+}
 
 export default function StyleProfileScreen() {
   const { t } = useTranslation('profile');
@@ -35,18 +45,18 @@ export default function StyleProfileScreen() {
             {p.feedbackCount === 0 && p.topStyles.length === 0 ? (
               <EmptyState compact icon="activity" title={t('title')} body={t('styleProfile.noFeedback')} />
             ) : null}
-            {p.topStyles.length ? (
+            {liked(p.topStyles).length ? (
               <View>
                 <SectionHeader title={t('styleProfile.topStyles')} />
-                <BarChart unit=" %" data={p.topStyles.map((s) => ({ key: s.style, label: styleLabel(s.style), value: pct(s.weight) }))} testID="style-profile-styles" />
+                <BarChart unit=" %" data={liked(p.topStyles).map((s) => ({ key: s.style, label: styleLabel(s.style), value: pct(s.weight) }))} testID="style-profile-styles" />
               </View>
             ) : null}
-            {p.topColors.length ? (
+            {liked(p.topColors).length ? (
               <View>
                 <SectionHeader title={t('styleProfile.topColors')} />
                 <BarChart
                   unit=" %"
-                  data={p.topColors.map((c) => ({ key: c.family, label: colorLabel(c.family), value: pct(c.weight), color: colorHex(c.family) }))}
+                  data={liked(p.topColors).map((c) => ({ key: c.family, label: colorLabel(c.family), value: pct(c.weight), color: colorHex(c.family) }))}
                 />
               </View>
             ) : null}
@@ -58,9 +68,7 @@ export default function StyleProfileScreen() {
                 </Text>
                 <BarChart
                   unit=" %"
-                  data={Object.entries(p.rankingWeights)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([k, v]) => ({ key: k, label: humanize(k), value: pct(v) }))}
+                  data={shares(p.rankingWeights).map((w) => ({ ...w, label: t(`styleProfile.criteria.${w.key}`, { defaultValue: humanize(w.key) }) }))}
                   testID="style-profile-weights"
                 />
               </View>

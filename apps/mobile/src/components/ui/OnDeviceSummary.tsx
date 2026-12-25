@@ -36,7 +36,7 @@ export function OnDeviceSummary({ title, facts, style, testID = 'ondevice-summar
     <View style={[styles.card, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]} testID={testID} accessible accessibilityLabel={`${title}. ${q.data ?? ''}`}>
       <View style={styles.header}>
         <Icon name="cpu" size={14} color={colors.inkMuted} />
-        <Text variant="overline" tone="muted">
+        <Text variant="overline" tone="muted" style={{ flexShrink: 1 }}>
           {title}
         </Text>
       </View>

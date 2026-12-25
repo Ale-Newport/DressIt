@@ -22,8 +22,10 @@ export function RecutEditor({ target, onDone }: { target: RecutTarget; onDone: (
   const [label, setLabel] = useState<0 | 1>(1);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
-  if (source.isError) return <ErrorState error={source.error} onRetry={() => source.refetch()} />;
-  if (!source.data) return <SkeletonCard height={360} testID="recut-loading" />;
+  if (!source.data) {
+    if (source.isError) return <ErrorState error={source.error} onRetry={() => source.refetch()} />;
+    return <SkeletonCard height={360} testID="recut-loading" />;
+  }
   const img = source.data;
   const aspect = img.width && img.height ? img.width / img.height : 3 / 4;
 

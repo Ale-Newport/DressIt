@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { errorMessage } from '@/api/client';
 import { isConsentGranted, useConsents, useSetConsent } from '@/api/hooks/me';
 import { useEvents, useSyncDeviceCalendar } from '@/api/hooks/planner';
-import { Badge, Button, Card, Divider, EmptyState, ErrorState, ListRow, OfflineBanner, PermissionPrompt, Screen, SectionHeader, SkeletonList, Text, useToast } from '@/components/ui';
+import { Badge, Button, Card, Divider, EmptyState, ErrorState, ListRow, OfflineBanner, PermissionPrompt, Screen, SectionHeader, Skeleton, SkeletonList, Text, useToast } from '@/components/ui';
 import { addDays, today } from '@/lib/dates';
 import { formatDateTime } from '@/lib/format';
 import { space } from '@/theme';
@@ -74,12 +74,14 @@ export default function CalendarScreen() {
       // Data minimisation: never send notes, attendees, alarms or URLs.
       const body: DeviceCalendarSyncRequest = {
         events: list.map((e) => ({
-          externalId: e.id,
-          title: e.title,
+          // Every occurrence of a repeating event has the same id: with it alone the server would keep only the last.
+          externalId: e.recurrenceRule || e.isDetached ? `${e.id}:${toIso(e.startDate)}` : e.id,
+          // The API rejects the whole calendar if one text is missing or longer than this (video-call links in the place).
+          title: (e.title ?? '').slice(0, 300),
           startsAt: toIso(e.startDate),
           endsAt: e.endDate ? toIso(e.endDate) : null,
           allDay: !!e.allDay,
-          locationName: e.location || null,
+          locationName: e.location?.slice(0, 300) || null,
         })),
         rangeStart: start.toISOString(),
         rangeEnd: end.toISOString(),
@@ -103,7 +105,11 @@ export default function CalendarScreen() {
       </Text>
       <Badge label={t('calendar.readOnly')} icon="lock" tone="info" />
 
-      {!consent ? (
+      {consents.isError && !consents.data ? (
+        <ErrorState error={consents.error} onRetry={() => consents.refetch()} compact />
+      ) : consents.isPending || (consent && !perm) ? (
+        <Skeleton height={50} />
+      ) : !consent ? (
         <Card tone="sunken">
           <View style={{ gap: space.sm }}>
             <Text variant="body">{t('calendar.consentNeeded')}</Text>

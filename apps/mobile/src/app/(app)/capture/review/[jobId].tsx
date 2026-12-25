@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { api, errorMessage } from '@/api/client';
-import { isJobRunning, useAcceptAllDetections, useAcceptDetection, useImportJob, useRejectDetection } from '@/api/hooks';
+import { isCatalogPhotoRunning, isJobRunning, useAcceptAllDetections, useAcceptDetection, useImportJob, useRejectDetection } from '@/api/hooks';
 import { DetectionCard, draftFromDetection } from '@/components/capture/DetectionCard';
 import { jobProgress } from '@/components/capture/jobUtils';
 import {
@@ -21,6 +21,7 @@ import {
   Sheet,
   SkeletonCard,
   Text,
+  type ToastOptions,
   useToast,
 } from '@/components/ui';
 import { type FieldKey, GarmentFieldEditor } from '@/components/wardrobe/GarmentFields';
@@ -42,7 +43,7 @@ export default function ReviewScreen() {
   const [editing, setEditing] = useState<DetectionDto | null>(null);
   const [showReviewed, setShowReviewed] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [busyId, setBusyId] = useState<{ id: string; action: 'accept' | 'reject' } | null>(null);
+  const [busy, setBusy] = useState<Record<string, 'accept' | 'reject'>>({});
 
   const data = job.data;
   if (!data) {
@@ -59,6 +60,19 @@ export default function ReviewScreen() {
 
   const setOverride = (id: string, patch: Partial<GarmentWriteDto>) => setOverrides((o) => ({ ...o, [id]: { ...o[id], ...patch } }));
 
+  /** Several can be under way at once, each with its own spinner and result (`mutate` callbacks only run for the last call). */
+  const settle = async (id: string, action: 'accept' | 'reject', request: Promise<unknown>, done: ToastOptions) => {
+    setBusy((b) => ({ ...b, [id]: action }));
+    try {
+      await request;
+      toast.show(done);
+    } catch (e) {
+      toast.show({ message: errorMessage(e), tone: 'error' });
+    } finally {
+      setBusy(({ [id]: _, ...rest }) => rest);
+    }
+  };
+
   const doAccept = (d: DetectionDto) => {
     const draft = draftFromDetection(d, overrides[d.id]);
     if (!draft.category || !draft.subcategory) {
@@ -66,28 +80,19 @@ export default function ReviewScreen() {
       setEditing(d);
       return;
     }
-    setBusyId({ id: d.id, action: 'accept' });
-    accept.mutate(
-      { detectionId: d.id, overrides: overrides[d.id] },
-      {
-        onSuccess: () => toast.show({ message: t('review.accepted'), tone: 'success' }),
-        onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
-        onSettled: () => setBusyId(null),
-      },
-    );
+    void settle(d.id, 'accept', accept.mutateAsync({ detectionId: d.id, overrides: overrides[d.id] }), { message: t('review.accepted'), tone: 'success' });
   };
 
-  const doReject = (d: DetectionDto) => {
-    setBusyId({ id: d.id, action: 'reject' });
-    reject.mutate(d.id, {
-      onSuccess: () => toast.show({ message: t('review.rejected') }),
-      onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
-      onSettled: () => setBusyId(null),
-    });
-  };
+  const doReject = (d: DetectionDto) => void settle(d.id, 'reject', reject.mutateAsync(d.id), { message: t('review.rejected') });
 
   /** Edited detections are accepted with their overrides first; the rest via accept-all. */
   const doAcceptAll = async () => {
+    // A corrected category without its type would be added with the type (and category) first detected.
+    const untyped = pending.find((d) => overrides[d.id]?.category && !draftFromDetection(d, overrides[d.id]).subcategory);
+    if (untyped) {
+      setEditing(untyped);
+      return;
+    }
     setBulkBusy(true);
     try {
       let accepted = 0;
@@ -113,7 +118,7 @@ export default function ReviewScreen() {
   const done = reviewed.length;
 
   return (
-    <Screen refreshing={job.isRefetching} onRefresh={() => job.refetch()} testID="review-screen">
+    <Screen refreshing={job.isRefetching && !running && !isCatalogPhotoRunning(data)} onRefresh={() => job.refetch()} testID="review-screen">
       <OfflineBanner />
       <View style={{ gap: space.sm, paddingTop: space.md }} accessibilityLiveRegion="polite">
         <Text variant="title">{t('review.title')}</Text>
@@ -158,8 +163,8 @@ export default function ReviewScreen() {
           onAccept={() => doAccept(d)}
           onReject={() => doReject(d)}
           onEdit={() => setEditing(d)}
-          accepting={busyId?.id === d.id && busyId.action === 'accept'}
-          rejecting={busyId?.id === d.id && busyId.action === 'reject'}
+          accepting={busy[d.id] === 'accept'}
+          rejecting={busy[d.id] === 'reject'}
           jobId={data.id}
         />
       ))}

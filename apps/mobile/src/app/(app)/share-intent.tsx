@@ -74,8 +74,6 @@ export default function ShareIntentScreen() {
       <OfflineBanner />
       {!isReady ? (
         <SkeletonCard height={160} />
-      ) : shareError ? (
-        <EmptyState icon="alert-triangle" title={t('share.errorTitle')} body={shareError} actionLabel={t('share.pasteLink')} onAction={() => router.replace('/import/link')} testID="share-error" />
       ) : url ? (
         <View style={{ gap: space.lg }}>
           <Card tone="sunken" style={{ gap: space.xs }}>
@@ -145,6 +143,9 @@ export default function ShareIntentScreen() {
             router.replace('/armario');
           }}
         />
+      ) : shareError ? (
+        // Last: the library keeps an old error when something new arrives.
+        <EmptyState icon="alert-triangle" title={t('share.errorTitle')} body={shareError} actionLabel={t('share.pasteLink')} onAction={() => router.replace('/import/link')} testID="share-error" />
       ) : (
         <EmptyState
           icon="share"

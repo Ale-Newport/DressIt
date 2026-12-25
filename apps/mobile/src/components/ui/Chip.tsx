@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 
-import { hairline, radius, space, useTheme } from '@/theme';
+import { hairline, radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -23,11 +23,12 @@ export interface ChipProps {
 
 export function Chip({ label, selected, onPress, swatch, icon, role = 'button', disabled, testID, size = 'md', accessibilityHint, style }: ChipProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const content = (
     <>
       {swatch ? <View style={[styles.swatch, { backgroundColor: swatch, borderColor: colors.lineStrong }]} /> : null}
       {icon ? <Icon name={icon} size={14} color={selected ? colors.inkInverse : colors.ink} /> : null}
-      <Text variant={size === 'sm' ? 'caption' : 'small'} color={selected ? colors.inkInverse : colors.ink} numberOfLines={1}>
+      <Text variant={size === 'sm' ? 'caption' : 'small'} color={selected ? colors.inkInverse : colors.ink} numberOfLines={large ? undefined : 1} style={styles.label}>
         {label}
       </Text>
     </>
@@ -146,11 +147,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.xs + 2,
     paddingHorizontal: space.md + 2,
+    paddingVertical: space.xs,
     minHeight: 38,
     borderRadius: radius.pill,
     borderWidth: hairline * 2,
   },
   chipSm: { minHeight: 28, paddingHorizontal: space.sm + 2 },
+  label: { flexShrink: 1 },
   swatch: { width: 14, height: 14, borderRadius: 7, borderWidth: hairline * 2 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   scroll: { gap: space.sm, paddingRight: space.lg },

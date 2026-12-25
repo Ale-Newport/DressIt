@@ -62,10 +62,11 @@ export function CutoutImage({ image, variant = 'thumb', inset = 0, shadow = true
 }
 
 /** "Generada con IA": shown on every AI-generated picture. */
-export function AiBadge({ testID, compact }: { testID?: string; compact?: boolean }) {
+export function AiBadge({ testID, compact, style }: { testID?: string; compact?: boolean; style?: ViewStyle }) {
   return (
-    <View style={[styles.badge, compact && styles.badgeCompact]} accessible accessibilityLabel="Imagen generada con IA" testID={testID}>
-      <Text variant="caption" color="#fff" style={compact ? { fontSize: 10, lineHeight: 12 } : undefined}>
+    <View style={[styles.badge, compact && styles.badgeCompact, style]} accessible accessibilityLabel="Imagen generada con IA" testID={testID}>
+      {/* The label lies on the picture: it grows, but not until it hides the garment or leaves the frame. */}
+      <Text variant="caption" color="#fff" maxFontSizeMultiplier={1.6} style={compact ? { fontSize: 10, lineHeight: 12 } : undefined}>
         {compact ? 'IA' : 'Generada con IA'}
       </Text>
     </View>
@@ -75,5 +76,5 @@ export function AiBadge({ testID, compact }: { testID?: string; compact?: boolea
 const styles = StyleSheet.create({
   inset: { position: 'absolute' },
   badgeCompact: { left: 2, bottom: 2, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 },
-  badge: { position: 'absolute', left: 6, bottom: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(20,16,12,0.62)' },
+  badge: { position: 'absolute', left: 6, bottom: 6, maxWidth: '90%', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(20,16,12,0.62)' },
 });

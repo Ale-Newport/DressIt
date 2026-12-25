@@ -58,7 +58,8 @@ export default function LinkImportScreen() {
 
   const submit = () => {
     setTouched(true);
-    if (!valid) return;
+    // The keyboard's return key gets here even while the button is disabled.
+    if (!valid || !online || linkImport.isPending) return;
     setResult(null);
     linkImport.mutate(
       { url: trimmed },

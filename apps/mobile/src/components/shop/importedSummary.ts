@@ -2,10 +2,13 @@ import type { ImportedProductDto, ProductSummaryDto } from '@dressit/shared';
 
 import { hostnameOf } from '@/lib/urls';
 
+/** How long a checked price counts as current; the API uses the same (PRICE_FRESHNESS_HOURS). */
+const FRESH_MS = 24 * 3600_000;
+
 /**
  * Maps an imported product (link import / page capture) to the summary shape
- * used by ProductCard and the shopping screens. Only *verified* price data is
- * treated as fresh; anything else renders as "precio no verificado".
+ * used by ProductCard and the shopping screens. Only *verified* and recent price
+ * data is treated as fresh; anything else renders as "precio no verificado".
  */
 export function importedToSummary(p: ImportedProductDto): ProductSummaryDto {
   const price = p.price?.value ?? null;
@@ -35,7 +38,7 @@ export function importedToSummary(p: ImportedProductDto): ProductSummaryDto {
     image: p.images[0] ?? null,
     productUrl: p.canonicalUrl ?? p.url,
     verifiedAt: p.price?.verified ? p.verifiedAt : null,
-    isStale: !p.price?.verified,
+    isStale: !p.price?.verified || !p.verifiedAt || Date.now() - new Date(p.verifiedAt).getTime() > FRESH_MS,
     isSponsored: false,
     isAffiliate: false,
   };

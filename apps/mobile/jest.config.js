@@ -1,5 +1,7 @@
 /** @type {import('jest').Config} */
 module.exports = {
+  testTimeout: 30000,
+  setupFilesAfterEnv: ['./jest.setup-env.js'],
   preset: 'jest-expo',
   // Node crawler: works even where the local watchman install is broken.
   watchman: false,

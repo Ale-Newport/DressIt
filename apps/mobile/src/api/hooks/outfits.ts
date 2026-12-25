@@ -133,5 +133,7 @@ export function useHistory(from?: string, to?: string) {
   return useQuery({
     queryKey: qk.history(from, to),
     queryFn: () => api.get<UsageHistoryDto[]>('/v1/history', { from, to }),
+    // "See earlier months" asks for a longer period: what is on screen stays meanwhile.
+    placeholderData: (prev) => prev,
   });
 }

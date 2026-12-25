@@ -82,6 +82,8 @@ export default function InAppBrowserScreen() {
   const onMessage = (e: WebViewMessageEvent) => {
     const msg = parseCaptureMessage(e.nativeEvent.data);
     if (!msg || !capturing || !timer.current) return;
+    // Any frame can post messages, adverts included: only the page in the address bar is trusted.
+    if (!matchesStoreFrame(e.nativeEvent.url, nav.url)) return;
     if (msg.type === 'dressit:capture' && !matchesStoreFrame(e.nativeEvent.url, msg.url)) return;
     finishCapture();
     if (msg.type === 'dressit:capture-error') {

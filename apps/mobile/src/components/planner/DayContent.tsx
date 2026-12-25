@@ -36,8 +36,10 @@ export function EventRow({ event }: { event: CalendarEventDto }) {
   );
 }
 
+/** Midnight to midnight on this device: the API sends UTC, so the text of the timestamp says nothing. */
 function isAllDay(e: CalendarEventDto): boolean {
-  return /T00:00(:00)?/.test(e.startsAt) && (!e.endsAt || /T00:00(:00)?/.test(e.endsAt) || /T23:59/.test(e.endsAt));
+  const minutes = (iso: string) => new Date(iso).getHours() * 60 + new Date(iso).getMinutes();
+  return minutes(e.startsAt) === 0 && (!e.endsAt || minutes(e.endsAt) === 0 || minutes(e.endsAt) === 23 * 60 + 59);
 }
 
 function safeTime(iso: string): string {

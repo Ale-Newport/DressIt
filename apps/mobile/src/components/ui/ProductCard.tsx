@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { formatMoney, timeAgo } from '@/lib/format';
 import { AVAILABILITY_LABELS, colorHex } from '@/lib/vocab';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Badge } from './Badge';
 import { GarmentSilhouette } from './GarmentSilhouette';
@@ -37,6 +37,7 @@ export interface ProductCardProps {
 
 export function ProductCard({ product, onPress, layout = 'vertical', highlight, matchLabel, now, testID = 'product-card' }: ProductCardProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const { t } = useTranslation();
   const fresh = priceFreshness(product, now);
   const price = product.price ? formatMoney(product.price) : null;
@@ -91,19 +92,19 @@ export function ProductCard({ product, onPress, layout = 'vertical', highlight, 
         ) : null}
       </View>
       <View style={[styles.body, horizontal && { flex: 1 }]}>
-        <Text variant="overline" tone="muted" numberOfLines={1} testID={product.brand && product.brand !== product.retailer.name ? undefined : `${testID}-store`}>
+        <Text variant="overline" tone="muted" numberOfLines={large ? undefined : 1} testID={product.brand && product.brand !== product.retailer.name ? undefined : `${testID}-store`}>
           {product.brand ?? product.retailer.name}
         </Text>
-        <Text variant="smallStrong" numberOfLines={2}>
+        <Text variant="smallStrong" numberOfLines={large ? undefined : 2}>
           {product.title}
         </Text>
         {product.brand && product.brand !== product.retailer.name ? (
-          <Text variant="caption" tone="muted" numberOfLines={1} testID={`${testID}-store`}>
+          <Text variant="caption" tone="muted" numberOfLines={large ? undefined : 1} testID={`${testID}-store`}>
             {product.retailer.name}
           </Text>
         ) : null}
         {product.reference ? (
-          <Text variant="caption" tone="muted" numberOfLines={1}>
+          <Text variant="caption" tone="muted" numberOfLines={large ? undefined : 1}>
             {product.retailer.id === 'met_archive' ? 'Inv.' : 'Ref.'} {product.reference}
           </Text>
         ) : null}
@@ -121,11 +122,11 @@ export function ProductCard({ product, onPress, layout = 'vertical', highlight, 
             ) : null}
           </View>
         )}
-        <Text variant="caption" tone={fresh.verified ? 'success' : 'warning'} numberOfLines={2} testID={fresh.verified ? `${testID}-verified` : `${testID}-unverified`}>
+        <Text variant="caption" tone={fresh.verified ? 'success' : 'warning'} numberOfLines={large ? undefined : 2} testID={fresh.verified ? `${testID}-verified` : `${testID}-unverified`}>
           {product.historical ? 'Archivo · Sin venta confirmada' : fresh.label}
         </Text>
         {highlight ? (
-          <Text variant="caption" tone="accent" numberOfLines={2}>
+          <Text variant="caption" tone="accent" numberOfLines={large ? undefined : 2}>
             {highlight}
           </Text>
         ) : null}
@@ -150,7 +151,7 @@ const styles = StyleSheet.create({
   noImage: { position: 'absolute', bottom: space.xs, alignSelf: 'center' },
   discount: { position: 'absolute', top: space.sm, left: space.sm },
   body: { gap: 3 },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: space.sm },
   strike: { textDecorationLine: 'line-through' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: 2 },
 });

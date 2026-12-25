@@ -48,7 +48,7 @@ export default function PreferencesScreen() {
 
   const value: PrefsDraft = { ...prefs.data, ...draft };
   const change = (patch: PrefsDraft) => setDraft((d) => ({ ...d, ...patch }));
-  const nameChanged = !!name && !!me.data && name.trim() !== me.data.displayName;
+  const nameChanged = !!name?.trim() && name.trim() !== me.data?.displayName;
   const dirty = Object.keys(draft).length > 0 || nameChanged;
   const invalid = budgetError(value) || dayWindowError(value) || (name !== null && !name.trim());
 
@@ -56,7 +56,8 @@ export default function PreferencesScreen() {
     try {
       if (nameChanged && name) await updateMe.mutateAsync({ displayName: name.trim() });
       if (Object.keys(draft).length) await updatePrefs.mutateAsync(draft);
-      setDraft({});
+      // Only what was sent is saved: a change made while it was saving stays pending.
+      setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => v !== draft[k as keyof PrefsDraft])));
       toast.show({ message: t('preferences.saved'), tone: 'success' });
     } catch (e) {
       toast.show({ message: errorMessage(e), tone: 'error' });
@@ -78,7 +79,7 @@ export default function PreferencesScreen() {
       }
     >
       <OfflineBanner />
-      <TextField label={t('preferences.displayName')} value={name ?? ''} onChangeText={setName} autoComplete="name" />
+      <TextField label={t('preferences.displayName')} value={name ?? ''} onChangeText={setName} autoComplete="name" maxLength={80} />
       <Divider />
       <StylesSection value={value} onChange={change} />
       <Divider />

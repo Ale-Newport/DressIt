@@ -73,7 +73,7 @@ export default function PremiumScreen() {
           </Text>
           {(['studioPhoto', 'tryOn'] as const).map((k) => (
             <View key={k} style={{ gap: space.xs }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: space.sm }}>
                 <Text variant="body">{t(`premium.usage.${k}`)}</Text>
                 <Text variant="body" tone="muted">
                   {t('premium.usageValue', { used: p.usage[k].used, limit: p.usage[k].limit })}

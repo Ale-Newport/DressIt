@@ -35,7 +35,8 @@ export default function ScanScreen() {
     setCode(ean);
     setQrText(null);
     textImport.reset();
-    textImport.mutate({ text: `EAN ${ean}`, source: 'label' });
+    // A 12-digit UPC-A is the EAN-13 that starts with 0; the server only knows codes of 8 and 13 digits.
+    textImport.mutate({ text: `EAN ${ean.length === 12 ? `0${ean}` : ean}`, source: 'label' });
   };
 
   const onScanned = (r: BarcodeScanningResult) => {

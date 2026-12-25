@@ -7,11 +7,11 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/api/client';
 import { useAvatarProfile, useConsents, useDeleteAvatarProfile, useSaveAvatarProfile, useSetConsent } from '@/api/hooks';
 import { uploadImage } from '@/api/upload';
-import { Button, Card, Divider, Icon, ListRow, Text, useToast } from '@/components/ui';
+import { Button, Card, Divider, ErrorState, Icon, ListRow, SkeletonList, Text, useToast } from '@/components/ui';
 import { AvatarBases } from './AvatarBases';
 import { confirmAction } from '@/lib/dialogs';
 import { pickFromLibrary, takePhoto } from '@/lib/media';
-import { radius, space, touchTarget, useTheme } from '@/theme';
+import { radius, space, touchTarget, useLargeText, useTheme } from '@/theme';
 
 type Slot = 'face' | 'body';
 const KIND: Record<Slot, UploadKind> = { face: 'self_face', body: 'self_body' };
@@ -23,6 +23,7 @@ const KIND: Record<Slot, UploadKind> = { face: 'self_face', body: 'self_body' };
  */
 export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compact?: boolean }) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const { t } = useTranslation('profile');
   const toast = useToast();
   const consents = useConsents();
@@ -76,6 +77,11 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
     }
   };
 
+  // Until the server answers, neither "turn it on" nor empty photo slots would be true.
+  const failed = consents.isError && !consents.data ? consents : granted && profile.isError && !profile.data ? profile : null;
+  if (failed) return <ErrorState error={failed.error} onRetry={() => failed.refetch()} compact />;
+  if (consents.isPending || (granted && profile.isPending)) return <SkeletonList rows={2} />;
+
   if (!granted) {
     return (
       <Card testID="avatar-consent">
@@ -84,7 +90,7 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
           <Text variant="small" tone="muted">
             {t('avatarSetup.consentNote')}
           </Text>
-          <Button label={t('avatarSetup.enable')} icon="user" onPress={() => setConsent.mutate({ kind: 'avatar', granted: true })} loading={setConsent.isPending} testID="avatar-enable" />
+          <Button label={t('avatarSetup.enable')} icon="user" onPress={() => setConsent.mutate({ kind: 'avatar', granted: true }, { onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }) })} loading={setConsent.isPending} testID="avatar-enable" />
         </View>
       </Card>
     );
@@ -92,12 +98,12 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
 
   return (
     <View style={{ gap: space.lg }} testID="avatar-setup">
-      <View style={styles.slots}>
+      <View style={[styles.slots, large && styles.slotsLarge]}>
         {(['face', 'body'] as const).map((slot) => {
           const uri = local[slot] ?? current[slot]?.thumbUrl ?? null;
           const slotA11y = t(slot === 'face' ? 'avatarSetup.faceA11y' : 'avatarSetup.bodyA11y');
           return (
-            <View key={slot} style={styles.slot}>
+            <View key={slot} style={large ? styles.slotLarge : styles.slot}>
               <View style={[styles.frame, slot === 'body' && styles.frameBody, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}>
                 {uri ? (
                   <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" accessible accessibilityRole="image" accessibilityLabel={t('avatarSetup.photoOf', { slot: slotA11y })} />
@@ -169,6 +175,9 @@ export function AvatarSetup({ onSaved, compact }: { onSaved?: () => void; compac
 const styles = StyleSheet.create({
   slots: { flexDirection: 'row', gap: space.md },
   slot: { flex: 1, gap: space.xs },
+  // Very large text does not fit in half the width.
+  slotsLarge: { flexDirection: 'column' },
+  slotLarge: { gap: space.xs },
   frame: { width: '100%', aspectRatio: 1, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   frameBody: { aspectRatio: 3 / 4 },
   actions: { flexDirection: 'row', gap: space.xs },

@@ -105,11 +105,21 @@ export default function HomeScreen() {
     return null;
   };
 
+  /** New looks start from the first one: the list keeps its scroll when only its data changes. */
+  const toFirstLook = () => {
+    setPage(0);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  };
+
   const regenerate = () => {
     Haptics.selectionAsync().catch(() => {});
     setSeed(Math.floor(Math.random() * 1_000_000));
-    setPage(0);
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    toFirstLook();
+  };
+
+  const adjust = (k: AdjustmentKey) => {
+    setAdjustments((a) => toggleAdjustment(a, k));
+    toFirstLook();
   };
 
   const sendFeedback = (outfit: OutfitDto, body: FeedbackRequest, successMessage: string, after?: () => void) => {
@@ -145,6 +155,7 @@ export default function HomeScreen() {
   };
 
   const onMarkUnavailable = (garment: GarmentDto, status: Extract<GarmentStatus, 'laundry' | 'stored'>) => {
+    if (changeStatus.isPending) return;
     setMarkingGarmentId(garment.id);
     changeStatus.mutate(
       { id: garment.id, status },
@@ -177,6 +188,8 @@ export default function HomeScreen() {
   const weather = recs.data?.weather ?? home.data?.weather ?? null;
   const weatherError = recs.data?.weatherError ?? home.data?.weatherError ?? null;
   const visibleOutfits = (recs.data?.outfits ?? []).filter((o) => o.status !== 'rejected');
+  // The last look discarded leaves the page past the end.
+  const current = Math.min(page, visibleOutfits.length - 1);
   const activeAdjustments = ADJUSTMENT_KEYS.filter((k) => isAdjustmentActive(adjustments, k));
 
   // --- Full-screen states -----------------------------------------------------
@@ -253,7 +266,7 @@ export default function HomeScreen() {
                 if (typeof v === 'string') {
                   Haptics.selectionAsync().catch(() => {});
                   setPickedOccasion(v);
-                  setPage(0);
+                  toFirstLook();
                 }
               }}
               allowDeselect={false}
@@ -278,7 +291,7 @@ export default function HomeScreen() {
                   icon="x"
                   selected
                   size="sm"
-                  onPress={() => setAdjustments((a) => toggleAdjustment(a, k))}
+                  onPress={() => adjust(k)}
                   accessibilityHint={t('adjustments.removeHint')}
                   testID={`home-adjust-active-${k}`}
                 />
@@ -353,9 +366,9 @@ export default function HomeScreen() {
                 />
               </View>
               {visibleOutfits.length > 1 ? (
-                <View style={styles.dots} accessibilityLabel={t('look.page', { current: Math.min(page, visibleOutfits.length - 1) + 1, total: visibleOutfits.length })}>
+                <View style={styles.dots} accessibilityLabel={t('look.page', { current: current + 1, total: visibleOutfits.length })}>
                   {visibleOutfits.map((o, i) => (
-                    <View key={o.id} style={[styles.dot, { backgroundColor: i === page ? colors.ink : colors.lineStrong, width: i === page ? 16 : 6 }]} />
+                    <View key={o.id} style={[styles.dot, { backgroundColor: i === current ? colors.ink : colors.lineStrong, width: i === current ? 16 : 6 }]} />
                   ))}
                 </View>
               ) : null}
@@ -377,7 +390,7 @@ export default function HomeScreen() {
         visible={!!moreOutfit}
         onClose={() => setMoreOutfit(null)}
         adjustments={adjustments}
-        onToggleAdjustment={(k) => setAdjustments((a) => toggleAdjustment(a, k))}
+        onToggleAdjustment={adjust}
         onRegenerate={regenerate}
         onMarkUnavailable={onMarkUnavailable}
         markingGarmentId={markingGarmentId}

@@ -78,6 +78,6 @@ function TabsSegmentedControl<T extends string>({ segments, value, onChange, sty
 
 const styles = StyleSheet.create({
   host: { alignSelf: 'stretch', minHeight: 32 },
-  row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, gap: space.lg },
+  row: { flexDirection: 'row', flexWrap: 'wrap', borderBottomWidth: StyleSheet.hairlineWidth, gap: space.lg },
   tab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -StyleSheet.hairlineWidth, paddingHorizontal: 2, borderRadius: radius.xs },
 });

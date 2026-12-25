@@ -205,7 +205,9 @@ export function BulkEditSheet({ visible, onClose, ids, onDone }: { visible: bool
     if (status) patch.status = status;
     if (spaceId) patch.spaceId = spaceId === '__none__' ? null : spaceId;
     if (fav !== 'keep') patch.favorite = fav === 'yes';
-    if (addTags.length) patch.addTags = addTags;
+    // A tag typed but not added yet counts too.
+    const tagsToAdd = [...new Set([...addTags, newTag.trim()])].filter(Boolean);
+    if (tagsToAdd.length) patch.addTags = tagsToAdd;
     if (removeTags.length) patch.removeTags = removeTags;
     if (Object.keys(patch).length === 0) {
       setError(t('bulk.nothing'));

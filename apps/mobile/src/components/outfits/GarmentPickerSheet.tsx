@@ -1,5 +1,5 @@
 import { type Category, type GarmentDto, getSubcategory, type OutfitSlot } from '@dressit/shared';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -43,6 +43,12 @@ export function GarmentPickerSheet({ visible, slot, onClose, onPick, selectedId,
   const { t } = useTranslation('outfits');
   const [q, setQ] = useState('');
   const [showAll, setShowAll] = useState(false);
+  // The same sheet serves every slot: a search for a shirt must not filter the shoes picked next.
+  useEffect(() => {
+    if (visible) return;
+    setQ('');
+    setShowAll(false);
+  }, [visible]);
   const debouncedQ = useDebounced(q.trim());
   const category = slot ? categoryForSlot(slot) : undefined;
   const query = useGarments({ q: debouncedQ || undefined, category, status: 'all', sort: 'recent', limit: 60 }, visible && !!slot);

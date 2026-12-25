@@ -234,7 +234,7 @@ export default function CatalogSearchScreen() {
           contentContainerStyle={styles.list}
           onEndReachedThreshold={0.6}
           onEndReached={() => {
-            if (search.hasNextPage && !search.isFetchingNextPage) search.fetchNextPage();
+            if (search.hasNextPage && !search.isFetchingNextPage && !search.isFetchNextPageError) search.fetchNextPage();
           }}
           refreshing={search.isRefetching}
           onRefresh={() => search.refetch()}
@@ -271,7 +271,13 @@ export default function CatalogSearchScreen() {
               />
             )
           }
-          ListFooterComponent={search.isFetchingNextPage ? <ActivityIndicator style={{ margin: space.lg }} color={colors.inkMuted} /> : undefined}
+          ListFooterComponent={
+            search.isFetchingNextPage ? (
+              <ActivityIndicator style={{ margin: space.lg }} color={colors.inkMuted} />
+            ) : search.isFetchNextPageError ? (
+              <ErrorState error={search.error} compact onRetry={() => search.fetchNextPage()} />
+            ) : undefined
+          }
         />
       ) : search.isError ? (
         <ErrorState error={search.error} onRetry={() => search.refetch()} />

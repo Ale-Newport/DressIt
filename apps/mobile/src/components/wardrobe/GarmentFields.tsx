@@ -9,7 +9,7 @@ import {
   type Season,
   type StyleId,
 } from '@dressit/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -78,10 +78,8 @@ export function centsToEuroInput(cents: number | null | undefined): string {
   return (cents / 100).toFixed(2).replace('.', ',');
 }
 
-/** Step for a numeric attribute whose scale is unknown (0–1 or 0–100). */
-function stepFor(value: number): { step: number; max: number } {
-  return value <= 1 ? { step: 0.05, max: 1 } : { step: 5, max: 100 };
-}
+/** The API's scales: formality is 0–100; warmth is insulation in clo, 0–3 (a warm coat is above 1). */
+const SCALES = { formality: { step: 5, max: 100 }, warmth: { step: 0.05, max: 3 } };
 
 export interface GarmentFieldEditorProps {
   field: FieldKey;
@@ -332,7 +330,8 @@ export function GarmentFieldEditor({ field, draft, onChange, hideLabel, testIDPr
       return (
         <NumberStepper
           label={t(field === 'formality' ? 'fields.formality' : 'fields.warmth')}
-          value={(field === 'formality' ? draft.formality : draft.warmth) ?? 50}
+          scale={field}
+          value={field === 'formality' ? draft.formality ?? 50 : draft.warmth ?? 0.5}
           onChange={(n) => onChange(field === 'formality' ? { formality: n } : { warmth: n })}
           testID={`${testIDPrefix}-${field}`}
         />
@@ -412,6 +411,10 @@ function PriceEditor({ cents, onChange, testIDPrefix }: { cents: number | null; 
   const [text, setText] = useState(centsToEuroInput(cents));
   const parsed = parseEuroToCents(text);
   const invalid = Number.isNaN(parsed);
+  useEffect(() => {
+    // The price can also change from outside, when a half-done form is restored.
+    setText((s) => (parseEuroToCents(s) === cents ? s : centsToEuroInput(cents)));
+  }, [cents]);
   return (
     <TextField
       label={t('fields.purchasePrice')}
@@ -429,10 +432,10 @@ function PriceEditor({ cents, onChange, testIDPrefix }: { cents: number | null; 
   );
 }
 
-function NumberStepper({ label, value, onChange, testID }: { label: string; value: number; onChange: (n: number) => void; testID: string }) {
-  const { step, max } = stepFor(value);
+function NumberStepper({ label, scale, value, onChange, testID }: { label: string; scale: keyof typeof SCALES; value: number; onChange: (n: number) => void; testID: string }) {
+  const { step, max } = SCALES[scale];
   const clamp = (n: number) => Math.max(0, Math.min(max, Math.round(n * 100) / 100));
-  const display = max === 1 ? `${Math.round(value * 100)} %` : String(Math.round(value));
+  const display = scale === 'warmth' ? `${Math.round(value * 100)} %` : String(Math.round(value));
   return (
     <View style={styles.group}>
       <Text variant="smallStrong">{label}</Text>

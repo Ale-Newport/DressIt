@@ -3,7 +3,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { darkPalette, elevation, lightPalette, radius, space, useTheme } from '@/theme';
+import { darkPalette, elevation, lightPalette, radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Icon } from './Icon';
 import { Text } from './Text';
@@ -52,6 +52,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => void }) {
   const { colors, reduceMotion, scheme } = useTheme();
+  const large = useLargeText();
   // The toast uses the inverse surface, so its accent comes from the opposite palette.
   const inverseAccent = scheme === 'dark' ? lightPalette.accent : darkPalette.accent;
   const insets = useSafeAreaInsets();
@@ -64,12 +65,12 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => vo
       pointerEvents="box-none"
     >
       <View
-        style={[styles.toast, elevation.sheet, { backgroundColor: colors.surfaceInverse }]}
+        style={[styles.toast, large && styles.toastLarge, elevation.sheet, { backgroundColor: colors.surfaceInverse }]}
         accessibilityLiveRegion="polite"
         testID="toast"
       >
         <Icon name={icon} size={18} color={toast.tone === 'error' ? inverseAccent : colors.inkInverse} />
-        <Text variant="small" color={colors.inkInverse} style={{ flex: 1 }}>
+        <Text variant="small" color={colors.inkInverse} style={large ? styles.messageLarge : { flex: 1 }}>
           {toast.message}
         </Text>
         {toast.action ? (
@@ -106,4 +107,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.md + 2,
     borderRadius: radius.md,
   },
+  // Very large text: the action wraps under the message.
+  toastLarge: { flexWrap: 'wrap' },
+  messageLarge: { flexGrow: 1, flexShrink: 1, flexBasis: '75%' },
 });

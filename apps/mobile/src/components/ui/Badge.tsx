@@ -1,7 +1,7 @@
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -19,6 +19,7 @@ export interface BadgeProps {
 
 export function Badge({ label, tone = 'neutral', icon, style, testID, accessibilityLabel }: BadgeProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const map: Record<BadgeTone, { bg: string; fg: string }> = {
     neutral: { bg: colors.surfaceAlt, fg: colors.inkMuted },
     accent: { bg: colors.accentSoft, fg: colors.accent },
@@ -38,7 +39,7 @@ export function Badge({ label, tone = 'neutral', icon, style, testID, accessibil
       accessibilityLabel={accessibilityLabel ?? label}
     >
       {icon ? <Icon name={icon} size={11} color={c.fg} /> : null}
-      <Text variant="caption" color={c.fg} numberOfLines={1}>
+      <Text variant="caption" color={c.fg} numberOfLines={large ? undefined : 2} style={styles.label}>
         {label}
       </Text>
     </View>
@@ -84,4 +85,5 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  label: { flexShrink: 1 },
 });

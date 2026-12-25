@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, type PressableProps, StyleSheet, View } f
 import { useTranslation } from 'react-i18next';
 
 import { colorHex, colorLabel, statusLabel, subcategoryLabel } from '@/lib/vocab';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Badge } from './Badge';
 import { AiBadge, CutoutImage } from './CutoutImage';
@@ -45,6 +45,7 @@ export interface GarmentTileProps {
 
 export function GarmentTile({ garment, onPress, onLongPress, selected, selectionMode, showMeta = true, testID, caption, dense, accessibilityActions, onAccessibilityAction }: GarmentTileProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const { t } = useTranslation();
   const img = garment.image;
   const label = describeGarment(garment);
@@ -81,7 +82,7 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
           />
         )}
         <View style={styles.topRow} pointerEvents="none">
-          {garment.isDemo ? <Badge label={t('badges.demo')} tone="inverse" /> : aiOnTop ? <View style={styles.aiOnTop}><AiBadge compact /></View> : <View />}
+          {garment.isDemo ? <Badge label={t('badges.demo')} tone="inverse" /> : aiOnTop ? <View style={styles.aiOnTop}><AiBadge compact style={styles.aiInline} /></View> : <View />}
           {selectionMode ? (
             <View style={[styles.check, { backgroundColor: selected ? colors.accent : colors.surface, borderColor: colors.lineStrong }]}>
               {selected ? <Icon name="check" size={14} color={colors.accentInk} /> : null}
@@ -97,7 +98,7 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
         ) : garment.studio ? (
           <View style={[styles.status, styles.studio, { backgroundColor: colors.surface }]} pointerEvents="none" testID={`${testID ?? `garment-tile-${garment.id}`}-studio`}>
             {garment.studio === 'processing' ? <ActivityIndicator size="small" color={colors.inkMuted} style={styles.spinner} /> : <View style={[styles.dot, { backgroundColor: colors.accent }]} />}
-            <Text variant="caption" color={colors.ink} style={styles.studioText} numberOfLines={1}>
+            <Text variant="caption" color={colors.ink} style={styles.studioText} numberOfLines={large ? undefined : 1} maxFontSizeMultiplier={1.6}>
               {garment.studio === 'preview' ? t('studio.preview') : t('studio.processing')}
             </Text>
           </View>
@@ -105,11 +106,11 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
       </View>
       {showMeta ? (
         <View style={styles.meta}>
-          <Text variant={dense ? 'caption' : 'smallStrong'} numberOfLines={1}>
+          <Text variant={dense ? 'caption' : 'smallStrong'} numberOfLines={large ? undefined : 1}>
             {garment.name || subcategoryLabel(garment.subcategory)}
           </Text>
           {dense ? null : (
-            <Text variant="caption" tone="muted" numberOfLines={1}>
+            <Text variant="caption" tone="muted" numberOfLines={large ? undefined : 1}>
               {caption ?? (garment.brand ? `${garment.brand} · ${subcategoryLabel(garment.subcategory)}` : subcategoryLabel(garment.subcategory))}
             </Text>
           )}
@@ -124,13 +125,15 @@ const styles = StyleSheet.create({
   tileDense: { gap: space.xs },
   media: { width: '100%', aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 2 },
   studio: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, maxWidth: '92%' },
-  studioText: { fontSize: 11, lineHeight: 14 },
+  studioText: { fontSize: 11, lineHeight: 14, flexShrink: 1 },
   spinner: { transform: [{ scale: 0.6 }], width: 12, height: 12 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   dimmed: { opacity: 0.7 },
-  aiOnTop: { width: 24, height: 18, marginLeft: -space.sm + 2, marginTop: -space.sm + 2 },
+  // In the row instead of floating, so the label can grow without leaving the photo.
+  aiOnTop: { marginLeft: -space.xs, marginTop: -space.xs },
+  aiInline: { position: 'relative', left: 0, bottom: 0, maxWidth: undefined },
   topRow: { position: 'absolute', top: space.sm, left: space.sm, right: space.sm, flexDirection: 'row', justifyContent: 'space-between' },
   check: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  status: { position: 'absolute', bottom: space.sm, left: space.sm },
+  status: { position: 'absolute', bottom: space.sm, left: space.sm, maxWidth: '92%' },
   meta: { gap: 1, paddingHorizontal: 2 },
 });

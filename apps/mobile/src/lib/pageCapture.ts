@@ -29,9 +29,10 @@ export const CAPTURE_SCRIPT = `
   try {
     var blocks = [];
     var nodes = document.querySelectorAll('script[type="application/ld+json"]');
+    var room = 1000000; // the API takes 2 MB in all
     for (var i = 0; i < nodes.length && blocks.length < 20; i++) {
       var t = nodes[i].textContent || '';
-      if (t.length > 0 && t.length <= 200000) blocks.push(t);
+      if (t.length > 0 && t.length <= Math.min(200000, room)) { blocks.push(t); room -= t.length; }
     }
     var meta = {};
     var metas = document.querySelectorAll('meta[property], meta[name]');

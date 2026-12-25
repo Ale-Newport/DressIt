@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { hairline, radius, space, useTheme } from '@/theme';
+import { hairline, radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Text } from './Text';
 
@@ -28,9 +28,10 @@ export interface SectionHeaderProps {
 
 /** Editorial section heading: small caps overline + serif title + optional action. */
 export function SectionHeader({ overline, title, action, style }: SectionHeaderProps) {
+  const large = useLargeText();
   return (
-    <View style={[styles.section, style]}>
-      <View style={{ flex: 1 }}>
+    <View style={[styles.section, large && styles.sectionLarge, style]}>
+      <View style={large ? undefined : { flex: 1 }}>
         {overline ? (
           <Text variant="overline" tone="muted">
             {overline}
@@ -63,6 +64,8 @@ export function ProgressBar({ value, label, style, testID }: { value: number; la
 
 const styles = StyleSheet.create({
   section: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md, marginBottom: space.md },
+  // Very large text: the action goes under the title instead of squeezing it.
+  sectionLarge: { flexDirection: 'column', alignItems: 'flex-start' },
   track: { height: 4, borderRadius: radius.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radius.pill },
 });

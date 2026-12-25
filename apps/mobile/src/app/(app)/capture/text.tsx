@@ -33,6 +33,7 @@ interface ImageState {
 export default function TextImportScreen() {
   const { t } = useTranslation('capture');
   const { t: tc } = useTranslation();
+  const { t: tw } = useTranslation('wardrobe');
   const { colors } = useTheme();
   const toast = useToast();
   const params = useLocalSearchParams<{ text?: string; source?: string }>();
@@ -54,6 +55,8 @@ export default function TextImportScreen() {
     if (res.status === 'ok' && res.uris[0]) startUpload(res.uris[0], uploadKindFor(source));
     else if (res.status === 'denied') toast.show({ message: tc('permission.deniedBody'), tone: 'error' });
   };
+
+  const pickFailed = (message: string) => () => toast.show({ message, tone: 'error' });
 
   const uploading = !!image && !image.imageId && !image.error;
   const analyze = () => {
@@ -149,10 +152,10 @@ export default function TextImportScreen() {
               icon="image"
               variant="secondary"
               size="sm"
-              onPress={() => pickFromLibrary().then(handlePick)}
+              onPress={() => pickFromLibrary().then(handlePick).catch(pickFailed(tw('add.pickError')))}
               testID="text-import-pick"
             />
-            <Button label={t('text.takePhoto')} icon="camera" variant="secondary" size="sm" onPress={() => takePhoto().then(handlePick)} />
+            <Button label={t('text.takePhoto')} icon="camera" variant="secondary" size="sm" onPress={() => takePhoto().then(handlePick).catch(pickFailed(t('camera.captureError')))} />
           </View>
           <Card tone="sunken">
             <View style={styles.note}>

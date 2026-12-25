@@ -71,7 +71,7 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
 
   const title = outfitTitle(outfit, t('card.untitled'));
 
-  const sendFeedback = (body: Omit<FeedbackRequest & { id: string }, 'id'>, message: string, after?: () => void) =>
+  const sendFeedback = (body: Omit<FeedbackRequest & { id: string }, 'id'>, message: string, after?: () => void, failed?: () => void) =>
     feedback.mutate(
       { id: outfit.id, ...body },
       {
@@ -79,7 +79,10 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
           toast.show({ message, tone: 'success' });
           after?.();
         },
-        onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+        onError: (e) => {
+          toast.show({ message: errorMessage(e), tone: 'error' });
+          failed?.();
+        },
       },
     );
 
@@ -178,8 +181,10 @@ function OutfitDetail({ outfit, refreshing, onRefresh }: { outfit: OutfitDto; re
           value={rating}
           disabled={feedback.isPending}
           onChange={(r) => {
+            const previous = rating;
             setRating(r);
-            sendFeedback({ action: 'rate', rating: r }, t('detail.ratedToast'));
+            // Not saved: the stars go back to what the stylist really knows.
+            sendFeedback({ action: 'rate', rating: r }, t('detail.ratedToast'), undefined, () => setRating(previous));
           }}
           testID="outfit-detail-rating"
         />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useTranslation } from 'react-i18next';
 
@@ -46,44 +46,51 @@ export function ConfirmDialog({
     if (visible) setValue(input?.initialValue ?? '');
   }, [visible, input?.initialValue]);
   const blocked = !!input?.required && !value.trim();
+  // Once confirmed the request cannot be taken back: closing would only hide how it ends.
+  const cancel = () => {
+    if (!loading) onCancel();
+  };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={cancel} statusBarTranslucent>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.backdrop, { backgroundColor: colors.scrim }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityRole="button" accessibilityLabel={cancelLabel ?? t('actions.cancel')} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={cancel} accessibilityRole="button" accessibilityLabel={cancelLabel ?? t('actions.cancel')} />
         <View
           style={[styles.dialog, elevation.sheet, { backgroundColor: colors.background }]}
           accessibilityViewIsModal
           accessibilityRole="alert"
-          onAccessibilityEscape={onCancel}
+          onAccessibilityEscape={cancel}
           testID={testID}
         >
-          <Text variant="heading">{title}</Text>
-          {message ? (
-            <Text variant="body" tone="muted">
-              {message}
-            </Text>
-          ) : null}
-          {input ? (
-            <TextField
-              label={input.label}
-              placeholder={input.placeholder}
-              value={value}
-              onChangeText={setValue}
-              secureTextEntry={input.secure}
-              secureToggle={input.secure}
-              autoFocus
-              autoCapitalize="none"
-              testID={testID ? `${testID}-input` : undefined}
-            />
-          ) : null}
-          {error ? (
-            <Text variant="small" tone="danger" accessibilityLiveRegion="polite">
-              {error}
-            </Text>
-          ) : null}
+          {/* Very large text makes the message taller than the screen: it scrolls and the buttons stay. */}
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" bounces={false}>
+            <Text variant="heading">{title}</Text>
+            {message ? (
+              <Text variant="body" tone="muted">
+                {message}
+              </Text>
+            ) : null}
+            {input ? (
+              <TextField
+                label={input.label}
+                placeholder={input.placeholder}
+                value={value}
+                onChangeText={setValue}
+                secureTextEntry={input.secure}
+                secureToggle={input.secure}
+                autoFocus
+                autoCapitalize="none"
+                testID={testID ? `${testID}-input` : undefined}
+              />
+            ) : null}
+            {error ? (
+              <Text variant="small" tone="danger" accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+          </ScrollView>
           <View style={styles.actions}>
-            <Button label={cancelLabel ?? t('actions.cancel')} variant="ghost" onPress={onCancel} testID={testID ? `${testID}-cancel` : undefined} />
+            <Button label={cancelLabel ?? t('actions.cancel')} variant="ghost" disabled={loading} onPress={cancel} testID={testID ? `${testID}-cancel` : undefined} />
             <Button
               label={confirmLabel ?? t('actions.confirm')}
               variant={destructive ? 'danger' : 'primary'}
@@ -101,6 +108,8 @@ export function ConfirmDialog({
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'center', padding: space.xl },
-  dialog: { borderRadius: radius.lg, padding: space.xl, gap: space.md },
+  dialog: { borderRadius: radius.lg, padding: space.xl, gap: space.md, maxHeight: '100%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { gap: space.md },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm, marginTop: space.sm, flexWrap: 'wrap' },
 });

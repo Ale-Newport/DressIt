@@ -3,7 +3,7 @@ import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -31,6 +31,7 @@ const COLUMNS = 3;
 const RAIL: Category[] = ['top', 'bottom', 'one_piece', 'outerwear', 'footwear', 'accessory', 'swimwear'];
 
 type Segment = 'garments' | 'looks';
+type SearchBarCommands = NonNullable<NonNullable<ComponentProps<typeof Stack.SearchBar>['ref']>['current']>;
 type Cell = { kind: 'quick'; item: QuickItem } | { kind: 'garment'; garment: GarmentDto };
 
 /**
@@ -49,6 +50,7 @@ export default function ArmarioScreen() {
 
   const [segment, setSegment] = useState<Segment>('garments');
   const [search, setSearch] = useState('');
+  const searchBar = useRef<SearchBarCommands>(null);
   const [debounced, setDebounced] = useState('');
   const [filters, setFilters] = useState<WardrobeFilters>({});
   const [sort, setSort] = useState<WardrobeSort>('recent');
@@ -65,6 +67,7 @@ export default function ArmarioScreen() {
   }, [params.add, router, quickAdd]);
   useEffect(() => {
     if (params.spaceId || params.tag) {
+      setSegment('garments'); // the tab may have been left showing the looks
       setFilters((f) => ({ ...f, spaceId: params.spaceId || f.spaceId, tag: params.tag || f.tag }));
       router.setParams({ spaceId: undefined, tag: undefined });
     }
@@ -113,6 +116,7 @@ export default function ArmarioScreen() {
     <>
       <Stack.Screen options={{ title: selecting ? t('selection.count', { count: selection.size }) : t('title') }} />
       <Stack.SearchBar
+        ref={searchBar}
         placeholder={t('searchPlaceholder')}
         placement="stacked"
         autoCapitalize="none"
@@ -242,6 +246,7 @@ export default function ArmarioScreen() {
           onAction={() => {
             setFilters({});
             setSearch('');
+            searchBar.current?.clearText(); // the native field keeps its own text
           }}
           testID="armario-filtered-empty"
         />

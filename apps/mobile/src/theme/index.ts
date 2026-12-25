@@ -1,2 +1,2 @@
 export * from './tokens';
-export { ThemeProvider, useTheme, type Theme, type ThemePreference } from './ThemeProvider';
+export { ThemeProvider, useLargeText, useTheme, type Theme, type ThemePreference } from './ThemeProvider';

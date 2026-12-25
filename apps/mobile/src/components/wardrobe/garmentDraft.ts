@@ -150,16 +150,12 @@ export function displayValue(g: GarmentDetailDto, field: FieldKey, ctx: DisplayC
     case 'purchasePrice':
       return g.purchasePrice ? formatCents(g.purchasePrice.cents, g.purchasePrice.currency) : ctx.none;
     case 'formality':
-      return formatScale(g.formality);
+      return String(Math.round(g.formality));
     case 'warmth':
-      return formatScale(g.warmth);
+      return `${Math.round(g.warmth * 100)} %`; // clo: a warm coat is above 1
     default:
       return ctx.none;
   }
-}
-
-function formatScale(n: number): string {
-  return n <= 1 ? `${Math.round(n * 100)} %` : String(Math.round(n));
 }
 
 export const DETAIL_FIELDS: FieldKey[] = [

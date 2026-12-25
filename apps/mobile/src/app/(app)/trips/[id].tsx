@@ -113,10 +113,8 @@ function TripDetail({ trip, refreshing, onRefresh }: { trip: TripDto; refreshing
               quantity={item.quantity}
               packed={item.packed}
               onToggle={() =>
-                toggle.mutate(
-                  { garmentId: item.garment.id, packed: !item.packed },
-                  { onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }) },
-                )
+                // The promise, not mutate's callbacks: those only run for the last of several items ticked in a row.
+                void toggle.mutateAsync({ garmentId: item.garment.id, packed: !item.packed }).catch((e) => toast.show({ message: errorMessage(e), tone: 'error' }))
               }
               testID={`trip-pack-${item.garment.id}`}
             />

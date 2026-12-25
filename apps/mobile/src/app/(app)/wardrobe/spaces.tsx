@@ -46,14 +46,18 @@ export default function SpacesScreen() {
 
   const sorted = [...(spaces.data ?? [])].sort((a, b) => a.position - b.position);
 
-  const move = (index: number, dir: -1 | 1) => {
-    const a = sorted[index];
-    const b = sorted[index + dir];
-    if (!a || !b) return;
-    const onError = (e: unknown) => toast.show({ message: errorMessage(e), tone: 'error' });
-    // Swap positions (two PATCH calls; the list refetches after each).
-    update.mutate({ id: a.id, position: b.position === a.position ? a.position + dir : b.position }, { onError });
-    update.mutate({ id: b.id, position: a.position }, { onError });
+  const move = async (index: number, dir: -1 | 1) => {
+    const next = [...sorted];
+    const [moved] = next.splice(index, 1);
+    if (!moved) return;
+    next.splice(index + dir, 0, moved);
+    try {
+      // Positions repeat or leave gaps once a space has been deleted: each one gets its place in the list.
+      // Awaited together: callbacks given to `mutate` only run for the last of several calls.
+      await Promise.all(next.map((s, position) => (s.position === position ? null : update.mutateAsync({ id: s.id, position }))));
+    } catch (e) {
+      toast.show({ message: errorMessage(e), tone: 'error' });
+    }
   };
 
   return (
@@ -96,8 +100,8 @@ export default function SpacesScreen() {
                         }),
                     })
                   }
-                  onUp={() => move(i, -1)}
-                  onDown={() => move(i, 1)}
+                  onUp={() => void move(i, -1)}
+                  onDown={() => void move(i, 1)}
                 />
               </View>
             ))}
@@ -165,7 +169,12 @@ function SpaceSheet({ editing, onClose }: { editing: SpaceDto | 'new' | null; on
   const update = useUpdateSpace();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<SpaceKind>('armario');
+  const { reset: resetCreate } = create;
+  const { reset: resetUpdate } = update;
   useEffect(() => {
+    // An earlier error is not about the space being opened now.
+    resetCreate();
+    resetUpdate();
     if (editing && editing !== 'new') {
       setName(editing.name);
       setKind(editing.kind);
@@ -173,7 +182,7 @@ function SpaceSheet({ editing, onClose }: { editing: SpaceDto | 'new' | null; on
       setName('');
       setKind('armario');
     }
-  }, [editing]);
+  }, [editing, resetCreate, resetUpdate]);
   const isNew = editing === 'new';
   const mutation = isNew ? create : update;
   const submit = () => {

@@ -36,14 +36,15 @@ export function QueueThumb({ item, index, size = 72, onDark }: { item: QueueItem
     <View style={{ width: size, gap: 4 }} testID={`queue-item-${index}`}>
       <View
         style={[styles.thumb, { width: size, height: size * 1.25, backgroundColor: colors.surfaceAlt, borderColor: item.status === 'error' ? colors.danger : 'transparent' }]}
-        accessible
-        accessibilityLabel={`${t('item.photo', { index: index + 1 })}: ${status}`}
       >
-        {lifted.data ? (
-          <Image source={{ uri: lifted.data }} style={[StyleSheet.absoluteFill, styles.lifted]} contentFit="contain" accessible={false} testID={`queue-item-${index}-lifted`} />
-        ) : (
-          <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
-        )}
+        {/* Read on its own: grouping the whole thumb would hide its buttons from VoiceOver. */}
+        <View style={StyleSheet.absoluteFill} accessible accessibilityLabel={`${t('item.photo', { index: index + 1 })}: ${status}`}>
+          {lifted.data ? (
+            <Image source={{ uri: lifted.data }} style={[StyleSheet.absoluteFill, styles.lifted]} contentFit="contain" accessible={false} testID={`queue-item-${index}-lifted`} />
+          ) : (
+            <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+          )}
+        </View>
         {item.status === 'done' ? (
           <View style={[styles.badge, { backgroundColor: colors.success }]}>
             <Icon name="check" size={12} color="#fff" />

@@ -270,6 +270,8 @@ export async function importedToWardrobe(ctx: AppContext, trx: Tx, userId: strin
   if (!subcategory || !getSubcategory(subcategory)) throw badRequest('Indica qué tipo de prenda es (no hemos podido deducirlo con seguridad).');
   const family = body.overrides?.colors ? null : (d.colorFamily?.value ?? null);
   const famHex = family ? COLOR_FAMILIES.find((c) => c.id === family)?.hex : undefined;
+  // The shop's price stands for the price paid until the user gives one; the app's prices are all in euros.
+  const paid = body.purchasePriceCents ?? (d.price?.value.currency === 'EUR' ? d.price.value.cents : null);
   const garmentId = await createGarment(
     trx,
     userId,
@@ -286,7 +288,7 @@ export async function importedToWardrobe(ctx: AppContext, trx: Tx, userId: strin
       fit: body.overrides?.fit,
       notes: body.overrides?.notes ?? null,
       purchaseDate: body.purchaseDate ?? null,
-      purchasePriceCents: body.purchasePriceCents ?? d.price?.value.cents ?? null,
+      purchasePriceCents: paid,
       imageId: body.imageId ?? null,
       tags: body.overrides?.tags,
     },
@@ -306,11 +308,12 @@ export async function importedToWardrobe(ctx: AppContext, trx: Tx, userId: strin
       imported_product_id: row.id,
       retailer_id: row.retailer_id,
       purchased_on: body.purchaseDate ?? null,
-      price_cents: body.purchasePriceCents ?? d.price?.value.cents ?? null,
+      price_cents: paid,
       size_label: body.size ?? null,
       source: 'link',
     })
     .execute();
+  await trx.deleteFrom('wishlist_items').where('imported_product_id', '=', row.id).execute(); // no longer wished for
   if (body.imageId) {
     const hasCutout = await trx.selectFrom('garment_images').select('id').where('parent_image_id', '=', body.imageId).where('kind', '=', 'cutout').executeTakeFirst();
     if (!hasCutout) await enqueueGarmentImageProcessing(ctx, trx, userId, garmentId, body.imageId);

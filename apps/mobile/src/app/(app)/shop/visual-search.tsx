@@ -1,7 +1,7 @@
 import type { Category, VisualSearchResponse } from '@dressit/shared';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -33,6 +33,8 @@ type Phase = { kind: 'idle' } | { kind: 'uploading'; progress: number } | { kind
 
 export default function VisualSearchScreen() {
   const { t } = useTranslation('shop');
+  const { t: tc } = useTranslation('capture');
+  const { t: tw } = useTranslation('wardrobe');
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
@@ -41,10 +43,16 @@ export default function VisualSearchScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [imageId, setImageId] = useState<string | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
+  /** The category chosen last, for a search already running when it changes. */
+  const wanted = useRef<Category | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
 
   const choose = async (source: 'camera' | 'library') => {
-    const res = source === 'camera' ? await takePhoto() : await pickFromLibrary();
+    const res = await (source === 'camera' ? takePhoto() : pickFromLibrary()).catch(() => null);
+    if (!res) {
+      toast.show({ message: source === 'camera' ? tc('camera.captureError') : tw('add.pickError'), tone: 'error' });
+      return;
+    }
     if (res.status === 'denied') {
       toast.show({ message: t('visual.cameraDenied'), tone: 'error' });
       return;
@@ -57,7 +65,7 @@ export default function VisualSearchScreen() {
   };
 
   /** Upload (once per photo) then search. */
-  const run = async (uri: string, existingImageId: string | null, cat: Category | null = category) => {
+  const run = async (uri: string, existingImageId: string | null) => {
     try {
       let id = existingImageId;
       if (!id) {
@@ -67,7 +75,12 @@ export default function VisualSearchScreen() {
         setImageId(id);
       }
       setPhase({ kind: 'searching' });
-      const result = await visualSearch.mutateAsync({ imageId: id, ...(cat ? { category: cat } : {}), limit: 24 });
+      let cat: Category | null;
+      let result: VisualSearchResponse;
+      do {
+        cat = wanted.current;
+        result = await visualSearch.mutateAsync({ imageId: id, ...(cat ? { category: cat } : {}), limit: 24 });
+      } while (cat !== wanted.current);
       setPhase({ kind: 'done', result });
     } catch (e) {
       setPhase({ kind: 'error', error: e });
@@ -111,7 +124,8 @@ export default function VisualSearchScreen() {
           onChange={(v) => {
             const next = (v as Category) ?? null;
             setCategory(next);
-            if (photoUri && imageId && !busy) run(photoUri, imageId, next);
+            wanted.current = next;
+            if (photoUri && imageId && !busy) run(photoUri, imageId);
           }}
           scroll
           testIDPrefix="visual-category"

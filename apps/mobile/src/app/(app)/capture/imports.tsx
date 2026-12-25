@@ -16,7 +16,7 @@ export default function ImportsScreen() {
   const router = useRouter();
   const jobs = useImportJobs();
   return (
-    <Screen refreshing={jobs.isRefetching} onRefresh={() => jobs.refetch()} testID="imports-screen">
+    <Screen refreshing={jobs.isRefetching && !jobs.data?.some(isJobRunning)} onRefresh={() => jobs.refetch()} testID="imports-screen">
       <OfflineBanner />
       <QueryView
         query={jobs}

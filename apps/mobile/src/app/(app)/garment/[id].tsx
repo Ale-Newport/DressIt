@@ -43,7 +43,7 @@ import { type FieldKey, GarmentFieldEditor } from '@/components/wardrobe/Garment
 import { OnDeviceDescription } from '@/components/wardrobe/OnDeviceDescription';
 import { GarmentPhotoTools } from '@/components/wardrobe/GarmentPhotoTools';
 import { CatalogPhotoCard } from '@/components/wardrobe/CatalogPhotoCard';
-import { today } from '@/lib/dates';
+import { toISODate, today } from '@/lib/dates';
 import { confirmAction, promptText, SYSTEM_PROMPT } from '@/lib/dialogs';
 import { useFormDraft } from '@/lib/drafts';
 import { capitalize, formatLongDate, formatMoney, formatShortDate } from '@/lib/format';
@@ -51,17 +51,28 @@ import { options, statusLabel, subcategoryLabel } from '@/lib/vocab';
 import { hairline, radius, space, useTheme } from '@/theme';
 import { openWebLink } from '@/lib/urls';
 
+/** The day of a timestamp on this phone: its first ten characters are the day in UTC, the one before just after midnight in Spain. */
+const localDay = (iso: string) => toISODate(new Date(iso));
+
 export default function GarmentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('wardrobe');
   const query = useGarment(id);
   const g = query.data;
+  // A studio photo being made: refresh until it settles, as the wardrobe does.
+  const processing = !!g?.studio;
+  const { refetch } = query;
+  useEffect(() => {
+    if (!processing) return;
+    const id = setInterval(() => void refetch(), 3000);
+    return () => clearInterval(id);
+  }, [processing, refetch]);
 
   return (
     <>
       <Stack.Screen options={{ title: g?.name || (g ? subcategoryLabel(g.subcategory) : '') }} />
       {g ? (
-        <GarmentDetail garment={g} refreshing={query.isRefetching} onRefresh={() => query.refetch()} />
+        <GarmentDetail garment={g} refreshing={query.isRefetching && !processing} onRefresh={() => query.refetch()} />
       ) : query.isError ? (
         <Screen>
           <ErrorState error={query.error} onRetry={() => query.refetch()} />
@@ -278,8 +289,8 @@ function GarmentDetail({ garment: g, refreshing, onRefresh }: { garment: Garment
               <View key={`${h.startedAt}-${i}`} style={styles.histRow}>
                 <Badge label={statusLabel(h.status)} tone={h.status === 'available' ? 'success' : 'neutral'} />
                 <Text variant="small" tone="muted" style={{ flex: 1 }}>
-                  {t('detail.since', { date: formatShortDate(h.startedAt.slice(0, 10)) })}
-                  {h.endedAt ? ` · ${t('detail.until', { date: formatShortDate(h.endedAt.slice(0, 10)) })}` : ''}
+                  {t('detail.since', { date: formatShortDate(localDay(h.startedAt)) })}
+                  {h.endedAt ? ` · ${t('detail.until', { date: formatShortDate(localDay(h.endedAt)) })}` : ''}
                   {h.note ? ` · ${h.note}` : ''}
                 </Text>
               </View>
@@ -322,7 +333,7 @@ function GarmentDetail({ garment: g, refreshing, onRefresh }: { garment: Garment
         <SectionHeader title={t('detail.source')} />
         <Text variant="body">{t(`sources.${g.source}`)}</Text>
         <Text variant="small" tone="muted">
-          {t('detail.addedOn', { date: formatShortDate(g.createdAt.slice(0, 10)) })}
+          {t('detail.addedOn', { date: formatShortDate(localDay(g.createdAt)) })}
         </Text>
         {g.sourceUrl ? (
           <Button label={t('detail.sourceLink')} variant="ghost" icon="external-link" onPress={() => void openWebLink(g.sourceUrl).catch(() => {})} />
@@ -420,8 +431,11 @@ function AttributeEditSheet({ garment, field, onClose }: { garment: GarmentDetai
   const update = useUpdateGarment(garment.id);
   const [draft, setDraft] = useState<GarmentWriteDto>(() => garmentToDraft(garment));
   useEffect(() => {
-    if (field) setDraft(garmentToDraft(garment));
-    // Reset the draft each time a field editor opens.
+    if (field) {
+      setDraft(garmentToDraft(garment));
+      update.reset();
+    }
+    // Reset the draft (and an earlier error) each time a field editor opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [field]);
   // An edit in progress survives the app being closed; closing the sheet discards it.

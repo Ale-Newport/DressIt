@@ -20,8 +20,9 @@ export interface OwnItSheetProps {
 
 /**
  * "Ya lo tengo": adds a product to the wardrobe ONLY after explicit confirmation.
- * - imported product → `POST /v1/imports/link/:id/to-wardrobe`
- * - catalog product → wishlist item (created if needed) → `POST /v1/wishlist/:id/owned`
+ * - product in the wishlist → `POST /v1/wishlist/:id/owned`, which also takes it off the list
+ * - other imported product → `POST /v1/imports/link/:id/to-wardrobe`
+ * - other catalog product → wishlist item, created first → `POST /v1/wishlist/:id/owned`
  */
 export function OwnItSheet({ visible, product, onClose, onOwned, wishlistItemId }: OwnItSheetProps) {
   const { t } = useTranslation('shop');
@@ -61,10 +62,10 @@ export function OwnItSheet({ visible, product, onClose, onOwned, wishlistItemId 
     };
     try {
       let garment: GarmentDetailDto;
-      if (product.kind === 'imported') {
+      let itemId = wishlistItemId ?? findWishlistItem(wishlist.data, { kind: product.kind, id: product.id })?.id ?? null;
+      if (product.kind === 'imported' && !itemId) {
         garment = await linkToWardrobe.mutateAsync(body);
       } else {
-        let itemId = wishlistItemId ?? findWishlistItem(wishlist.data, { kind: product.kind, id: product.id })?.id ?? null;
         if (!itemId) itemId = (await addToWishlist.mutateAsync({ product: { kind: product.kind, id: product.id } })).id;
         garment = await owned.mutateAsync({ id: itemId, ...body });
       }

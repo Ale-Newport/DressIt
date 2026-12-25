@@ -16,8 +16,9 @@ import { type CalendarView, isCurrentPeriod, monthSummary, monthWeeks, nextDayTo
 import { StreakBadge } from '@/components/calendar/Streak';
 import { WeekList } from '@/components/calendar/WeekList';
 import { Button, ErrorState, Icon, IconButton, OfflineBanner, Screen, SegmentedControl, Skeleton, SkeletonGroup, Text, useToast } from '@/components/ui';
-import { today as deviceToday } from '@/lib/dates';
+import { addDays, today as deviceToday } from '@/lib/dates';
 import { capitalize, formatMonthYear, formatShortDate } from '@/lib/format';
+import { usePremiumGate } from '@/state/premium';
 import { radius, space, useTheme } from '@/theme';
 
 /** A horizontal swipe longer than this changes the period. */
@@ -49,6 +50,7 @@ export default function CalendarScreen() {
   const suggestFor = useMemo(() => (data ? suggestionWindow(range.days, byDate, today) : null), [data, range.days, byDate, today]);
   const summary = useMemo(() => (data && view === 'month' ? monthSummary(data.days, start, today) : null), [data, view, start, today]);
   const suggest = useSuggestLooks();
+  const gate = usePremiumGate();
 
   // Neighbouring periods load in the background (without starting renders) so swiping is instant.
   useEffect(() => {
@@ -89,7 +91,9 @@ export default function CalendarScreen() {
   const changeView = (v: CalendarView) => {
     setView(v);
     // Keep the same moment in view: the week of today when it is in the month shown, else the month's first week.
-    setStart(v === 'month' ? periodStart('month', start) : periodStart('week', today.slice(0, 7) === start.slice(0, 7) ? today : start));
+    // A month's first week can start in the month before, so going back uses the week's last day (or today).
+    const inWeek = isCurrentPeriod('week', start, today) ? today : addDays(start, 6);
+    setStart(v === 'month' ? periodStart('month', inWeek) : periodStart('week', today.slice(0, 7) === start.slice(0, 7) ? today : start));
   };
   const openDay = useCallback((date: string) => {
     Haptics.selectionAsync().catch(() => {});
@@ -114,10 +118,10 @@ export default function CalendarScreen() {
   const nothingYet = !!data && data.stats.streak === 0 && data.stats.loggedThisMonth === 0 && data.days.every((d) => !d.worn.length && !d.planned.length && !d.wornGarments.length);
 
   const runSuggest = () => {
-    if (!suggestFor) return;
+    if (!suggestFor || !gate.allow('weekPlanner', 'planner')) return;
     suggest.mutate(suggestFor, {
       onSuccess: () => toast.show({ message: t('toasts.suggested'), tone: 'success' }),
-      onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+      onError: (e) => gate.handleError(e, 'planner') || toast.show({ message: errorMessage(e), tone: 'error' }),
     });
   };
 

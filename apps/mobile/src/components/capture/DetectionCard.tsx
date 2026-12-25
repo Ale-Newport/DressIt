@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Badge, Button, Card, Chip, ConfidenceBadge, GarmentSilhouette, Icon, Text } from '@/components/ui';
 import { CutoutImage } from '@/components/ui/CutoutImage';
-import { categoryLabel, colorHex, fitLabel, materialLabel, patternLabel, seasonLabel, styleLabel, subcategoryLabel } from '@/lib/vocab';
+import { categoryLabel, colorHex, colorLabel, fitLabel, materialLabel, patternLabel, seasonLabel, styleLabel, subcategoryLabel } from '@/lib/vocab';
 import { radius, space, useTheme } from '@/theme';
 
 import { familiesFromColors } from '../wardrobe/GarmentFields';
@@ -15,6 +15,7 @@ type PredKey = 'category' | 'subcategory' | 'pattern' | 'materials' | 'styles' |
 const PRED_ORDER: PredKey[] = ['category', 'subcategory', 'brand', 'pattern', 'materials', 'styles', 'seasons', 'fit', 'formality', 'warmth'];
 
 function label(key: PredKey, value: unknown): string {
+  if (value == null) return '—'; // cleared by the user
   const list = (xs: unknown, fn: (x: string) => string) => (Array.isArray(xs) ? (xs as string[]).map(fn).join(', ') : '');
   switch (key) {
     case 'category':
@@ -110,7 +111,7 @@ export function DetectionCard({ detection: d, index, overrides, onOverride, onAc
             />
           ) : null}
           {families.length ? (
-            <View style={styles.swatches} accessible accessibilityLabel={`${t('review.fields.colors')}: ${families.join(', ')}`}>
+            <View style={styles.swatches} accessible accessibilityLabel={`${t('review.fields.colors')}: ${families.map(colorLabel).join(', ')}`}>
               {families.map((f) => (
                 <View key={f} style={[styles.swatch, { backgroundColor: colorHex(f) ?? '#ccc', borderColor: colors.lineStrong }]} />
               ))}

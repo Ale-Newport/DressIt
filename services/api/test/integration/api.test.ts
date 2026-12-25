@@ -464,6 +464,7 @@ describe('store link import', () => {
     expect(wish.json().product).toMatchObject({ kind: 'imported', title: 'Gabardina larga beige' });
     const g = (await t.app.inject({ method: 'POST', url: `/v1/imports/link/${r.id}/to-wardrobe`, headers: u.auth, payload: { size: 'M', purchaseDate: '2026-11-23' } })).json();
     expect(g).toMatchObject({ subcategory: 'gabardina', source: 'link', size: 'M', purchasePrice: { cents: 8995, currency: 'EUR' }, sourceUrl: `${store.base}/es/p/gabardina-123` });
+    expect((await t.app.inject({ method: 'GET', url: '/v1/wishlist', headers: u.auth })).json()).toEqual([]); // owned: no longer wished for
   });
   it('reports blocked, unavailable, robots-disallowed and non-product pages honestly', async () => {
     const u = await registerUser(t);

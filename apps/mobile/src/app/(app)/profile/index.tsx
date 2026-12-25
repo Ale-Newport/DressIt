@@ -44,8 +44,10 @@ export default function PerfilScreen() {
   const prefs = usePreferences(!!maxQuality?.configured);
   const updatePrefs = useUpdatePreferences();
   const quality: StudioPhotoQuality = prefs.data?.studioPhotoQuality ?? 'standard';
+  // What the control shows: the choice being saved, or the saved one.
+  const shownQuality = (updatePrefs.isPending && updatePrefs.variables?.studioPhotoQuality) || quality;
   const setQuality = (v: StudioPhotoQuality) => {
-    if (v === quality || !prefs.data) return;
+    if (v === shownQuality) return;
     if (v === 'max' && !gate.allow('maxQualityPhoto', 'photo_quality')) return;
     updatePrefs.mutate({ studioPhotoQuality: v }, { onError: (e) => gate.handleError(e, 'photo_quality') || toast.show({ message: errorMessage(e), tone: 'error' }) });
   };
@@ -82,7 +84,7 @@ export default function PerfilScreen() {
         <Divider inset={48} />
         <ListRow icon="user" title={t('rows.avatar')} subtitle={t('rows.avatarSub')} onPress={() => router.push('/profile/avatar')} testID="perfil-avatar" />
         <Divider inset={48} />
-        <ListRow icon="map-pin" title={t('rows.city')} value={me.data?.location?.name ?? t('rows.cityEmpty')} onPress={() => router.push('/profile/location')} testID="perfil-city" />
+        <ListRow icon="map-pin" title={t('rows.city')} value={me.data ? (me.data.location?.name ?? t('rows.cityEmpty')) : null} onPress={() => router.push('/profile/location')} testID="perfil-city" />
         <Divider inset={48} />
         <ListRow icon="calendar" title={t('rows.calendar')} subtitle={t('rows.calendarSub')} onPress={() => router.push('/profile/calendar')} />
         <Divider inset={48} />
@@ -115,12 +117,12 @@ export default function PerfilScreen() {
             { id: 'dark', label: t('appearance.dark') },
           ]}
         />
-        {maxQuality?.configured ? (
+        {maxQuality?.configured && prefs.data ? (
           <View style={{ gap: space.xs }} testID="perfil-photo-quality">
             <Text variant="body">{t('rows.photoQuality')}</Text>
             <SegmentedControl<StudioPhotoQuality>
               accessibilityLabel={t('rows.photoQuality')}
-              value={updatePrefs.isPending && updatePrefs.variables?.studioPhotoQuality ? updatePrefs.variables.studioPhotoQuality : quality}
+              value={shownQuality}
               onChange={setQuality}
               segments={[
                 { id: 'standard', label: t('photoQuality.standard'), testID: 'perfil-photo-quality-standard' },
@@ -141,7 +143,7 @@ export default function PerfilScreen() {
           icon="play-circle"
           title={t('rows.replayOnboarding')}
           subtitle={t('rows.replayOnboardingSub')}
-          onPress={restart.isPending ? undefined : () => restart.mutate()}
+          onPress={restart.isPending ? undefined : () => restart.mutate(undefined, { onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }) })}
           testID="perfil-replay-onboarding"
         />
         <Divider inset={48} />

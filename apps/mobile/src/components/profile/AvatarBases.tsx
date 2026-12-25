@@ -4,10 +4,10 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { useCreateAvatarBase, useGenerationStatus } from '@/api/hooks';
-import { Button, ChipGroup, CutoutImage, Text, useToast } from '@/components/ui';
+import { Button, ChipGroup, CutoutImage, Icon, Text, useToast } from '@/components/ui';
 import { BACKGROUND_LABEL, BACKGROUND_SWATCH, baseLabel, VIEW_LABEL } from '@/lib/avatar';
 import { usePremiumGate } from '@/state/premium';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 const BACKGROUNDS: AvatarBackground[] = ['estudio_gris', 'blanco', 'beige', 'original'];
 const VIEWS: AvatarView[] = ['frontal', 'tres_cuartos', 'perfil'];
@@ -19,6 +19,7 @@ const VIEWS: AvatarView[] = ['frontal', 'tres_cuartos', 'perfil'];
  */
 export function AvatarBases({ profile }: { profile: AvatarProfileDto }) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const toast = useToast();
   const status = useGenerationStatus();
   const create = useCreateAvatarBase();
@@ -41,21 +42,29 @@ export function AvatarBases({ profile }: { profile: AvatarProfileDto }) {
       {bases.length ? (
         <View style={styles.grid}>
           {bases.map((b) => (
-            <View key={b.id} style={styles.cell} testID={`avatar-base-${b.view}-${b.background}`}>
+            <View key={b.id} style={[styles.cell, large && styles.cellLarge]} testID={`avatar-base-${b.view}-${b.background}`}>
               <View style={[styles.frame, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}>
                 {b.status === 'ready' && b.image ? (
                   <CutoutImage image={b.image} variant="full" />
                 ) : b.status === 'generating' ? (
                   <ActivityIndicator color={colors.inkMuted} accessibilityLabel="Generando" />
+                ) : large ? (
+                  <Icon name="alert-circle" size={24} color={colors.warning} />
                 ) : (
                   <Text variant="caption" tone="warning" style={{ padding: space.xs, textAlign: 'center' }}>
                     {b.error ?? 'No se ha podido generar'}
                   </Text>
                 )}
               </View>
-              <Text variant="caption" numberOfLines={2}>
+              <Text variant="caption" numberOfLines={large ? undefined : 2}>
                 {baseLabel(b)}
               </Text>
+              {/* Very large text: the reason does not fit in the frame, which cuts it. */}
+              {large && b.status === 'failed' ? (
+                <Text variant="caption" tone="warning">
+                  {b.error ?? 'No se ha podido generar'}
+                </Text>
+              ) : null}
             </View>
           ))}
         </View>
@@ -114,5 +123,6 @@ export function AvatarBases({ profile }: { profile: AvatarProfileDto }) {
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   cell: { width: '31%', gap: space.xxs },
+  cellLarge: { width: '100%' },
   frame: { width: '100%', aspectRatio: 3 / 4, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
 });

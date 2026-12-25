@@ -172,6 +172,7 @@ function GarmentRow({ title, garments, caption }: { title: string; garments: Gar
 function DuplicateTile({ id }: { id: string }) {
   const router = useRouter();
   const q = useGarment(id);
+  if (q.isError && !q.data) return null; // deleted since, or not loaded: no placeholder for ever
   return (
     <View style={styles.tile}>
       {q.data ? (

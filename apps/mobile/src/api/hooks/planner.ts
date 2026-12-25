@@ -167,24 +167,17 @@ export function useDeleteTrip() {
 
 export function useTogglePacked(tripId: string) {
   const qc = useQueryClient();
+  const tick = (garmentId: string, packed: boolean) =>
+    qc.setQueryData<TripDto>(qk.trips.detail(tripId), (trip) => trip && { ...trip, packingList: trip.packingList.map((p) => (p.garment.id === garmentId ? { ...p, packed } : p)) });
   return useMutation({
     mutationFn: ({ garmentId, packed }: { garmentId: string; packed: boolean }) =>
       api.patch<TripDto>(`/v1/trips/${tripId}/packing/${garmentId}`, { packed }),
+    // Each answer changes its own garment only: several are ticked in a row while others are being saved.
     onMutate: async ({ garmentId, packed }) => {
-      const key = qk.trips.detail(tripId);
-      await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<TripDto>(key);
-      if (prev) {
-        qc.setQueryData<TripDto>(key, {
-          ...prev,
-          packingList: prev.packingList.map((p) => (p.garment.id === garmentId ? { ...p, packed } : p)),
-        });
-      }
-      return { prev };
+      await qc.cancelQueries({ queryKey: qk.trips.detail(tripId) });
+      tick(garmentId, packed);
     },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(qk.trips.detail(tripId), ctx.prev);
-    },
-    onSuccess: (trip) => qc.setQueryData(qk.trips.detail(tripId), trip),
+    onError: (_e, { garmentId, packed }) => tick(garmentId, !packed),
+    onSuccess: (trip, { garmentId, packed }) => tick(garmentId, trip.packingList.find((p) => p.garment.id === garmentId)?.packed ?? packed),
   });
 }

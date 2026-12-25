@@ -1,7 +1,7 @@
 import type { UserDto } from '@dressit/shared';
 import * as Location from 'expo-location';
-import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
@@ -35,7 +35,21 @@ export function CityPicker({ currentName, onSaved }: CityPickerProps) {
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
 
-  const save = (name: string, lat: number, lon: number, countryCode: string) =>
+  // Turning location on in Settings does not restart the app: look again on the way back.
+  const blocked = perm?.status === 'denied';
+  useEffect(() => {
+    if (!blocked) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      Location.getForegroundPermissionsAsync()
+        .then((p) => p.granted && setPerm({ status: 'granted', canAskAgain: true }))
+        .catch(() => {});
+    });
+    return () => sub.remove();
+  }, [blocked]);
+
+  const save = (name: string, lat: number, lon: number, countryCode: string) => {
+    if (setLocation.isPending) return; // a second tap while the first city is being saved
     setLocation.mutate(
       { name, lat, lon, countryCode },
       {
@@ -47,6 +61,7 @@ export function CityPicker({ currentName, onSaved }: CityPickerProps) {
         onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
       },
     );
+  };
 
   const locateApprox = async () => {
     setLocError(null);

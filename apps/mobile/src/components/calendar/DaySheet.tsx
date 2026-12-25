@@ -96,7 +96,8 @@ function DaySheetBody({ date, visible, day, today, avatar, mode, setMode, index,
   const state: DayState = current?.state ?? dl.state;
   const past = date < today;
   const canLog = date <= today;
-  const busy = plan.isPending || wear.isPending || remove.isPending;
+  // 'pending': just logged, its real id comes with the next read; until then the server cannot change or remove it.
+  const busy = plan.isPending || wear.isPending || remove.isPending || look?.usageId === 'pending';
   const figureHeight = Math.round(Math.min(440, windowHeight * 0.46));
   const inForecast = !past && diffDays(today, date) <= 13;
   const weather = useDayWeather(date, visible && inForecast && mode === 'detail');
@@ -108,7 +109,9 @@ function DaySheetBody({ date, visible, day, today, avatar, mode, setMode, index,
     setTimeout(go, 0);
   };
 
-  const markWorn = (l: CalendarLookDto) =>
+  const markWorn = (l: CalendarLookDto) => {
+    // A look just worn goes first: stay on it instead of on whichever takes its old place.
+    setIndex(0);
     wear.mutate(
       { outfitId: l.outfitId, date },
       {
@@ -116,9 +119,13 @@ function DaySheetBody({ date, visible, day, today, avatar, mode, setMode, index,
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           toast.show({ message: date === today ? t('toasts.worn') : t('toasts.wornPast'), tone: 'success' });
         },
-        onError: fail,
+        onError: (e) => {
+          setIndex(index);
+          fail(e);
+        },
       },
     );
+  };
 
   /** A look chosen in the picker: logged (a past day, or replacing a worn one) or planned (replacing the plan). */
   const pick = (outfit: OutfitDto) => {

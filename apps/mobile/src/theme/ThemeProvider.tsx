@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, useColorScheme } from 'react-native';
+import { AccessibilityInfo, useColorScheme, useWindowDimensions } from 'react-native';
 
 import { darkPalette, lightPalette, type Palette } from './tokens';
 
@@ -61,4 +61,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function useTheme(): Theme {
   return useContext(ThemeContext);
+}
+
+/**
+ * True at the iOS accessibility text sizes (from 1.6×; the ordinary slider ends at about 1.35×), where
+ * side-by-side layouts stack and line limits go so nothing is cut off.
+ */
+export function useLargeText(): boolean {
+  return useWindowDimensions().fontScale > 1.4;
 }

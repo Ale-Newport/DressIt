@@ -91,7 +91,7 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
               size="sm"
               variant="ghost"
               icon="search"
-              onPress={() => setConsent.mutate({ kind: 'visual_search_external', granted: true })}
+              onPress={() => setConsent.mutate({ kind: 'visual_search_external', granted: true }, { onError })}
               testID="catalog-consent-search"
             />
           ) : null}
@@ -101,7 +101,7 @@ export function CatalogPhotoCard({ garment }: { garment: GarmentDetailDto }) {
               size="sm"
               variant="ghost"
               icon="aperture"
-              onPress={() => setConsent.mutate({ kind: 'ai_image_generation', granted: true })}
+              onPress={() => setConsent.mutate({ kind: 'ai_image_generation', granted: true }, { onError })}
               testID="catalog-consent-ai"
             />
           ) : null}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
-import { space, touchTarget, useTheme } from '@/theme';
+import { space, touchTarget, useLargeText, useTheme } from '@/theme';
 
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -39,7 +39,13 @@ export function ListRow({
   accessibilityHint,
 }: ListRowProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const isSwitch = switchValue !== undefined;
+  const valueText = value ? (
+    <Text variant="small" tone="muted" numberOfLines={large ? undefined : 2} style={large ? undefined : styles.value}>
+      {value}
+    </Text>
+  ) : null;
   const body = (
     <>
       {icon ? (
@@ -56,12 +62,9 @@ export function ListRow({
             {subtitle}
           </Text>
         ) : null}
+        {large ? valueText : null}
       </View>
-      {value ? (
-        <Text variant="small" tone="muted" numberOfLines={1} style={styles.value}>
-          {value}
-        </Text>
-      ) : null}
+      {large ? null : valueText}
       {right}
       {isSwitch ? (
         <Switch
@@ -90,6 +93,9 @@ export function ListRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={value ? `${title}, ${value}` : title}
+      // The label replaces the texts inside: without this VoiceOver never says the subtitle, which is all
+      // that tells two cities with the same name apart.
+      accessibilityValue={subtitle ? { text: subtitle } : undefined}
       accessibilityHint={accessibilityHint}
       testID={testID}
       style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
@@ -103,5 +109,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touchTarget + 8, paddingVertical: space.sm },
   iconWrap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   texts: { flex: 1, gap: 2 },
-  value: { maxWidth: '40%' },
+  value: { maxWidth: '40%', textAlign: 'right' },
 });

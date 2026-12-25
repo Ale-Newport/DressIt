@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { GarmentSilhouette, Icon, type IconName, Text } from '@/components/ui';
-import { levelsToWeights, type PrefsDraft, weightsToLevels } from '@/components/profile/PreferenceSections';
+import { levelsToWeights, type PrefsDraft, usePriorityLevels, weightsToLevels } from '@/components/profile/PreferenceSections';
 import { options } from '@/lib/vocab';
 import { motion, radius, space, useTheme } from '@/theme';
 
@@ -247,7 +247,7 @@ export function ComfortStep({ value, onChange }: StepProps) {
   const temp = Math.max(-2, Math.min(2, Math.round(value.temperatureSensitivity ?? 0)));
   const [liveTemp, setLiveTemp] = useState<number | null>(null);
   const shownTemp = liveTemp ?? temp + 2;
-  const levels = displayLevels(value.priorities);
+  const { levels, setTapped } = usePriorityLevels(value.priorities, displayLevels);
   const levelLabels = t('steps.comfort.levels', { returnObjects: true }) as string[];
   const tempLabel = (i: number) => tp(`preferences.temperatureLevels.${TEMP_KEYS[i] ?? 'z'}`);
 
@@ -286,7 +286,11 @@ export function ComfortStep({ value, onChange }: StepProps) {
               size="sm"
               options={levelLabels.map((label, i) => ({ id: String(i + 1), label }))}
               value={String(levels[p])}
-              onChange={(v) => onChange({ priorities: levelsToWeights({ ...levels, [p]: Number(v) }) })}
+              onChange={(v) => {
+                const next = { ...levels, [p]: Number(v) };
+                setTapped(next);
+                onChange({ priorities: levelsToWeights(next) });
+              }}
               accessibilityLabel={tp(`preferences.priority.${p}`)}
               testIDPrefix={`pref-priority-${p}`}
             />

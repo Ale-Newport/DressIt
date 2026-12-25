@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { ActivityIndicator, Pressable, type PressableProps, StyleSheet, View, type ViewStyle } from 'react-native';
 
-import { hairline, radius, space, touchTarget, useTheme } from '@/theme';
+import { hairline, radius, space, touchTarget, useLargeText, useTheme } from '@/theme';
 
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -37,6 +37,7 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const isDisabled = disabled || loading;
   const palette: Record<ButtonVariant, { bg: string; fg: string; border: string }> = {
     primary: { bg: colors.ink, fg: colors.inkInverse, border: colors.ink },
@@ -65,6 +66,7 @@ export function Button({
         styles.base,
         {
           minHeight: height,
+          paddingVertical: large ? space.sm : 0,
           paddingHorizontal: size === 'sm' ? space.md : space.xl,
           backgroundColor: p.bg,
           borderColor: p.border,
@@ -81,7 +83,7 @@ export function Button({
         ) : icon ? (
           <Icon name={icon} size={size === 'sm' ? 16 : 18} color={p.fg} />
         ) : null}
-        <Text variant={size === 'sm' ? 'smallStrong' : 'button'} color={p.fg} numberOfLines={2} align="center">
+        <Text variant={size === 'sm' ? 'smallStrong' : 'button'} color={p.fg} numberOfLines={large ? undefined : 2} align="center" style={styles.label}>
           {label}
         </Text>
         {iconRight && !loading ? <Icon name={iconRight} size={size === 'sm' ? 16 : 18} color={p.fg} /> : null}
@@ -98,4 +100,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  label: { flexShrink: 1 },
 });

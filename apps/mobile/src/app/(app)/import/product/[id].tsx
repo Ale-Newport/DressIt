@@ -1,4 +1,4 @@
-import type { ImportedProductDto, MoneyDto } from '@dressit/shared';
+import type { Category, ImportedProductDto, MoneyDto } from '@dressit/shared';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -11,6 +11,7 @@ import { uploadImage } from '@/api/upload';
 import { DateField } from '@/components/DateField';
 import { FetchStatusNotice } from '@/components/imports/FetchStatusNotice';
 import { ProvenanceRow } from '@/components/imports/ProvenanceRow';
+import { importedToSummary } from '@/components/shop/importedSummary';
 import { parseEurosToCents } from '@/components/shop/money';
 import { OutboundButton } from '@/components/shop/OutboundButton';
 import {
@@ -34,7 +35,7 @@ import { today } from '@/lib/dates';
 import { formatMoney, timeAgo } from '@/lib/format';
 import { takePhoto, pickFromLibrary } from '@/lib/media';
 import { hostnameOf } from '@/lib/urls';
-import { AVAILABILITY_LABELS, categoryLabel, colorLabel, imagePolicyLabel, subcategoryLabel } from '@/lib/vocab';
+import { AVAILABILITY_LABELS, categoryLabel, colorLabel, imagePolicyLabel, options, subcategoryLabel } from '@/lib/vocab';
 import { radius, space, useTheme } from '@/theme';
 
 export default function ImportedProductScreen() {
@@ -60,6 +61,9 @@ export default function ImportedProductScreen() {
 function ImportedProductView({ product }: { product: ImportedProductDto }) {
   const { t } = useTranslation('imports');
   const { t: tc } = useTranslation();
+  const { t: ts } = useTranslation('shop');
+  const { t: tk } = useTranslation('capture');
+  const { t: tw } = useTranslation('wardrobe');
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
@@ -81,6 +85,9 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
 
   const [size, setSize] = useState<string | null>(null);
   const [color, setColor] = useState<string | null>(product.colorName?.value ?? null);
+  // Without a type the API cannot add the garment: ask for it when the store's page did not tell.
+  const [category, setCategory] = useState<Category | null>(product.category?.value ?? null);
+  const [subcategory, setSubcategory] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ uri: string; imageId: string | null; progress: number; error: string | null } | null>(null);
   const [purchaseDate, setPurchaseDate] = useState<string | null>(null);
   const [priceText, setPriceText] = useState('');
@@ -89,7 +96,11 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
   const uploading = !!photo && !photo.imageId && !photo.error;
 
   const addPhoto = async (source: 'camera' | 'library') => {
-    const res = source === 'camera' ? await takePhoto() : await pickFromLibrary();
+    const res = await (source === 'camera' ? takePhoto() : pickFromLibrary()).catch(() => null);
+    if (!res) {
+      toast.show({ message: source === 'camera' ? tk('camera.captureError') : tw('add.pickError'), tone: 'error' });
+      return;
+    }
     if (res.status === 'denied') {
       toast.show({ message: t('product.cameraDenied'), tone: 'error' });
       return;
@@ -107,6 +118,10 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
 
   const saveToWardrobe = () => {
     if (priceInvalid) return;
+    if (!product.subcategory && !subcategory) {
+      toast.show({ message: ts('product.ownSubcategoryRequired'), tone: 'error' });
+      return;
+    }
     toWardrobe.mutate(
       {
         size,
@@ -114,6 +129,7 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
         imageId: photo?.imageId ?? null,
         purchaseDate,
         purchasePriceCents: priceCents ?? null,
+        ...(subcategory ? { overrides: { category: category ?? undefined, subcategory } } : {}),
       },
       {
         onSuccess: (g) => {
@@ -137,6 +153,8 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
   const store = product.retailer?.name ?? hostnameOf(product.url);
   const money = (m: MoneyDto) => formatMoney(m);
   const verifiedAgo = timeAgo(product.verifiedAt);
+  const summary = importedToSummary(product);
+  const forSale = summary.availability === 'in_stock' && !summary.isStale;
   const showStatus = product.fetchStatus !== 'resolved' || !!product.fetchMessage;
 
   return (
@@ -202,8 +220,8 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
 
       <Card style={{ gap: space.md }} testID="imported-for-sale">
         <View style={styles.rowBetween}>
-          <Text variant="subheading">{t('product.forSaleTitle')}</Text>
-          <Badge label={tc('badges.forSale')} tone="info" icon="shopping-bag" />
+          <Text variant="subheading">{forSale ? t('product.forSaleTitle') : t('product.field.availability')}</Text>
+          {forSale ? <Badge label={tc('badges.forSale')} tone="info" icon="shopping-bag" /> : null}
         </View>
         <Text variant="small" tone="muted">
           {t('product.forSaleBody')}
@@ -218,6 +236,24 @@ function ImportedProductView({ product }: { product: ImportedProductDto }) {
 
       <View style={{ gap: space.lg }}>
         <SectionHeader overline={t('product.saveTitle')} title={t('product.variantTitle')} />
+        {!product.subcategory ? (
+          <View style={{ gap: space.sm }}>
+            <Text variant="smallStrong">{ts('product.ownSubcategory')}</Text>
+            <ChipGroup
+              options={options.categories}
+              value={category}
+              onChange={(v) => {
+                setCategory((v as Category) ?? null);
+                setSubcategory(null);
+              }}
+              scroll
+              testIDPrefix="imported-category"
+            />
+            {category ? (
+              <ChipGroup options={options.subcategories(category)} value={subcategory} onChange={(v) => setSubcategory((v as string) ?? null)} testIDPrefix="imported-subcategory" />
+            ) : null}
+          </View>
+        ) : null}
         {sizeOptions.length ? (
           <View style={{ gap: space.sm }}>
             <Text variant="smallStrong">{t('product.size')}</Text>

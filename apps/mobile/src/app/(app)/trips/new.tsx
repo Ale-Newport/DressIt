@@ -26,6 +26,9 @@ import { usePremiumGate } from '@/state/premium';
 import { space, useTheme } from '@/theme';
 
 const LUGGAGE: TripRequest['luggage'][] = ['mochila', 'cabina', 'mediana', 'grande'];
+/** The API's limits for `activities`; over them it rejects the whole trip. */
+const MAX_ACTIVITIES = 10;
+const MAX_ACTIVITY_LENGTH = 60;
 
 export default function NewTripScreen() {
   const { t } = useTranslation('planner');
@@ -68,6 +71,8 @@ export default function NewTripScreen() {
   const submit = () => {
     setSubmitted(true);
     if (formError || !destination || !startDate || !endDate) return;
+    // A plan typed but not added yet counts too: the trip is made only once.
+    const typed = customText.trim();
     create.mutate(
       {
         destinationName: [destination.name, destination.admin1].filter(Boolean).join(', '),
@@ -75,7 +80,7 @@ export default function NewTripScreen() {
         lon: destination.lon,
         startDate,
         endDate,
-        activities: [...activities, ...custom],
+        activities: [...new Set([...activities, ...custom, ...(typed ? [typed] : [])])].slice(0, MAX_ACTIVITIES),
         luggage,
       },
       {
@@ -88,9 +93,10 @@ export default function NewTripScreen() {
     );
   };
 
+  const full = activities.length + custom.length >= MAX_ACTIVITIES;
   const addCustom = () => {
     const v = customText.trim();
-    if (!v || custom.includes(v)) return;
+    if (!v || custom.includes(v) || full) return;
     setCustom((c) => [...c, v]);
     setCustomText('');
   };
@@ -204,6 +210,7 @@ export default function NewTripScreen() {
           value={activities}
           onChange={(v) => setActivities((v as string[]) ?? [])}
           multiple
+          max={MAX_ACTIVITIES - custom.length}
           testIDPrefix="trip-new-activity"
           accessibilityLabel={t('trips.form.activities')}
         />
@@ -223,9 +230,10 @@ export default function NewTripScreen() {
             onChangeText={setCustomText}
             onSubmitEditing={addCustom}
             returnKeyType="done"
+            maxLength={MAX_ACTIVITY_LENGTH}
             testID="trip-new-custom-activity"
           />
-          <Button size="sm" variant="secondary" label={t('trips.form.addActivity')} onPress={addCustom} disabled={!customText.trim()} />
+          <Button size="sm" variant="secondary" label={t('trips.form.addActivity')} onPress={addCustom} disabled={!customText.trim() || full} />
         </View>
       </View>
 

@@ -39,6 +39,7 @@ export function useSetLocation() {
       }),
     onSuccess: (user) => {
       qc.setQueryData(qk.me, user);
+      qc.invalidateQueries({ queryKey: qk.consents }); // choosing a place grants the location consent
       qc.invalidateQueries({ queryKey: qk.home });
       qc.invalidateQueries({ queryKey: ['weather'] });
       qc.invalidateQueries({ queryKey: ['recommendations'] });
@@ -98,6 +99,15 @@ export function useSetConsent() {
         const others = prev.filter((c) => c.kind !== consent.kind);
         return [...others, consent];
       });
+      // Withdrawing a consent deletes its data on the server: what the app had of it goes too.
+      if (consent.granted) return;
+      const stale: Partial<Record<ConsentKind, ReadonlyArray<readonly string[]>>> = {
+        location: [qk.me, ['weather'], qk.home],
+        calendar: [['events'], ['planner'], qk.home],
+        avatar: [['generation', 'avatar']],
+      };
+      if (consent.kind === 'avatar') qc.removeQueries({ queryKey: ['me', 'avatar'] });
+      for (const queryKey of stale[consent.kind] ?? []) qc.invalidateQueries({ queryKey });
     },
   });
 }

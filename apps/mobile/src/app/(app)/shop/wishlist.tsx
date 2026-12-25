@@ -70,10 +70,11 @@ export default function WishlistScreen() {
                   icon="trash-2"
                   accessibilityLabel={t('wishlist.removeA11y', { title: item.product.title })}
                   onPress={() =>
-                    remove.mutate(item.id, {
-                      onSuccess: () => toast.show({ message: t('product.wishlistRemoved') }),
-                      onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
-                    })
+                    // Not mutate's callbacks: removing another item meanwhile would silence this one's error.
+                    remove.mutateAsync(item.id).then(
+                      () => toast.show({ message: t('product.wishlistRemoved') }),
+                      (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
+                    )
                   }
                   testID={`wishlist-remove-${item.id}`}
                 />

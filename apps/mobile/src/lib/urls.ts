@@ -4,7 +4,8 @@
  */
 import { Linking } from 'react-native';
 
-const URL_RE = /^(https?):\/\/([^/?#\s:]+)(?::\d+)?([^?#\s]*)?(\?[^#\s]*)?(#\S*)?$/i;
+// What comes before "@" is a user name, not the site: https://zara.com:443@other.example opens other.example.
+const URL_RE = /^(https?):\/\/(?:[^/?#\s\\]*@)?([^/?#\s:@\\]+)(?::\d+)?(\/[^?#\s]*)?(\?[^#\s]*)?(#\S*)?$/i;
 
 export interface ParsedUrl {
   protocol: 'http' | 'https';

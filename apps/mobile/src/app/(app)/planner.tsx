@@ -1,6 +1,6 @@
 import type { PlanDto, PlannerDayDto } from '@dressit/shared';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,9 @@ import { usePremiumGate } from '@/state/premium';
 import { space, useTheme } from '@/theme';
 
 type View_ = 'week' | 'month';
+
+/** Longer than a sheet's exit: iOS does not present a second modal while the first one is still up. */
+const SHEET_EXIT_MS = 450;
 
 export default function PlannerScreen() {
   const { t } = useTranslation('planner');
@@ -70,11 +73,20 @@ export default function PlannerScreen() {
       },
     );
 
-  const remove = (plan: PlanDto) =>
-    deletePlan.mutate(plan.id, {
-      onSuccess: () => toast.show({ message: t('plan.removedToast'), tone: 'success' }),
-      onError: (e) => toast.show({ message: errorMessage(e), tone: 'error' }),
-    });
+  // The card stays until the days reload: a second tap would delete it again and report "not found".
+  const removing = useRef(new Set<string>());
+  const remove = (plan: PlanDto) => {
+    if (removing.current.has(plan.id)) return;
+    removing.current.add(plan.id);
+    // The promise, not mutate's callbacks: those only run for the last of several plans removed in a row.
+    deletePlan.mutateAsync(plan.id).then(
+      () => toast.show({ message: t('plan.removedToast'), tone: 'success' }),
+      (e) => {
+        removing.current.delete(plan.id);
+        toast.show({ message: errorMessage(e), tone: 'error' });
+      },
+    );
+  };
 
   const handlers = {
     onOpen: (plan: PlanDto) => router.push({ pathname: '/outfit/[id]', params: { id: plan.outfit.id } }),
@@ -207,6 +219,14 @@ export default function PlannerScreen() {
             onAddEvent={(d) => {
               setSelectedDay(null);
               handlers.onAddEvent(d);
+            }}
+            onPlan={(d) => {
+              setSelectedDay(null);
+              setTimeout(() => handlers.onPlan(d), SHEET_EXIT_MS);
+            }}
+            onMoveTo={(p) => {
+              setSelectedDay(null);
+              setTimeout(() => handlers.onMoveTo(p), SHEET_EXIT_MS);
             }}
           />
         ) : null}

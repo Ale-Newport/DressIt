@@ -1,5 +1,5 @@
 import type { OutfitDto, OutfitSlot } from '@dressit/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
@@ -28,9 +28,16 @@ export function AlternativesSheet({ outfit, initialSlot, visible, onClose, onSwa
   const activeSlot = slot ?? initialSlot ?? outfit?.items[0]?.slot ?? null;
   const alternatives = useAlternatives(visible ? outfit?.id : undefined, visible ? activeSlot ?? undefined : undefined);
   const swap = useSwapOutfitItem(outfit?.id ?? '');
+  // Inicio keeps this sheet mounted for every look: the part chosen (or an error) for one look must not
+  // carry over to the next, which may not even have that part.
+  useEffect(() => {
+    setSlot(null);
+    if (!swap.isPending) swap.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens or closes
+  }, [visible]);
 
   const doSwap = (garmentId: string | null) => {
-    if (!outfit || !activeSlot) return;
+    if (!outfit || !activeSlot || swap.isPending) return;
     swap.mutate(
       { slot: activeSlot, garmentId },
       {
