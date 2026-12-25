@@ -268,6 +268,14 @@ describe('Conjuntos', () => {
     expect(stars()).toBe(0);
   });
 
+  it('saves only the star VoiceOver stops on', async () => {
+    await open('outfit/[id]', { params: { id: ids.outfit }, answers: { [`POST /v1/outfits/${ids.outfit}/feedback`]: recorded[`/v1/outfits/${ids.outfit}`] } });
+    for (let i = 0; i < 4; i++) await fireEvent(screen.getByTestId('outfit-detail-rating'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    expect(stars()).toBe(4);
+    await waitFor(() => expect(sent(`POST /v1/outfits/${ids.outfit}/feedback`)).toHaveLength(1));
+    expect(sent(`POST /v1/outfits/${ids.outfit}/feedback`)[0]!.body).toEqual({ action: 'rate', rating: 4 });
+  });
+
   it('plans the look for the day chosen', async () => {
     await open('outfit/[id]', { params: { id: ids.outfit }, answers: { 'POST /v1/planner': plan } });
     await press('outfit-detail-plan');

@@ -78,6 +78,9 @@ export function centsToEuroInput(cents: number | null | undefined): string {
   return (cents / 100).toFixed(2).replace('.', ',');
 }
 
+/** What the API accepts: over it, nothing of the garment is saved. */
+const LIMITS = { materials: 5, styles: 6, tag: 40 };
+
 /** The API's scales: formality is 0–100; warmth is insulation in clo, 0–3 (a warm coat is above 1). */
 const SCALES = { formality: { step: 5, max: 100 }, warmth: { step: 0.05, max: 3 } };
 
@@ -227,6 +230,7 @@ export function GarmentFieldEditor({ field, draft, onChange, hideLabel, testIDPr
             options={options.materials}
             value={draft.materials ?? []}
             multiple
+            max={LIMITS.materials}
             accessibilityLabel={t('fields.materials')}
             testIDPrefix={`${testIDPrefix}-material`}
             onChange={(v) => onChange({ materials: (v as string[]) ?? [] })}
@@ -241,6 +245,7 @@ export function GarmentFieldEditor({ field, draft, onChange, hideLabel, testIDPr
             options={options.styles}
             value={draft.styles ?? []}
             multiple
+            max={LIMITS.styles}
             accessibilityLabel={t('fields.styles')}
             testIDPrefix={`${testIDPrefix}-style`}
             onChange={(v) => onChange({ styles: ((v as string[]) ?? []) as StyleId[] })}
@@ -364,19 +369,27 @@ function TagsEditor({ value, onChange, hideLabel, testIDPrefix }: { value: strin
   const { t } = useTranslation('wardrobe');
   const tags = useTags();
   const [text, setText] = useState('');
-  const add = (name: string) => {
-    const tag = name.trim();
-    if (!tag || value.includes(tag)) return;
-    onChange([...value, tag]);
-    setText('');
+  /** The tag being typed is already in `value`, so saving without pressing "+" keeps it; it is no chip yet. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const added = typed ? value.filter((x) => x !== typed) : value;
+  const type = (next: string) => {
+    const tag = next.trim();
+    const fresh = tag && !added.includes(tag) ? tag : null;
+    setText(next);
+    setTyped(fresh);
+    if (fresh !== typed) onChange(fresh ? [...added, fresh] : added);
   };
-  const suggestions = (tags.data ?? []).map((x) => x.name).filter((n) => !value.includes(n)).slice(0, 12);
+  const confirm = () => {
+    setText('');
+    setTyped(null);
+  };
+  const suggestions = (tags.data ?? []).map((x) => x.name).filter((n) => !added.includes(n)).slice(0, 12);
   return (
     <View style={styles.group}>
       {hideLabel ? null : <Text variant="smallStrong">{t('fields.tags')}</Text>}
-      {value.length ? (
+      {added.length ? (
         <View style={styles.wrap}>
-          {value.map((tag) => (
+          {added.map((tag) => (
             <Chip key={tag} label={tag} icon="x" selected onPress={() => onChange(value.filter((x) => x !== tag))} accessibilityHint={t('fields.removeTag', { tag })} />
           ))}
         </View>
@@ -387,18 +400,19 @@ function TagsEditor({ value, onChange, hideLabel, testIDPrefix }: { value: strin
           placeholder={t('fields.tagsPlaceholder')}
           accessibilityLabel={t('fields.tagsPlaceholder')}
           value={text}
-          onChangeText={setText}
-          onSubmitEditing={() => add(text)}
+          onChangeText={type}
+          onSubmitEditing={confirm}
           returnKeyType="done"
           autoCapitalize="none"
+          maxLength={LIMITS.tag}
           testID={`${testIDPrefix}-tag-input`}
         />
-        <IconButton icon="plus" label={t('fields.addTag')} onPress={() => add(text)} variant="outline" disabled={!text.trim()} />
+        <IconButton icon="plus" label={t('fields.addTag')} onPress={confirm} variant="outline" disabled={!text.trim()} />
       </View>
       {suggestions.length ? (
         <View style={styles.wrap}>
           {suggestions.map((s) => (
-            <Chip key={s} label={s} size="sm" icon="plus" onPress={() => add(s)} />
+            <Chip key={s} label={s} size="sm" icon="plus" onPress={() => onChange([...value.filter((x) => x !== s), s])} />
           ))}
         </View>
       ) : null}

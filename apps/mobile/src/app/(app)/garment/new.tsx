@@ -131,7 +131,7 @@ export default function NewGarmentScreen() {
               {errorMessage(create.error)}
             </Text>
           ) : null}
-          <Button label={t('new.save')} onPress={save} loading={create.isPending} disabled={uploading} fullWidth testID="garment-new-save" />
+          <Button label={t('new.save')} onPress={save} loading={create.isPending} disabled={uploading || !!photo?.error} fullWidth testID="garment-new-save" />
         </>
       }
     >

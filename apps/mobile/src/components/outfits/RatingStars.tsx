@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -12,11 +13,24 @@ export interface RatingStarsProps {
   testID?: string;
 }
 
+/** VoiceOver goes one star at a time: only the one it stops on is saved. */
+const SETTLE_MS = 1000;
+
 /** 1–5 rating, adjustable for screen readers. */
 export function RatingStars({ value, onChange, disabled, testID = 'rating' }: RatingStarsProps) {
   const { colors } = useTheme();
   const { t } = useTranslation('outfits');
-  const current = value ?? 0;
+  const [adjusting, setAdjusting] = useState<number | null>(null);
+  const current = adjusting ?? value ?? 0;
+  useEffect(() => {
+    if (adjusting === null) return;
+    const id = setTimeout(() => {
+      setAdjusting(null);
+      if (adjusting !== value) onChange(adjusting);
+    }, SETTLE_MS);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- waits from the last step, not from a new render
+  }, [adjusting]);
   return (
     <View
       style={styles.row}
@@ -29,7 +43,7 @@ export function RatingStars({ value, onChange, disabled, testID = 'rating' }: Ra
       onAccessibilityAction={(e) => {
         if (disabled) return;
         const next = e.nativeEvent.actionName === 'increment' ? Math.min(5, current + 1) : Math.max(1, current - 1);
-        if (next !== current) onChange(next);
+        if (next !== current) setAdjusting(next);
       }}
       testID={testID}
     >

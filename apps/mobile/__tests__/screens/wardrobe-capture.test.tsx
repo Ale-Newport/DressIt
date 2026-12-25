@@ -250,6 +250,27 @@ describe('New garment', () => {
     expect(sent('POST /v1/garments')[0]!.body).toMatchObject({ category: 'top', subcategory: 'camisa', purchasePriceCents: 3995, imageId: 'image' });
   });
 
+  it('keeps a tag typed but not added, stops at the limits of the API and does not save without its failed photo', async () => {
+    jest.mocked(pickFromLibrary).mockResolvedValue({ status: 'ok', uris: ['file:///a.jpg'] });
+    jest.mocked(uploadImage).mockRejectedValueOnce(new Error('sin red'));
+    await open('garment/new', { answers: { 'POST /v1/garments': garment() } });
+    await press('garment-new-category-top');
+    await press('garment-new-subcategory-camisa');
+    for (const m of ['algodon', 'lino', 'lana', 'seda', 'viscosa', 'poliester']) await press(`garment-new-material-${m}`);
+    await fireEvent.changeText(screen.getByTestId('garment-new-tag-input'), 'casa');
+    await fireEvent(screen.getByTestId('garment-new-tag-input'), 'submitEditing');
+    for (const text of ['casa', 'casa ', 'casa de campo']) await fireEvent.changeText(screen.getByTestId('garment-new-tag-input'), text);
+    await press('garment-new-pick-photo');
+    await waitFor(() => expect(screen.getByTestId('garment-new-save')).toBeDisabled());
+    await pressLabel('Reintentar');
+    await says('Foto lista');
+    await press('garment-new-save');
+    await waitFor(() => expect(sent('POST /v1/garments')).toHaveLength(1));
+    const body = sent('POST /v1/garments')[0]!.body as { materials: string[]; tags: string[] };
+    expect(body.materials).toHaveLength(5);
+    expect(body.tags).toEqual(['casa', 'casa de campo']);
+  });
+
   it('shows the price of a form that was left half done', async () => {
     await AsyncStorage.setItem('dressit.draft.v1.garment/new', JSON.stringify({ savedAt: Date.now(), data: { draft: { name: 'Abrigo', purchasePriceCents: 3995 } } }));
     await open('garment/new');
