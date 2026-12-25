@@ -75,6 +75,11 @@ xcodebuild -workspace ios/DressIt.xcworkspace -scheme DressIt -configuration Rel
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
   archive | tee "$OUT/archive.log" | grep -E '^(\*\*|error:|.*: error:)' || true
 [ -d "$OUT/DressIt.xcarchive" ] || { echo "Falló el archivo; mira $OUT/archive.log" >&2; exit 1; }
+# Nothing for development may reach a store build (app.config.ts removes these keys).
+if plutil -p "$OUT/DressIt.xcarchive/Products/Applications/DressIt.app/Info.plist" | grep -E 'NSLocalNetworkUsageDescription|NSBonjourServices' >&2; then
+  echo "La app declara permisos de red local de desarrollo: no se exporta." >&2
+  exit 1
+fi
 
 destination=export
 [ "$UPLOAD" = 1 ] && destination=upload

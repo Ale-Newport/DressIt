@@ -33,7 +33,8 @@ El script prepara y firma la app en este Mac, sin EAS:
    - número de build `yyDDDHHMM`, que crece en cada build.
 2. Compila el archivo Release con firma automática del equipo `SM3MGV3PY8`, con la cuenta de Apple
    que tiene Xcode. Xcode registra los identificadores y el App Group, y crea los perfiles.
-3. Exporta un `.ipa` para App Store Connect en `apps/mobile/build-testflight/`.
+3. Comprueba que la app no declara permisos de red local de desarrollo; si los lleva, se detiene.
+4. Exporta un `.ipa` para App Store Connect en `apps/mobile/build-testflight/`.
 
 La carpeta `ios/` de desarrollo (`com.dressit.app`, la que usa el simulador) se aparta durante la
 compilación y vuelve a su sitio al terminar.

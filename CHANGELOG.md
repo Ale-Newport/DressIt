@@ -122,6 +122,9 @@ All notable changes to DressIt are recorded here. The format follows
 
 ### Fixed
 
+- **Store builds no longer ask for the local network**: expo-dev-client's keys for finding development servers
+  stayed in the app's Info.plist. They are removed in `app.config.ts`, and `testflight.sh` refuses to export an
+  app that carries them.
 - **Seen in the simulator**: notices are shown above an open sheet (they were hidden behind it); a planned look
   whose garments have no photo is drawn as silhouettes instead of an empty space; sheets no longer leave an empty
   strip under them; the wardrobe summary no longer opens with «Soy estilista»; and with very large text the

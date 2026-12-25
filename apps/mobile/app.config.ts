@@ -1,4 +1,5 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { withInfoPlist } from 'expo/config-plugins';
 
 /**
  * DressIt app config.
@@ -51,7 +52,19 @@ const SHARE_PREPROCESSOR_JS = [
   '} catch (e) {}',
 ].join('\n');
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+/**
+ * expo-dev-client asks for the local network, to find development servers. Its own build phase that removes the
+ * keys from release builds runs before Xcode writes the app's Info.plist, so it removes nothing: a store build
+ * drops them here. Added before the plugins, this runs after all of theirs.
+ */
+const withoutDevNetworkKeys = (config: ExpoConfig): ExpoConfig =>
+  withInfoPlist(config, (c) => {
+    delete c.modResults.NSBonjourServices;
+    delete c.modResults.NSLocalNetworkUsageDescription;
+    return c;
+  });
+
+const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'DressIt',
   slug: 'dressit',
@@ -238,3 +251,5 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? null,
   },
 });
+
+export default (context: ConfigContext): ExpoConfig => (STORE_BUILD ? withoutDevNetworkKeys(appConfig(context)) : appConfig(context));
