@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
 
 import { ProductCard } from '@/components/ui';
-import { space } from '@/theme';
+import { space, useLargeText } from '@/theme';
 
 export interface RailItem {
   product: ProductSummaryDto;
@@ -13,6 +13,7 @@ export interface RailItem {
 /** Horizontal rail of product cards; each opens the product detail. */
 export function ProductRail({ items, testID }: { items: RailItem[]; testID?: string }) {
   const router = useRouter();
+  const large = useLargeText();
   return (
     <FlatList
       horizontal
@@ -23,7 +24,7 @@ export function ProductRail({ items, testID }: { items: RailItem[]; testID?: str
       contentContainerStyle={styles.content}
       ItemSeparatorComponent={() => <View style={{ width: space.md }} />}
       renderItem={({ item }) => (
-        <View style={styles.cell}>
+        <View style={[styles.cell, large && styles.cellLarge]}>
           <ProductCard
             product={item.product}
             highlight={item.highlight}
@@ -43,4 +44,5 @@ export function openProduct(router: ReturnType<typeof useRouter>, product: Pick<
 const styles = StyleSheet.create({
   content: { paddingRight: space.xl },
   cell: { width: 164 },
+  cellLarge: { width: 260 },
 });

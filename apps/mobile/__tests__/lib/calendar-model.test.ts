@@ -1,4 +1,4 @@
-import type { CalendarDayDto, CalendarLookDto, CalendarLooksResponse, UsageHistoryDto } from '@dressit/shared';
+import type { CalendarDayDto, CalendarLookDto, CalendarLooksResponse, OutfitSlot, UsageHistoryDto } from '@dressit/shared';
 
 import { calendarPollInterval } from '@/api/hooks/calendar';
 import {
@@ -123,8 +123,13 @@ describe('reuse and fallbacks', () => {
     const heights = dollHeights(['outer', 'bottom', 'footwear']);
     expect(heights.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
     expect(heights[1]).toBeGreaterThan(heights[2]!);
-    // Garments without a picture are left out.
-    expect(dollPieces(outfit())).toEqual([]);
+    expect(dollPieces(outfit({ items: [] }))).toEqual([]);
+  });
+
+  it('never leaves the figure empty: a garment without a photo still has its place, but one with a photo goes first', () => {
+    const item = (slot: OutfitSlot, id: string, photo = false) => ({ slot, garment: garment({ id, image: photo ? img(id) : null }), candidateProduct: null });
+    expect(dollPieces(outfit({ items: [item('base', 'tee'), item('bottom', 'jeans'), item('footwear', 'shoes')] })).map((p) => p.garment.id)).toEqual(['tee', 'jeans', 'shoes']);
+    expect(dollPieces(outfit({ items: [item('outer', 'coat'), item('base', 'tee', true)] })).map((p) => p.slot)).toEqual(['base']);
   });
 
   it('polls only while images are being prepared, and offers a new image only when it makes sense', () => {

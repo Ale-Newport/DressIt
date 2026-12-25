@@ -15,9 +15,11 @@ export interface BadgeProps {
   style?: ViewStyle;
   testID?: string;
   accessibilityLabel?: string;
+  /** On top of a photo: the text stops growing at 1.6×, or it would cover the photo. */
+  overPhoto?: boolean;
 }
 
-export function Badge({ label, tone = 'neutral', icon, style, testID, accessibilityLabel }: BadgeProps) {
+export function Badge({ label, tone = 'neutral', icon, style, testID, accessibilityLabel, overPhoto }: BadgeProps) {
   const { colors } = useTheme();
   const large = useLargeText();
   const map: Record<BadgeTone, { bg: string; fg: string }> = {
@@ -32,14 +34,14 @@ export function Badge({ label, tone = 'neutral', icon, style, testID, accessibil
   const c = map[tone];
   return (
     <View
-      style={[styles.badge, { backgroundColor: c.bg }, style]}
+      style={[styles.badge, large && !overPhoto && styles.badgeLarge, { backgroundColor: c.bg }, style]}
       testID={testID}
       accessible
       accessibilityRole="text"
       accessibilityLabel={accessibilityLabel ?? label}
     >
       {icon ? <Icon name={icon} size={11} color={c.fg} /> : null}
-      <Text variant="caption" color={c.fg} numberOfLines={large ? undefined : 2} style={styles.label}>
+      <Text variant="caption" color={c.fg} numberOfLines={large ? undefined : 2} maxFontSizeMultiplier={overPhoto ? 1.6 : undefined} style={styles.label}>
         {label}
       </Text>
     </View>
@@ -85,5 +87,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  // Very large text: the label can take several lines, which would touch the ends of a pill.
+  badgeLarge: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.xs },
   label: { flexShrink: 1 },
 });

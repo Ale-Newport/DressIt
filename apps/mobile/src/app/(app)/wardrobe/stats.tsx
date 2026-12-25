@@ -23,7 +23,7 @@ import {
 import { formatMoney } from '@/lib/format';
 import { WARDROBE_SUMMARY_STYLE, wardrobeFacts } from '@/lib/summaries';
 import { categoryLabel, colorHex, colorLabel, seasonLabel, statusLabel, styleLabel, subcategoryLabel } from '@/lib/vocab';
-import { radius, space } from '@/theme';
+import { radius, space, useLargeText } from '@/theme';
 
 export default function StatsScreen() {
   const { t } = useTranslation('wardrobe');
@@ -126,8 +126,9 @@ function StatsBody({ stats: d }: { stats: WardrobeStatsDto }) {
 }
 
 function Kpi({ label, value }: { label: string; value: string }) {
+  const large = useLargeText();
   return (
-    <Card style={styles.kpi} accessibilityLabel={`${label}: ${value}`}>
+    <Card style={large ? styles.kpiLarge : styles.kpi} accessibilityLabel={`${label}: ${value}`}>
       <Text variant="caption" tone="muted">
         {label}
       </Text>
@@ -186,6 +187,7 @@ function DuplicateTile({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, paddingTop: space.md },
+  kpiLarge: { width: '100%', gap: 2 },
   kpi: { flexBasis: '46%', flexGrow: 1, gap: 2 },
   row: { flexDirection: 'row', gap: space.md },
   tile: { width: 120 },

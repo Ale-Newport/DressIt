@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { normalizeScore } from '@/lib/format';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Text } from '../ui';
 
@@ -17,22 +17,27 @@ function pct(v: number): number {
 /** Full score breakdown as labelled bars. */
 export function ScoreBreakdown({ breakdown, testID = 'score-breakdown' }: { breakdown: ScoreBreakdownDto; testID?: string }) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const { t } = useTranslation('outfits');
   return (
     <View style={styles.list} testID={testID}>
       {BREAKDOWN_KEYS.map((k) => {
         const value = pct(breakdown[k]);
+        const bar = (
+          <View style={[styles.track, large && styles.trackLarge, { backgroundColor: colors.surfaceAlt }]}>
+            <View style={[styles.fill, { width: `${value}%`, backgroundColor: k === 'total' ? colors.accent : colors.ink }]} />
+          </View>
+        );
         return (
-          <View key={k} style={styles.row} accessible accessibilityLabel={`${t(`breakdown.${k}`)}: ${value} sobre 100`}>
-            <Text variant={k === 'total' ? 'smallStrong' : 'small'} style={styles.label}>
+          <View key={k} style={[styles.row, large && styles.rowLarge]} accessible accessibilityLabel={`${t(`breakdown.${k}`)}: ${value} sobre 100`}>
+            <Text variant={k === 'total' ? 'smallStrong' : 'small'} style={large ? styles.labelLarge : styles.label}>
               {t(`breakdown.${k}`)}
             </Text>
-            <View style={[styles.track, { backgroundColor: colors.surfaceAlt }]}>
-              <View style={[styles.fill, { width: `${value}%`, backgroundColor: k === 'total' ? colors.accent : colors.ink }]} />
-            </View>
-            <Text variant="smallStrong" style={styles.value}>
+            {large ? null : bar}
+            <Text variant="smallStrong" style={large ? undefined : styles.value}>
               {value}
             </Text>
+            {large ? bar : null}
           </View>
         );
       })}
@@ -109,7 +114,11 @@ function Cell({ value, best }: { value: number; best: boolean }) {
 const styles = StyleSheet.create({
   list: { gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  // Very large text: the name and the figure on one line, the bar under them.
+  rowLarge: { flexWrap: 'wrap' },
   label: { width: 96 },
+  labelLarge: { flex: 1 },
+  trackLarge: { flex: undefined, width: '100%' },
   track: { flex: 1, height: 6, borderRadius: radius.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radius.pill },
   value: { width: 32, textAlign: 'right' },

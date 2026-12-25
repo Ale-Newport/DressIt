@@ -40,7 +40,7 @@ import { WeatherSummary } from '@/components/WeatherSummary';
 import { today } from '@/lib/dates';
 import { capitalize, formatLongDate } from '@/lib/format';
 import { options, statusLabel, subcategoryLabel } from '@/lib/vocab';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 import { greetingSubtitle, greetingTitle } from '@/lib/greeting';
 
 type Busy = 'accept' | 'reject' | 'save' | 'wear';
@@ -53,6 +53,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const toast = useToast();
   const { colors } = useTheme();
+  const large = useLargeText();
   const quickAdd = useQuickAdd();
   const date = today();
 
@@ -246,8 +247,8 @@ export default function HomeScreen() {
         />
       ) : (
         <View style={{ gap: space.lg }}>
-          <View style={styles.sectionHead}>
-            <Text variant="title" style={{ flex: 1 }} accessibilityRole="header">
+          <View style={[styles.sectionHead, large && styles.sectionHeadLarge]}>
+            <Text variant="title" style={large ? undefined : { flex: 1 }} accessibilityRole="header">
               {t('look.title')}
             </Text>
             {recs.isFetching ? <ActivityIndicator size="small" color={colors.inkMuted} /> : null}
@@ -429,6 +430,7 @@ function Greeting({ date, title, subtitle }: { date: string; title: string; subt
 const styles = StyleSheet.create({
   greeting: { gap: space.xs, paddingTop: space.sm },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  sectionHeadLarge: { flexDirection: 'column', alignItems: 'flex-start', gap: space.sm },
   bleed: { marginHorizontal: -space.xl },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
   dot: { height: 6, borderRadius: 3 },

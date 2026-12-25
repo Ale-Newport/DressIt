@@ -25,7 +25,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { categoryLabel, colorLabel, options, styleLabel } from '@/lib/vocab';
-import { space, useTheme } from '@/theme';
+import { space, useLargeText, useTheme } from '@/theme';
 
 type Sort = NonNullable<CatalogSearchQuery['sort']>;
 
@@ -66,6 +66,7 @@ function activeCount(f: Filters): number {
 export default function CatalogSearchScreen() {
   const { t } = useTranslation('shop');
   const { colors } = useTheme();
+  const large = useLargeText();
   const router = useRouter();
   const params = useLocalSearchParams<{
     q?: string;
@@ -229,8 +230,9 @@ export default function CatalogSearchScreen() {
         <FlatList
           data={items}
           keyExtractor={(p) => `${p.kind}-${p.id}`}
-          numColumns={2}
-          columnWrapperStyle={styles.column}
+          key={large ? 'one' : 'two'}
+          numColumns={large ? 1 : 2}
+          columnWrapperStyle={large ? undefined : styles.column}
           contentContainerStyle={styles.list}
           onEndReachedThreshold={0.6}
           onEndReached={() => {
@@ -239,7 +241,7 @@ export default function CatalogSearchScreen() {
           refreshing={search.isRefetching}
           onRefresh={() => search.refetch()}
           renderItem={({ item }) => (
-            <View style={styles.cell}>
+            <View style={[styles.cell, large && styles.cellLarge]}>
               <ProductCard
                 product={item}
                 onPress={() => {
@@ -428,4 +430,5 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.huge, gap: space.lg },
   column: { gap: space.md },
   cell: { flex: 1, maxWidth: '50%' },
+  cellLarge: { maxWidth: '100%' },
 });

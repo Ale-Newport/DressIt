@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { normalizeScore } from '@/lib/format';
 import { occasionLabel } from '@/lib/vocab';
-import { hairline, radius, space, useTheme } from '@/theme';
+import { hairline, radius, space, useLargeText, useTheme } from '@/theme';
 
 import { Badge, Card, Icon, OutfitCanvas, Text } from './ui';
 
@@ -22,13 +22,14 @@ export interface OutfitCardProps {
 
 /** Three quick metrics shown under every outfit: weather fit, formality, style match. */
 export function OutfitMetrics({ outfit }: { outfit: OutfitDto }) {
+  const large = useLargeText();
   const metrics = [
     { key: 'weather', label: 'Tiempo', value: normalizeScore(outfit.breakdown.weather) },
     { key: 'formality', label: 'Formalidad', value: normalizeScore(outfit.formality) },
     { key: 'style', label: 'Tu estilo', value: normalizeScore(outfit.styleMatch) },
   ];
   return (
-    <View style={styles.metrics}>
+    <View style={[styles.metrics, large && styles.metricsLarge]}>
       {metrics.map((m) => (
         <Meter key={m.key} label={m.label} value={m.value} />
       ))}
@@ -38,9 +39,10 @@ export function OutfitMetrics({ outfit }: { outfit: OutfitDto }) {
 
 function Meter({ label, value }: { label: string; value: number }) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
   return (
-    <View style={styles.meter} accessible accessibilityLabel={`${label}: ${pct} por ciento`}>
+    <View style={[styles.meter, large && styles.meterLarge]} accessible accessibilityLabel={`${label}: ${pct} por ciento`}>
       <Text variant="caption" tone="muted">
         {label}
       </Text>
@@ -63,8 +65,8 @@ export const OutfitCard = forwardRef<HostInstance, OutfitCardProps>(function Out
       <View>
         <OutfitCanvas ref={canvasRef} items={outfit.items} style={styles.canvas} testID={`${testID}-canvas`} />
         <View style={styles.badgeRow} pointerEvents="none">
-          {outfit.isExploration ? <Badge label={t('badges.exploration')} tone="accent" icon="compass" testID={`${testID}-exploration`} /> : null}
-          {outfit.isFavorite ? <Badge label="Favorito" tone="inverse" icon="heart" /> : outfit.isSaved ? <Badge label="Guardado" tone="inverse" icon="bookmark" /> : null}
+          {outfit.isExploration ? <Badge label={t('badges.exploration')} tone="accent" icon="compass" overPhoto testID={`${testID}-exploration`} /> : null}
+          {outfit.isFavorite ? <Badge label="Favorito" tone="inverse" icon="heart" overPhoto /> : outfit.isSaved ? <Badge label="Guardado" tone="inverse" icon="bookmark" overPhoto /> : null}
         </View>
       </View>
       <View style={styles.body}>
@@ -106,7 +108,9 @@ const styles = StyleSheet.create({
   body: { padding: space.lg, gap: space.md },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   metrics: { flexDirection: 'row', gap: space.md },
+  metricsLarge: { flexDirection: 'column' },
   meter: { flex: 1, gap: 4 },
+  meterLarge: { flex: undefined },
   meterTrack: { height: 3, borderRadius: radius.pill, overflow: 'hidden' },
   meterFill: { height: '100%' },
   note: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },

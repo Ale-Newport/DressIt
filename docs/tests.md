@@ -77,7 +77,7 @@ servicio de visión y una «tienda» local con páginas sintéticas.
 
 ## Tests móviles
 
-439 tests (25-12-2026) con jest-expo y Testing Library: cliente API, componentes, accesibilidad, cola de
+443 tests (25-12-2026) con jest-expo y Testing Library: cliente API, componentes, accesibilidad, cola de
 subidas y todas las pantallas con respuestas grabadas de la API real (`__tests__/screens/`), incluidos fallos
 de red, respuestas lentas y toques repetidos. Comprueban lo que la app hace y lo que lee VoiceOver, no cómo se
 ve: eso sigue necesitando el simulador. Flujos E2E con Maestro en

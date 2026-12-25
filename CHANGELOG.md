@@ -122,6 +122,11 @@ All notable changes to DressIt are recorded here. The format follows
 
 ### Fixed
 
+- **Seen in the simulator**: notices are shown above an open sheet (they were hidden behind it); a planned look
+  whose garments have no photo is drawn as silhouettes instead of an empty space; sheets no longer leave an empty
+  strip under them; the wardrobe summary no longer opens with «Soy estilista»; and with very large text the
+  wardrobe, shop, outfits, statistics and «Hoy» stack instead of cutting words.
+
 - **About 60 faults across the app's screens** (December 2026), found by testing each flow with failed
   requests, slow answers, repeated taps and VoiceOver: repeating calendar events lost all but one date, the
   import browser could show another site's address, "1.299" was read as 1,30 €, a product without a detected

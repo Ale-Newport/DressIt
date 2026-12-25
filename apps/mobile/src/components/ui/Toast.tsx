@@ -1,7 +1,8 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FullWindowOverlay } from 'react-native-screens';
 
 import { darkPalette, elevation, lightPalette, radius, space, useLargeText, useTheme } from '@/theme';
 
@@ -45,9 +46,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {toast ? <ToastView key={toast.id} toast={toast} onDismiss={() => setToast(null)} /> : null}
+      {toast ? (
+        <OnTop key={toast.id}>
+          <ToastView toast={toast} onDismiss={() => setToast(null)} />
+        </OnTop>
+      ) : null}
     </ToastContext.Provider>
   );
+}
+
+/** On iOS an open sheet is another window layer that covers the page: the toast goes above it, one overlay per toast. */
+function OnTop({ children }: { children: ReactNode }) {
+  if (Platform.OS !== 'ios') return children;
+  return <FullWindowOverlay unstable_accessibilityContainerViewIsModal={false}>{children}</FullWindowOverlay>;
 }
 
 function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => void }) {

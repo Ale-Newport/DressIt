@@ -82,7 +82,7 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
           />
         )}
         <View style={styles.topRow} pointerEvents="none">
-          {garment.isDemo ? <Badge label={t('badges.demo')} tone="inverse" /> : aiOnTop ? <View style={styles.aiOnTop}><AiBadge compact style={styles.aiInline} /></View> : <View />}
+          {garment.isDemo ? <Badge label={t('badges.demo')} tone="inverse" overPhoto /> : aiOnTop ? <View style={styles.aiOnTop}><AiBadge compact style={styles.aiInline} /></View> : <View />}
           {selectionMode ? (
             <View style={[styles.check, { backgroundColor: selected ? colors.accent : colors.surface, borderColor: colors.lineStrong }]}>
               {selected ? <Icon name="check" size={14} color={colors.accentInk} /> : null}
@@ -93,7 +93,7 @@ export function GarmentTile({ garment, onPress, onLongPress, selected, selection
         </View>
         {garment.status !== 'available' ? (
           <View style={styles.status} pointerEvents="none">
-            <Badge label={statusLabel(garment.status)} tone="warning" />
+            <Badge label={statusLabel(garment.status)} tone="warning" overPhoto />
           </View>
         ) : garment.studio ? (
           <View style={[styles.status, styles.studio, { backgroundColor: colors.surface }]} pointerEvents="none" testID={`${testID ?? `garment-tile-${garment.id}`}-studio`}>

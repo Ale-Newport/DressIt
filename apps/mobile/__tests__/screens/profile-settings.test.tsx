@@ -9,8 +9,11 @@ import * as Location from 'expo-location';
 import type { ComponentType } from 'react';
 import { Alert, AppState, Dimensions } from 'react-native';
 
-import { ConfirmDialog, ListRow } from '@/components/ui';
+import { OutfitMetrics } from '@/components/OutfitCard';
+import { OutfitThumb } from '@/components/outfits/OutfitThumb';
+import { ConfirmDialog, GarmentTile, ListRow } from '@/components/ui';
 
+import { garment, outfit } from '../fixtures';
 import { Failure, mockRouter, recorded, renderScreen, requests, sent, settled, voiceOverProblems } from '../screenHarness';
 
 jest.mock('expo-router', () => require('../screenHarness').mockExpoRouter());
@@ -314,5 +317,19 @@ describe('very large text', () => {
     Dimensions.set({ window: { ...window, fontScale: 3.1 }, screen: device });
     await renderScreen(<ListRow title="Ciudad" value="Las Palmas de Gran Canaria" onPress={() => {}} />);
     expect(screen.getByText('Las Palmas de Gran Canaria').props.numberOfLines).toBeUndefined();
+  });
+
+  it('stacks what does not fit side by side, and keeps the labels over photos small', async () => {
+    Dimensions.set({ window: { ...window, fontScale: 2.35 }, screen: device });
+    await renderScreen(
+      <>
+        <OutfitMetrics outfit={outfit()} />
+        <OutfitThumb outfit={outfit({ name: 'Cena de empresa en la terraza' })} />
+        <GarmentTile garment={garment({ isDemo: true })} />
+      </>,
+    );
+    expect(screen.getByLabelText(/^Tiempo:/).parent).toHaveStyle({ flexDirection: 'column' });
+    expect(screen.getByText('Cena de empresa en la terraza').props.numberOfLines).toBeUndefined();
+    expect(screen.getByText('Demo').props.maxFontSizeMultiplier).toBe(1.6);
   });
 });

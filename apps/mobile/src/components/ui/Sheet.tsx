@@ -4,7 +4,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useTranslation } from 'react-i18next';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { elevation, motion, radius, space, useTheme } from '@/theme';
@@ -36,6 +36,8 @@ export function Sheet({ visible, onClose, title, subtitle, children, footer, scr
   const { colors, reduceMotion } = useTheme();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  // In a tab the inset includes the tab bar, which the sheet covers: only the home indicator counts here.
+  const bottom = Math.min(insets.bottom, initialWindowMetrics?.insets.bottom ?? insets.bottom);
   const [mounted, setMounted] = useState(visible);
   const progress = useSharedValue(0);
   // Pulling the sheet down by its top (grabber and title) closes it, as on iOS.
@@ -101,7 +103,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, footer, scr
               elevation.sheet,
               {
                 backgroundColor: colors.background,
-                paddingBottom: Math.max(insets.bottom, space.lg),
+                paddingBottom: Math.max(bottom, space.lg),
                 maxHeight: `${maxHeight * 100}%`,
               },
               sheetStyle,

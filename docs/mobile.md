@@ -276,8 +276,11 @@ Si cambias el bundle id, actualiza `appId` en los YAML.
 
 ## 8. Verificación realizada
 
-**25-12-2026**: 439 pruebas en verde (44 suites), `tsc` sin errores y `expo install --check` al día con Expo 58.1.
-Las pantallas nuevas y el tamaño de letra de accesibilidad no se han mirado en el simulador.
+**25-12-2026**: 443 pruebas en verde (44 suites), `tsc` sin errores y `expo install --check` al día con Expo 58.1.
+En el simulador (build Release contra un API local, cuenta de demostración sin fotos) se miraron una veintena de
+pantallas con el tamaño de letra normal y con el de accesibilidad «extra grande», y los avisos con una hoja abierta.
+No se miraron: la regla de tallas, el editor de recorte, la comparación de conjuntos, los viajes con datos y las
+pantallas con fotos reales.
 
 Primera verificación, el 24-11-2026:
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { normalizeScore } from '@/lib/format';
 import { occasionLabel } from '@/lib/vocab';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 import { describeOutfitItems, Icon, OutfitCanvas, Text } from '../ui';
 
@@ -27,6 +27,7 @@ export interface OutfitThumbProps {
 /** Compact outfit card: flat lay + title + score. */
 export function OutfitThumb({ outfit, onPress, onLongPress, selected, showScore = true, subtitle, style, testID, accessibilityHint }: OutfitThumbProps) {
   const { colors } = useTheme();
+  const large = useLargeText();
   const { t } = useTranslation('outfits');
   const title = outfitTitle(outfit, t('card.untitled'));
   const score = Math.round(normalizeScore(outfit.score) * 100);
@@ -53,10 +54,10 @@ export function OutfitThumb({ outfit, onPress, onLongPress, selected, showScore 
         ) : null}
       </View>
       <View style={styles.meta}>
-        <Text variant="smallStrong" numberOfLines={1}>
+        <Text variant="smallStrong" numberOfLines={large ? undefined : 1}>
           {title}
         </Text>
-        <Text variant="caption" tone="muted" numberOfLines={1}>
+        <Text variant="caption" tone="muted" numberOfLines={large ? undefined : 1}>
           {subtitle ?? (showScore ? `${items} · ${score}` : items)}
         </Text>
       </View>

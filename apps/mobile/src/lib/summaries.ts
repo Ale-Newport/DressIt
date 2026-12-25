@@ -28,5 +28,6 @@ export function wardrobeFacts(d: WardrobeStatsDto): string {
   return lines.join('\n');
 }
 
+// "Como estilista" made the model open with "Soy estilista." (4 of 5 tries, 2026-12-25); this wording, 0 of 5.
 export const WARDROBE_SUMMARY_STYLE =
-  'Escribe dos frases como estilista: qué caracteriza el armario y una sugerencia práctica para aprovecharlo mejor (por ejemplo, estrenar algo o combinar lo menos usado). No uses listas ni cifras que no aparezcan en los datos.';
+  'Háblale de tú a la persona, sin presentarte ni saludar. Escribe dos frases: la primera dice qué color y qué estilo dominan en su armario; la segunda le propone estrenar o combinar una prenda concreta de los datos. No uses listas ni cifras que no aparezcan en los datos.';

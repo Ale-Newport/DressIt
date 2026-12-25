@@ -23,10 +23,11 @@ import {
 } from '@/components/wardrobe/WardrobeSheets';
 import { categoryLabel } from '@/lib/vocab';
 import { dismissQuickItem, type QuickItem, retryQuickItem, useQuickItems } from '@/state/quickImport';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 const GUTTER = 5;
-const COLUMNS = 3;
+/** Three garments per row; two at the accessibility text sizes, so names keep whole words. */
+const useColumns = () => (useLargeText() ? 2 : 3);
 /** The category rail, in the order people look for clothes. */
 const RAIL: Category[] = ['top', 'bottom', 'one_piece', 'outerwear', 'footwear', 'accessory', 'swimwear'];
 
@@ -44,6 +45,7 @@ export default function ArmarioScreen() {
   const { t } = useTranslation('wardrobe');
   const { t: tc } = useTranslation();
   const { colors } = useTheme();
+  const columns = useColumns();
   const router = useRouter();
   const quickAdd = useQuickAdd();
   const params = useLocalSearchParams<{ add?: string; spaceId?: string; tag?: string; segment?: string }>();
@@ -234,7 +236,7 @@ export default function ArmarioScreen() {
   );
 
   const renderEmpty = () => {
-    if (garments.isPending) return <SkeletonGrid columns={COLUMNS} items={9} testID="armario-loading" />;
+    if (garments.isPending) return <SkeletonGrid columns={columns} items={9} testID="armario-loading" />;
     if (garments.isError && !garments.data) return <ErrorState error={garments.error} onRetry={() => garments.refetch()} />;
     if (isFiltered) {
       return (
@@ -282,7 +284,8 @@ export default function ArmarioScreen() {
       ) : (
         <FlashList<Cell>
           data={cells}
-          numColumns={COLUMNS}
+          key={columns}
+          numColumns={columns}
           keyExtractor={(c) => (c.kind === 'quick' ? `q-${c.item.localId}` : c.garment.id)}
           getItemType={(c) => c.kind}
           extraData={selection}
@@ -304,7 +307,7 @@ export default function ArmarioScreen() {
           ListFooterComponent={
             garments.isFetchingNextPage ? (
               <View style={styles.footer}>
-                <SkeletonGrid columns={COLUMNS} items={3} />
+                <SkeletonGrid columns={columns} items={3} />
               </View>
             ) : garments.isFetchNextPageError ? (
               <View style={styles.footer}>

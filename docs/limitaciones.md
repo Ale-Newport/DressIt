@@ -42,9 +42,9 @@ Lista honesta de lo que **no** funciona todavía o funciona con restricciones.
     zona, no detalles finos. SAM 3 no integrado (pesos tras formulario de acceso). Sapiens2 License y
     EIPD de las fotos de cuerpo: revisión legal pendiente.
 13. **App móvil**: los flujos de todas las pantallas tienen pruebas automáticas con respuestas grabadas de la
-    API, pero eso no enseña cómo se ven. Sin verificar en un dispositivo: el tamaño de letra de
-    accesibilidad en algunas tarjetas (regla de tallas, tarjetas de conjunto y de plan), los avisos que salen
-    mientras hay una hoja abierta (pueden quedar detrás), arrastrar y soltar del planificador y Android. Las
+    API, pero eso no enseña cómo se ven. Miradas en el simulador el 25-12-2026, también con letra
+    de accesibilidad, casi todas las pantallas ([mobile.md](mobile.md) §8). Sin verificar: la regla de tallas y la
+    comparación de conjuntos con letra grande, arrastrar y soltar del planificador, un iPhone real y Android. Las
     fotos que se están subiendo al cerrar la app se retoman al volver a abrirla, no mientras está cerrada. No
     hay OCR en el dispositivo (se usa el del servidor).
 14. **Foto de catálogo** ([foto-catalogo.md](foto-catalogo.md)): la búsqueda inversa en Internet (Google

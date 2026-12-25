@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, type IconName, OutfitCanvas, Text } from '@/components/ui';
 import { occasionLabel } from '@/lib/vocab';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, useLargeText, useTheme } from '@/theme';
 
 export interface LookCardProps {
   outfit: OutfitDto;
@@ -28,6 +28,7 @@ export interface LookCardProps {
 export function LookCard({ outfit, width, busy, onWear, onToggleSave, onSwap, onReject, onMore, testID }: LookCardProps) {
   const { t } = useTranslation('home');
   const { colors } = useTheme();
+  const large = useLargeText();
   const worn = outfit.status === 'worn';
   const reason = outfit.explanation[0] ?? outfit.weatherNote ?? null;
   const title = outfit.name ?? (outfit.occasion ? occasionLabel(outfit.occasion) : t('look.fallbackTitle'));
@@ -69,7 +70,7 @@ export function LookCard({ outfit, width, busy, onWear, onToggleSave, onSwap, on
             <View style={styles.topRow} pointerEvents="box-none">
               {outfit.occasion ? (
                 <View style={[styles.pill, { backgroundColor: colors.surface }]}>
-                  <Text variant="caption">{occasionLabel(outfit.occasion)}</Text>
+                  <Text variant="caption" maxFontSizeMultiplier={1.6}>{occasionLabel(outfit.occasion)}</Text>
                 </View>
               ) : (
                 <View />
@@ -86,16 +87,16 @@ export function LookCard({ outfit, width, busy, onWear, onToggleSave, onSwap, on
         </Link.Menu>
       </Link>
       <View style={{ gap: 2 }}>
-        <Text variant="heading" numberOfLines={1}>
+        <Text variant="heading" numberOfLines={large ? undefined : 1}>
           {title}
         </Text>
         {reason ? (
-          <Text variant="small" tone="muted" numberOfLines={2}>
+          <Text variant="small" tone="muted" numberOfLines={large ? undefined : 2}>
             {reason}
           </Text>
         ) : null}
       </View>
-      <View style={styles.actions}>
+      <View style={[styles.actions, large && styles.actionsLarge]}>
         <Pressable
           onPress={onWear}
           disabled={worn || busy === 'wear'}
@@ -105,6 +106,7 @@ export function LookCard({ outfit, width, busy, onWear, onToggleSave, onSwap, on
           accessibilityState={{ disabled: worn, busy: busy === 'wear' }}
           style={({ pressed }) => [
             styles.wear,
+            large && styles.wearLarge,
             {
               backgroundColor: worn ? colors.successSoft : colors.ink,
               opacity: pressed ? 0.85 : 1,
@@ -187,6 +189,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: space.sm,
   },
+  // Very large text: the main button takes its own row above the round ones.
+  actionsLarge: { flexWrap: 'wrap' },
+  wearLarge: { flex: undefined, width: '100%', paddingHorizontal: space.lg },
   round: {
     width: 48,
     height: 48,

@@ -8,13 +8,14 @@ import { Button, Chip, OfflineBanner, Text, TextField } from '@/components/ui';
 import type { LiveOffer } from '@/lib/liveCatalog';
 import { brandIn, isRetailBrand, isShopBrand } from '@/lib/shopBrands';
 import { liveStores, storefronts } from '@/lib/storefronts';
-import { space, useTheme } from '@/theme';
+import { space, useLargeText, useTheme } from '@/theme';
 
 const categories = ['Camisetas', 'Vestidos', 'Pantalones', 'Zapatillas', 'Sudaderas', 'Abrigos', 'Camisas', 'Vaqueros', 'Bolsos', 'Ropa deportiva'];
 
 export default function LiveScreen() {
   const { t } = useTranslation('shop');
   const { colors } = useTheme();
+  const large = useLargeText();
   const router = useRouter();
   const params = useLocalSearchParams<{ store?: string }>();
   const store = params.store && (isShopBrand(params.store) || isRetailBrand(params.store) || Object.hasOwn(liveStores, params.store)) ? params.store as keyof typeof storefronts : undefined;
@@ -52,19 +53,19 @@ export default function LiveScreen() {
           ))}
         </ScrollView>
       </View>
-      <View style={styles.row}>
+      <View style={[styles.row, large && styles.rowLarge]}>
         <ConditionFilter results={results} />
-        <View style={{ flex: 1 }} />
+        {large ? null : <View style={{ flex: 1 }} />}
         <Chip size="sm" label={destination ? t('live.website', { store: destination }) : t('stores.title')} icon={destination ? 'arrow-up-right' : 'shopping-bag'}
-          style={{ maxWidth: '60%' }}
+          style={{ maxWidth: large ? '100%' : '60%' }}
           onPress={() => destination ? router.push({ pathname: '/import/browser', params: { url: storefronts[destination] } }) : router.push('/shop/stores')}
           testID="live-fallback" />
       </View>
       <Text variant="caption" tone="muted">{brand ? t('live.independent', { brand, count: results.offers.length }) : retail ? t('live.retail', { brand: retail }) : t('live.results', { query })}</Text>
-      <FlatList key={query + String(results.newOnly)} data={results.offers} keyExtractor={item => item.variantId} numColumns={2}
+      <FlatList key={`${query}${results.newOnly}${large}`} data={results.offers} keyExtractor={item => item.variantId} numColumns={large ? 1 : 2}
         initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}
-        columnWrapperStyle={{ justifyContent: 'space-between' }} refreshing={results.isRefetching}
+        columnWrapperStyle={large ? undefined : { justifyContent: 'space-between' }} refreshing={results.isRefetching}
         onRefresh={() => results.refetch()}
         onEndReachedThreshold={0.65}
         onEndReached={() => {
@@ -72,7 +73,7 @@ export default function LiveScreen() {
               !results.isFetchingNextPage && !results.isRefetching && results.hasNextPage) results.fetchNextPage();
         }}
         renderItem={({ item }) => (
-          <View style={{ width: '48%' }}>
+          <View style={{ width: large ? '100%' : '48%' }}>
             <OfferCard offer={item} onPress={() => select(item)} />
           </View>
         )}
@@ -100,6 +101,7 @@ export default function LiveScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.md },
+  rowLarge: { flexWrap: 'wrap' },
   row: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   list: { gap: space.lg, paddingBottom: space.huge },
 });

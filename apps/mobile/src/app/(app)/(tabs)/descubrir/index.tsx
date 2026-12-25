@@ -11,13 +11,14 @@ import { GapCard } from '@/components/shop/GapCard';
 import { ProductRail } from '@/components/shop/ProductRail';
 import { Button, Card, Chip, ErrorState, Icon, OfflineBanner, Screen, SectionHeader, Skeleton, SkeletonGroup, Text } from '@/components/ui';
 import { selection, storefronts } from '@/lib/storefronts';
-import { radius, space } from '@/theme';
+import { radius, space, useLargeText } from '@/theme';
 
 const SECTION_ORDER: ShoppingSection[] = ['para_ti', 'completa_armario', 'combina_favoritos', 'novedades', 'versatiles', 'ofertas_marcas', 'bajo_presupuesto'];
 
 export default function DiscoverScreen() {
   const { t } = useTranslation('shop');
   const router = useRouter();
+  const large = useLargeText();
   const archive = useCatalogSearch({ scope: 'archive', withImage: true, limit: 1 });
   const cover = archive.data?.pages[0]?.items[0];
   const sections = useShoppingSections();
@@ -63,7 +64,7 @@ export default function DiscoverScreen() {
         <Text variant="small" tone="muted">{t('stores.body')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tools}>
           {selection.slice(0, 6).map((item) => (
-            <Card key={item.url} tone="sunken" style={{ width: 172, gap: space.xs }}
+            <Card key={item.url} tone="sunken" style={{ width: large ? 270 : 172, gap: space.xs }}
               onPress={() => router.push({ pathname: '/import/browser', params: { url: item.url } })} testID={`pick-${item.store}`}>
               <Text variant="overline" tone="muted">{item.store}</Text>
               <Text variant="subheading">{item.title}</Text>

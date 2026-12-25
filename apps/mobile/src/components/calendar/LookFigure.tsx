@@ -4,6 +4,7 @@ import { memo, useEffect } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
+import { GarmentSilhouette } from '@/components/ui/GarmentSilhouette';
 import { radius, useTheme } from '@/theme';
 
 import { type DayState, dollHeights, dollPieces } from './model';
@@ -32,7 +33,7 @@ export const LookFigure = memo(function LookFigure({ look, garments, state, vari
   const image = look?.render.image ?? null;
   const pending = look?.render.status === 'pending';
   const faded = state === 'planned' ? 0.5 : state === 'missed' ? 0.32 : 1;
-  const pieces = image ? [] : look ? dollPieces(look.outfit) : (garments ?? []).filter((g) => g.image).slice(0, 3).map((g) => ({ slot: g.category === 'footwear' ? 'footwear' : g.category === 'bottom' ? 'bottom' : 'base', garment: g }));
+  const pieces = image ? [] : look ? dollPieces(look.outfit) : (garments ?? []).slice(0, 3).map((g) => ({ slot: g.category === 'footwear' ? 'footwear' : g.category === 'bottom' ? 'bottom' : 'base', garment: g }));
   return (
     <View style={[styles.box, style]} testID={testID} pointerEvents="none">
       <View style={[StyleSheet.absoluteFill, { opacity: faded }]}>
@@ -63,17 +64,21 @@ function Doll({ pieces, testID }: { pieces: Array<{ slot: string; garment: Garme
   return (
     <View style={styles.doll} testID={testID}>
       {pieces.map((p, i) => {
-        const img = p.garment.image!;
+        const img = p.garment.image;
         return (
           <View key={`${p.slot}-${p.garment.id}`} style={{ height: `${Math.round(heights[i]! * 100)}%`, width: p.slot === 'footwear' ? '70%' : '100%' }}>
-            <Image
-              source={{ uri: img.thumbUrl || img.url, cacheKey: `img-${img.id}-thumb` }}
-              style={StyleSheet.absoluteFill}
-              contentFit="contain"
-              cachePolicy="memory-disk"
-              recyclingKey={p.garment.id}
-              accessible={false}
-            />
+            {img ? (
+              <Image
+                source={{ uri: img.thumbUrl || img.url, cacheKey: `img-${img.id}-thumb` }}
+                style={StyleSheet.absoluteFill}
+                contentFit="contain"
+                cachePolicy="memory-disk"
+                recyclingKey={p.garment.id}
+                accessible={false}
+              />
+            ) : (
+              <GarmentSilhouette category={p.garment.category} subcategory={p.garment.subcategory} color={p.garment.colors[0]?.hex ?? null} />
+            )}
           </View>
         );
       })}

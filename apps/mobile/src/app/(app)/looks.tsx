@@ -24,7 +24,7 @@ import {
 } from '@/components/ui';
 import { today } from '@/lib/dates';
 import { occasionLabel } from '@/lib/vocab';
-import { hairline, radius, space, useTheme } from '@/theme';
+import { hairline, radius, space, useLargeText, useTheme } from '@/theme';
 
 type Segment = 'suggested' | 'saved' | 'favorites';
 
@@ -91,6 +91,7 @@ function EntryTiles() {
 
 function Tile({ id, icon, label, hint, onPress }: { id: string; icon: IconName; label: string; hint: string; onPress: () => void }) {
   const { colors } = useTheme();
+  const large = useLargeText();
   return (
     <Pressable
       onPress={onPress}
@@ -98,13 +99,13 @@ function Tile({ id, icon, label, hint, onPress }: { id: string; icon: IconName; 
       accessibilityLabel={label}
       accessibilityHint={hint}
       testID={`outfits-tile-${id}`}
-      style={({ pressed }) => [styles.tile, { borderColor: colors.line, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.tile, large && styles.tileLarge, { borderColor: colors.line, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
     >
       <Icon name={icon} size={20} color={colors.ink} />
-      <Text variant="smallStrong" numberOfLines={1}>
+      <Text variant="smallStrong" numberOfLines={large ? undefined : 1}>
         {label}
       </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
+      <Text variant="caption" tone="muted" numberOfLines={large ? undefined : 1}>
         {hint}
       </Text>
     </Pressable>
@@ -122,6 +123,7 @@ function SuggestedList({
 }) {
   const { t } = useTranslation('outfits');
   const router = useRouter();
+  const large = useLargeText();
   const data = query.data;
 
   if (data === undefined) {
@@ -136,8 +138,8 @@ function SuggestedList({
 
   return (
     <View style={{ gap: space.xl }} testID="outfits-suggested">
-      <View style={styles.suggestedHead}>
-        <View style={{ flex: 1 }}>
+      <View style={[styles.suggestedHead, large && styles.suggestedHeadLarge]}>
+        <View style={large ? undefined : { flex: 1 }}>
           <Text variant="overline" tone="muted">
             {t('suggested.today')}
           </Text>
@@ -273,7 +275,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: hairline,
   },
+  tileLarge: { width: '100%' },
   suggestedHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  suggestedHeadLarge: { flexDirection: 'column', alignItems: 'flex-start' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.lg, justifyContent: 'space-between' },
   cell: { width: '47%' },

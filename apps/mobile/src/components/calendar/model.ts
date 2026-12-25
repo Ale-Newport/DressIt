@@ -111,24 +111,21 @@ export function recentOutfits(history: UsageHistoryDto[], limit = 12): Array<{ o
   return [...seen.values()].slice(0, limit);
 }
 
-/** Pieces of a compact "paper doll" made of the garment cut-outs: upper, lower and shoes, top to bottom. */
+/**
+ * Pieces of a compact "paper doll": upper, lower and shoes, top to bottom. For each part, the garment that has
+ * a photo; without one, the garment anyway (it is drawn as a silhouette), so the figure is never empty.
+ */
 export function dollPieces(outfit: Pick<OutfitDto, 'items'>): Array<{ slot: string; garment: GarmentDto }> {
-  const by = (slot: string) => outfit.items.find((i) => i.slot === slot && i.garment?.image)?.garment ?? null;
-  const upper = by('outer') ?? by('mid') ?? by('base');
-  const upperSlot = by('outer') ? 'outer' : by('mid') ? 'mid' : 'base';
-  const lower = by('one_piece') ?? by('bottom');
-  const lowerSlot = by('one_piece') ? 'one_piece' : 'bottom';
-  const out: Array<{ slot: string; garment: GarmentDto }> = [];
-  if (lower && lowerSlot === 'one_piece') out.push({ slot: 'one_piece', garment: lower });
-  else {
-    if (upper) out.push({ slot: upperSlot, garment: upper });
-    if (lower) out.push({ slot: 'bottom', garment: lower });
-  }
-  const shoes = by('footwear');
-  if (shoes) out.push({ slot: 'footwear', garment: shoes });
-  // Nothing on the body (accessories only): show whatever has a picture.
-  if (!out.length) for (const i of outfit.items) if (i.garment?.image && out.length < 3) out.push({ slot: i.slot, garment: i.garment });
-  return out;
+  const first = (...slots: string[]) => {
+    const found = slots.flatMap((slot) => outfit.items.filter((i) => i.slot === slot && i.garment).map((i) => ({ slot, garment: i.garment! })));
+    return found.find((p) => p.garment.image) ?? found[0] ?? null;
+  };
+  const upper = first('outer', 'mid', 'base');
+  const lower = first('one_piece', 'bottom');
+  const out = [lower?.slot === 'one_piece' ? null : upper, lower, first('footwear')].filter((p) => p !== null);
+  if (out.length) return out;
+  // Nothing on the body: accessories only.
+  return outfit.items.flatMap((i) => (i.garment ? [{ slot: i.slot, garment: i.garment }] : [])).slice(0, 3);
 }
 
 /** Share of the figure's height for each piece of the paper doll. */

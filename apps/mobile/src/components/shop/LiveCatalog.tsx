@@ -13,7 +13,7 @@ import { checkVariant, type LiveOffer, searchShop, sizeOption } from '@/lib/live
 import type { LiveStore } from '@/lib/connectedStores';
 import { type BrandSource, type RetailBrand, type ShopBrand, shopBrands, sizeInTitle, sortedOffers } from '@/lib/shopBrands';
 import { connectedIds } from '@/lib/storefronts';
-import { space, radius, useTheme } from '@/theme';
+import { space, radius, useLargeText, useTheme } from '@/theme';
 
 export const firstQuery = 'camiseta';
 const cache = { retry: false, gcTime: 5 * 60_000, staleTime: 60_000 };
@@ -125,6 +125,7 @@ function Photo({ offer, large = false }: { offer: LiveOffer; large?: boolean }) 
 export function OfferCard({ offer, onPress }: { offer: LiveOffer; onPress: () => void }) {
   const { t } = useTranslation('shop');
   const { colors } = useTheme();
+  const largeText = useLargeText();
   const sizes = offer.options.find(o => sizeOption(o.name))?.values.map(v => v.label).join(' · ');
   const listed = offer.declaredSize ?? sizeInTitle(offer);
   return (
@@ -132,14 +133,14 @@ export function OfferCard({ offer, onPress }: { offer: LiveOffer; onPress: () =>
       <View>
         <Photo offer={offer} />
         <View style={[styles.badge, { backgroundColor: colors.background }]}>
-          <Text variant="caption">{offer.currency === 'USD' ? t('live.overstock') : t(`live.condition.${offer.condition}`)}</Text>
+          <Text variant="caption" maxFontSizeMultiplier={1.6}>{offer.currency === 'USD' ? t('live.overstock') : t(`live.condition.${offer.condition}`)}</Text>
         </View>
       </View>
-      <Text variant="overline" tone="muted" numberOfLines={1}>{offer.seller}</Text>
-      <Text variant="smallStrong" numberOfLines={2}>{offer.title}</Text>
+      <Text variant="overline" tone="muted" numberOfLines={largeText ? undefined : 1}>{offer.seller}</Text>
+      <Text variant="smallStrong" numberOfLines={largeText ? undefined : 2}>{offer.title}</Text>
       <Text variant="subheading">{formatCents(offer.cents, offer.currency)}</Text>
       {offer.currency === 'USD' && <Text variant="caption" tone="muted">{t('live.international')}</Text>}
-      <Text variant="caption" tone="muted" numberOfLines={2}>{sizes ? t('live.sizes', { sizes }) : listed ? t('live.listedSize', { listed }) : t('live.noSize')}</Text>
+      <Text variant="caption" tone="muted" numberOfLines={largeText ? undefined : 2}>{sizes ? t('live.sizes', { sizes }) : listed ? t('live.listedSize', { listed }) : t('live.noSize')}</Text>
     </Pressable>
   );
 }
@@ -212,17 +213,18 @@ export function LivePreview() {
   const router = useRouter();
   const [selected, select] = useState<LiveOffer>();
   const shop = useShopResults(firstQuery);
+  const large = useLargeText();
   return (
     <View style={styles.block}>
-      <View style={styles.heading}>
-        <Text variant="title" style={{ flex: 1 }}>{t('live.title')}</Text>
+      <View style={[styles.heading, large && styles.headingLarge]}>
+        <Text variant="title" style={large ? undefined : { flex: 1 }}>{t('live.title')}</Text>
         <ConditionFilter results={shop} />
       </View>
       <BrandLinks />
       {shop.isPending ? <ActivityIndicator /> : shop.offers.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
           {shop.offers.slice(0, 6).map(offer => (
-            <View key={offer.variantId} style={{ width: 162 }}>
+            <View key={offer.variantId} style={{ width: large ? 260 : 162 }}>
               <OfferCard offer={offer} onPress={() => select(offer)} />
             </View>
           ))}
@@ -237,6 +239,7 @@ export function LivePreview() {
 
 const styles = StyleSheet.create({
   heading: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+  headingLarge: { flexDirection: 'column', alignItems: 'flex-start' },
   badge: { position: 'absolute', top: space.sm, left: space.sm, maxWidth: '90%', paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: radius.sm },
   block: { gap: space.md },
   rail: { gap: space.md, alignItems: 'flex-start' },
