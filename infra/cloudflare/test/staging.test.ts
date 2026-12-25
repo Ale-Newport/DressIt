@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { stagingOverflow } from '../src/staging.ts';
+import { stagingOverflow, unrecognised } from '../src/staging.ts';
 
 const origin = 'https://dressit-api-staging.anewportd.workers.dev';
 function setup() {
@@ -48,5 +48,17 @@ describe('only staging can use the private API on container exhaustion', () => {
     const req = new Request(origin + '/v1/auth/refresh', { method: 'POST' });
     expect(await stagingOverflow(env, req, new ArrayBuffer(8))).toBeNull();
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('lets the Mac decide on a session it signed, and says 401 elsewhere', async () => {
+    const { env, fetch } = setup();
+    const ask = () => new Request(origin + '/v1/me', { headers: { authorization: 'Bearer signed-by-the-mac' } });
+    fetch.mockResolvedValueOnce(new Response('{"id":"u"}', { headers: { 'x-dressit-origin': 'staging' } }));
+    expect((await unrecognised(env, ask())).status).toBe(200);
+    expect(new Headers(fetch.mock.calls[0]![1].headers).get('x-dressit-user')).toBe('Bearer signed-by-the-mac');
+    fetch.mockRejectedValueOnce(new Error('disconnected'));
+    expect((await unrecognised(env, ask())).status).toBe(401);
+    expect((await unrecognised({ ...env, SENTRY_ENVIRONMENT: 'production' }, ask())).status).toBe(401);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

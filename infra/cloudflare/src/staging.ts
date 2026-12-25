@@ -7,7 +7,7 @@ interface StagingConfig {
   API_PUBLIC_URL?: unknown;
 }
 
-/** Only after the API container has refused to start. Never replay a mutation or a refresh. */
+/** Without a container: it has refused to start, or the session is not one it signed (`unrecognised`). Never replay a mutation or a refresh. */
 export async function stagingOverflow(env: StagingConfig, request: Request, body: ArrayBuffer | null): Promise<Response | null> {
   const { MAC_GATEWAY: gateway, MAC_SECRET: secret } = env;
   if (!gateway || !secret || env.SENTRY_ENVIRONMENT !== 'staging' ||
@@ -37,4 +37,15 @@ export async function stagingOverflow(env: StagingConfig, request: Request, body
   } catch {
     return null;
   }
+}
+
+/**
+ * A session or an image link this Worker cannot check. The Mac's API signs with its own keys and attends staging
+ * while the container allowance is used up, so in staging it decides; anywhere else the answer is 401. Neither
+ * way starts a container.
+ */
+export async function unrecognised(env: StagingConfig, request: Request): Promise<Response> {
+  const body = request.body ? await request.arrayBuffer() : null;
+  return (await stagingOverflow(env, request, body))
+    ?? Response.json({ error: { code: 'unauthorized', message: 'Necesitas iniciar sesión.' } }, { status: 401 });
 }

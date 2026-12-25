@@ -10,7 +10,7 @@
  * this Worker (interceptOutboundHttp), which forwards them to the other container or to its own AI
  * binding. Only the Api container reaches the Internet (Neon Postgres, R2, weather, stores).
  */
-import { stagingOverflow } from './staging.ts';
+import { stagingOverflow, unrecognised } from './staging.ts';
 import { macFirst } from './mac.ts';
 import { admission } from './admission.ts';
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
@@ -339,7 +339,7 @@ export default {
       return Response.json({ error: { code: 'rate_limited', message: 'Demasiadas peticiones. Espera un momento.' } }, { status: 429, headers: { 'retry-after': '60' } });
     const admitted = await admission(request, env);
     if (admitted === 'not_found') return Response.json({ error: { code: 'not_found', message: 'Ruta no encontrada.' } }, { status: 404 });
-    if (admitted === 'unauthorized') return Response.json({ error: { code: 'unauthorized', message: 'Necesitas iniciar sesión.' } }, { status: 401 });
+    if (admitted === 'unauthorized') return unrecognised(env, request);
     try {
       return await apiInstance(env).fetch(request);
     } catch (e) {
