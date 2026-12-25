@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "bench": "node scripts/bench.ts"
+    "bench": "node scripts/bench.ts",
+    "quality": "node scripts/quality.ts"
   },
   "dependencies": {
     "@dressit/shared": "workspace:*"

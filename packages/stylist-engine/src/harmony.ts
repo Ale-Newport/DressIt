@@ -70,7 +70,7 @@ export function colorPairHarmony(a: { lab: Lab; family: string }, b: { lab: Lab;
     // Neutral on neutral: fine; near-identical dark neutrals read as a mismatch ("negro con marino").
     const la = a.lab[0];
     const lb = b.lab[0];
-    if (la < 30 && lb < 30 && de > 3 && de < 12) return { score: 0.62, kind: 'neutra' };
+    if (la < 30 && lb < 30 && de > 3 && de < 15) return { score: 0.62, kind: 'neutra' };
     return { score: 0.9, kind: 'neutra' };
   }
   if (na || nb) return { score: 0.88, kind: 'neutra' };
@@ -261,7 +261,7 @@ export function materialScore(outfit: OutfitCandidate, season: string): number {
     const [a, b] = denims;
     const ca = dominant(a!.garment);
     const cb = dominant(b!.garment);
-    if (ca && cb && deltaE2000(ca.lab, cb.lab) < 10) score -= 0.3;
+    if (ca && cb && deltaE2000(ca.lab, cb.lab) < 10) score -= 0.6;
   }
   return Math.max(0, Math.min(1, score));
 }

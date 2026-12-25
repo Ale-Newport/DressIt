@@ -161,6 +161,34 @@ function occasionStyleScore(outfit: OutfitCandidate, ctx: EngineContext): number
   return Math.max(0, Math.min(1, score));
 }
 
+/**
+ * Pieces nobody would add to this outfit on this day, whatever their colour: gloves on a mild evening, an
+ * umbrella on a dry day, a tie without a shirt, a cap to an interview, tracksuit bottoms to a dinner.
+ */
+export function misfits(outfit: OutfitCandidate, ctx: EngineContext): number {
+  const [lo, hi] = ctx.occasion.formality;
+  const w = ctx.weather;
+  const cold = w ? w.apparentMin - 3 * ctx.adjustments.warmth : null;
+  const has = (sub: string) => outfit.items.some((i) => i.garment.subcategory === sub);
+  let n = 0;
+  for (const { slot, garment: g } of outfit.items) {
+    if (!slot.startsWith('accessory')) {
+      if (g.sport && !ctx.occasion.sport && g.formality <= 10 && lo >= 30) n++;
+      else if (ctx.occasion.sport && slot === 'outer' && g.formality > 25) n++; // a coat or a denim jacket to train in
+      continue;
+    }
+    const warm = g.accessorySlot === 'hands' || g.subcategory === 'bufanda' || g.subcategory === 'gorro';
+    if (warm && (cold !== null ? cold > g.tempRange[1] : ctx.season === 'verano')) n++;
+    else if (g.accessorySlot === 'umbrella' && w && w.precipProbMax < 30) n++;
+    else if (g.accessorySlot === 'eyes' && w && w.precipProbMax >= 60) n++;
+    else if (g.subcategory === 'corbata' && (hi <= 55 || !has('camisa'))) n++;
+    else if (g.accessorySlot === 'waist' && outfit.items.some((i) => i.slot === 'one_piece')) n++;
+    else if (lo >= 55 && g.formality < 30) n++;
+    else if (ctx.occasion.sport && (g.accessorySlot === 'neck' || (!warm && g.formality > 40))) n++;
+  }
+  return n;
+}
+
 function visualScore(outfit: OutfitCandidate, profile: EngineProfile): number {
   const centroid = profile.learned.likedCentroid;
   if (!centroid || centroid.length === 0) return 0.5;
@@ -204,7 +232,7 @@ export function computeFeatures(
     pattern: patternScore(outfit),
     style: styleCoherence(outfit),
     formality: formalityScore(outfit, ctx.occasion.formality, shift),
-    occasionStyle: occasionStyleScore(outfit, ctx),
+    occasionStyle: occasionStyleScore(outfit, ctx) * 0.25 ** misfits(outfit, ctx),
     weather: weatherScore(outfit, ctx, thermal),
     material: materialScore(outfit, ctx.season),
     silhouette: silhouetteScore(outfit),
@@ -230,6 +258,7 @@ export function scoreFeatures(features: FeatureVector, weights: FeatureVector): 
   let score = s / wsum;
   if (features.weather < 0.25) score *= 0.6 + features.weather;
   if (features.formality < 0.2) score *= 0.7 + features.formality;
+  if (features.occasionStyle < 0.2) score *= 0.8 + features.occasionStyle;
   return { score, contributions };
 }
 

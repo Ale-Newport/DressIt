@@ -46,12 +46,14 @@ export function isAllowed(g: EngineGarment, ctx: EngineContext): boolean {
   }
   const [flo, fhi] = ctx.occasion.formality;
   if (g.layer !== 'accessory') {
-    if (g.formality < flo - 40) return false;
+    // In real cold any warm coat is better than none, whatever the dress code.
+    const warmCoat = g.layer === 'outer' && !!w && w.apparentMin + shift < 8;
+    if (g.formality < flo - 40 && !warmCoat) return false;
     if (g.formality > fhi + 55) return false;
   }
   if (ctx.occasion.sport) {
     // For sport, main pieces must be sport-capable (accessories and outerwear are free).
-    if ((g.layer === 'base' || g.layer === 'bottom' || g.layer === 'footwear') && !g.sport && (g.styleVector.deportivo ?? 0) < 0.5) return false;
+    if (['base', 'bottom', 'one_piece', 'footwear'].includes(g.layer) && !g.sport && (g.styleVector.deportivo ?? 0) < 0.5) return false;
   } else if (g.sport && g.formality <= 10 && ctx.occasion.formality[0] >= 30) {
     return false;
   }

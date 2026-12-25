@@ -77,11 +77,14 @@ export function assessThermal(outfit: OutfitCandidate, ctx: EngineContext): Ther
   const cloCore = ensembleClo(core);
   const { cold, warm } = effectiveRange(weather, ctx);
   const outdoor = 1 - ctx.indoorShare;
-  const requiredCold = requiredClo(cold, ctx.temperatureSensitivity);
+  // Exercise produces its own heat (about 4-6 met against 1.2-1.6): far less insulation does.
+  const activity = ctx.occasion.sport ? 0.6 : 1;
+  const requiredCold = activity * requiredClo(cold, ctx.temperatureSensitivity);
   // Warm end: blend outdoor warm peak and indoor temperature by time share.
   const requiredWarm =
-    outdoor * requiredClo(warm, ctx.temperatureSensitivity) +
-    (1 - outdoor) * requiredClo(Math.max(INDOOR_TEMPERATURE, warm - 2), ctx.temperatureSensitivity);
+    activity *
+    (outdoor * requiredClo(warm, ctx.temperatureSensitivity) +
+      (1 - outdoor) * requiredClo(Math.max(INDOOR_TEMPERATURE, warm - 2), ctx.temperatureSensitivity));
   // When mostly indoors, the cold requirement only applies to the commute.
   const coldDeficit = Math.max(0, requiredCold - cloAll);
   const hotExcess = Math.max(0, cloCore - requiredWarm);
@@ -106,6 +109,10 @@ export function weatherScore(outfit: OutfitCandidate, ctx: EngineContext, therma
   const hot = gauss(thermal.hotExcess, 0.3);
   let score = cold * hot;
 
+  // Each piece also has its own weather: a coat can be taken off, but nobody carries one on a hot day,
+  // and bare legs or open shoes are cold whatever the layers above.
+  score *= Math.min(1, ...outfit.items.filter((i) => !i.slot.startsWith('accessory')).map((i) => pieceComfort(i.slot, i.garment, ctx, weather)));
+
   // Large temperature swing: reward a removable layer.
   const swing = weather.apparentMax - weather.apparentMin;
   if (swing >= 6 && weather.apparentMin < 18) score *= thermal.hasRemovableLayer ? 1 : 0.85;
@@ -129,6 +136,16 @@ export function weatherScore(outfit: OutfitCandidate, ctx: EngineContext, therma
     score *= 1 - humidityFactor * 0.35 * (1 - breath);
   }
   return clamp01(score);
+}
+
+function pieceComfort(slot: string, g: EngineGarment, ctx: EngineContext, weather: DayConditions): number {
+  const { cold, warm } = effectiveRange(weather, ctx);
+  const [lo, hi] = g.tempRange;
+  if (slot === 'outer') return cold > hi ? gauss(cold - hi, 6) : 1;
+  const mid = (cold + warm) / 2;
+  if (mid > hi) return gauss(mid - hi, 7);
+  if ((slot === 'bottom' || slot === 'footwear') && warm < lo) return gauss(lo - warm, 5);
+  return 1;
 }
 
 /** Without forecast: use the season and each garment's comfortable temperature range. */

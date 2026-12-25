@@ -49,7 +49,7 @@ flowchart LR
 | `pattern` | Un estampado protagonista es bueno; dos estampados intensos compiten. |
 | `style` | Coherencia: coseno medio entre vectores de estilo de las prendas principales; penaliza deporte + sastrería. |
 | `formality` | Distancia de la formalidad media (ponderada por superficie) a la ventana de la ocasión ± ajustes; penaliza dispersión extrema. |
-| `occasionStyle` | Proporción de estilos preferidos/evitados por la ocasión; boda evita blanco/crudo; deporte exige prendas deportivas. |
+| `occasionStyle` | Proporción de estilos preferidos/evitados por la ocasión; boda evita blanco/crudo; deporte exige prendas deportivas (también descarta vestidos). Cada pieza que nadie añadiría ese día la hunde (`misfits`): guantes o bufanda sin frío, paraguas sin previsión de lluvia, corbata sin camisa, cinturón con vestido, gorra o mochila en una ocasión de vestir, abrigo para entrenar. |
 | `weather` | Modelo térmico + lluvia + calor húmedo (ver abajo). |
 | `material` | Estacionalidad de los tejidos, brillo + técnico, doble denim sin contraste. |
 | `silhouette` | Equilibrio de volúmenes (oversize + oversize penaliza; contraste premia). |
@@ -69,6 +69,10 @@ flowchart LR
   mínima; el conjunto **sin las capas que se pueden quitar** (exterior, capa media sobre base,
   bufanda/gorro) no debe exceder lo requerido a la máxima, mezclando exterior/interior (21 °C) según la
   proporción de tiempo en interiores de la ocasión o el evento.
+- Haciendo deporte se requiere un 40 % menos de aislamiento (el ejercicio da calor).
+- Cada pieza tiene además su propio intervalo de temperatura: un plumífero en una noche templada, unas
+  botas con 35 °C o unas sandalias con 14 °C penalizan aunque la suma del conjunto cuadre. Con mínimas
+  por debajo de 8 °C se admite cualquier abrigo, aunque no sea de la formalidad de la ocasión.
 - Gran oscilación térmica sin capa removible → penalización. Exposición a lluvia
   `prob × (0,35 + 0,65 × exterior)`: protege una prenda exterior impermeable o un paraguas; penaliza
   calzado/prendas sensibles (ante, lona).
@@ -108,7 +112,7 @@ flowchart LR
 
 ## Calidad y rendimiento
 
-- 24 tests del motor (`pnpm --filter @dressit/stylist-engine test`): solo prendas dadas, conjuntos
+- 26 tests del motor (`pnpm --filter @dressit/stylist-engine test`): solo prendas dadas, conjuntos
   completos, determinismo, cambios por tiempo, día completo con capa removible, formalidad por ocasión,
   prendas forzadas/vetadas, rotación, diversidad, swap, feedback que cambia el ranking, aprendizaje de
   estilo, redundancia de compras, utilidad marginal, huecos del armario, comisión fuera del score.
@@ -116,10 +120,36 @@ flowchart LR
 - Escala: 1 500 prendas → 5 conjuntos en < 2,5 s en el test (poda + beam acotado; típicamente < 100 ms
   con armarios de ~100 prendas).
 
+### Medida de calidad (2026-12-25)
+
+`pnpm --filter @dressit/stylist-engine quality` da dos medidas repetibles, sin datos de usuarios:
+
+1. **90 parejas de conjuntos** para un mismo día en las que uno es claramente mejor (abrigo o vaquera a
+   1 °C, camisa o camiseta con dibujo para una entrevista…), en `bench/cases.ts`. La mitad se reserva:
+   no se mira al ajustar.
+2. **20 reglas que ningún conjunto debería romper**, sobre lo que el motor propone con 3 armarios, 14
+   ocasiones y 9 tipos de día (unos 1 300 conjuntos), en `bench/wardrobe.ts`.
+
+| | Antes | Ahora |
+|---|---|---|
+| Parejas acertadas | 84,4 % | **97,8 %** |
+| — reservadas | 88,9 % | **95,6 %** |
+| Faltas a las reglas | 264 en 1 350 conjuntos | **54 en 1 323** |
+
+Los pesos no se han tocado: las mejoras vienen de corregir causas (complementos añadidos solo por el
+color, abrigos con calor porque «se pueden quitar», vestidos propuestos para el gimnasio, negro con marino
+sin detectar). `test/quality.test.ts` impide que vuelvan. Quedan dos parejas falladas: un traje completo
+sigue puntuando un poco más que camiseta y vaquero en un día informal de 15-21 °C, porque abriga más, y
+entre una camisa celeste y una fucsia para trabajar no distingue. Y con un armario muy pequeño todavía
+propone a veces vaquero con cazadora del mismo tono.
+
+Las parejas las ha escrito Claude con sentido común de vestir, no un estilista ni usuarios: sirven para
+detectar errores claros, no para medir el gusto de nadie.
+
 ## Limitaciones conocidas
 
 - Los pesos por defecto y la curva térmica son heurísticos documentados, no ajustados con datos
-  reales de usuarios; los eventos registrados permiten calibrarlos (roadmap: evaluación offline con
+  reales de usuarios (la medida de arriba solo detecta errores claros); los eventos registrados permiten calibrarlos (roadmap: evaluación offline con
   NDCG/aceptación y A/B).
 - La compatibilidad visual fina (proporciones de una prenda concreta, texturas) depende de los atributos
   disponibles; el embedding visual solo se usa como señal secundaria.
