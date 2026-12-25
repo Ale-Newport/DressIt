@@ -59,14 +59,13 @@ export default function TripsScreen() {
         [...query.data]
           .sort((a, b) => a.startDate.localeCompare(b.startDate))
           .map((trip) => (
-            <Card
-              key={trip.id}
-              onPress={() => router.push({ pathname: '/trips/[id]', params: { id: trip.id } })}
-              accessibilityLabel={`${trip.destinationName}, ${t('trips.dates', { from: formatShortDate(trip.startDate), to: formatShortDate(trip.endDate) })}`}
-              testID={`trip-${trip.id}`}
-            >
-              <View style={styles.row}>
-                <View style={{ flex: 1, gap: 4 }}>
+            <View key={trip.id}>
+              <Card
+                onPress={() => router.push({ pathname: '/trips/[id]', params: { id: trip.id } })}
+                accessibilityLabel={`${trip.destinationName}, ${t('trips.dates', { from: formatShortDate(trip.startDate), to: formatShortDate(trip.endDate) })}`}
+                testID={`trip-${trip.id}`}
+              >
+                <View style={styles.text}>
                   <Text variant="heading">{trip.destinationName}</Text>
                   <Text variant="small" tone="muted">
                     {t('trips.dates', { from: formatShortDate(trip.startDate), to: formatShortDate(trip.endDate) })}
@@ -76,6 +75,9 @@ export default function TripsScreen() {
                     <Badge label={t('trips.capsuleCount', { count: trip.capsule.length })} />
                   </View>
                 </View>
+              </Card>
+              {/* Beside the card, not inside: VoiceOver reads the card as one button and would never reach this one. */}
+              <View style={styles.delete}>
                 <IconButton icon="trash-2" label={`${t('trips.delete')}: ${trip.destinationName}`} onPress={() =>
                     confirmAction({
                       title: t('trips.deleteTitle'),
@@ -90,7 +92,7 @@ export default function TripsScreen() {
                     })
                   } testID={`trip-${trip.id}-delete`} />
               </View>
-            </Card>
+            </View>
           ))
       )}
     </Screen>
@@ -98,6 +100,7 @@ export default function TripsScreen() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  text: { gap: 4, paddingRight: 44 + space.sm },
+  delete: { position: 'absolute', top: space.lg, right: space.lg },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
 });

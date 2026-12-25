@@ -329,7 +329,7 @@ function QuickTile({ item }: { item: QuickItem }) {
   const cutout = image === item.previewUri;
   const label = failed ? t('quick.error') : item.stage === 'uploading' ? t('quick.uploading') : item.stage === 'analysing' ? t('quick.analysing') : t('quick.adding');
   return (
-    <View style={styles.quick} testID={`armario-quick-${item.localId}`} accessible accessibilityLabel={`${label}${item.error ? `. ${item.error}` : ''}`}>
+    <View style={styles.quick} testID={`armario-quick-${item.localId}`} accessible={!failed} accessibilityLabel={failed ? undefined : label}>
       <View style={[styles.quickMedia, { backgroundColor: colors.photo }]}>
         <Image
           source={{ uri: image }}

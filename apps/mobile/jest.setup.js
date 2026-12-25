@@ -73,4 +73,9 @@ jest.mock('@expo/ui/swift-ui', () => {
   return { __esModule: true, Host, Picker, Text, DatePicker };
 });
 
+// Native views with no Jest double of their own.
+jest.mock('react-native-webview', () => ({ __esModule: true, default: require('react-native').View, WebView: require('react-native').View }));
+jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 100 }));
+jest.mock('@shopify/flash-list', () => ({ FlashList: require('react-native').FlatList }));
+
 require('./src/i18n');
