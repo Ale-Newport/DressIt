@@ -241,6 +241,19 @@ describe('persistent avatar and sequential try-on', () => {
     expect(await render(u.auth, look, { method: 'fast' })).toMatchObject({ status: 'done' });
     expect(catalogState.mlxTryonCalls[0]).toMatchObject({ garments: 2 });
 
+    // Long trousers drawn as shorts, or shorts over trousers: one more pass with another seed.
+    const jeans = (await t.app.inject({ method: 'PATCH', url: `/v1/garments/${bottom!.id}`, headers: u.auth, payload: { subcategory: 'vaquero' } })).json();
+    expect(jeans.subcategory).toBe('vaquero');
+    for (const [answers, passes] of [[[[true, false]], 1], [[[false, false], [true, false]], 2], [[[true, true], [true, true]], 2]] as Array<[boolean[][], number]>) {
+      catalogState.mlxTryonCalls = [];
+      catalogState.tryonChecks = [];
+      catalogState.legsAnswers = answers;
+      expect(await render(u.auth, look, { method: 'fast' })).toMatchObject({ status: 'done' });
+      expect(catalogState.mlxTryonCalls).toHaveLength(passes);
+      expect(catalogState.mlxTryonCalls[0]!.prompt).toContain('(full length, down to the ankles)');
+      expect(catalogState.tryonChecks.flat()).toContainEqual(expect.stringMatching(/ in one piece from the waist to the ankles$/));
+    }
+
     // A render that doesn't show the garments is rejected, as with the other methods.
     catalogState.mlxTryon = await testImage({ r: 90, g: 10, b: 10 }, 'png');
     expect(await render(u.auth, look, { method: 'fast' })).toMatchObject({ status: 'rejected', result: null });

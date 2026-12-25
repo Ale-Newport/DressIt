@@ -79,6 +79,20 @@ describe('fast one-pass try-on', () => {
     expect(tryonLabel('black polo', 'full', 'top')).toBe('black polo');
     expect(tryonLabel('plaid skirt', null, 'bottom')).toBe('plaid skirt');
   });
+  it('looks at the legs again only for long trousers that nothing hides', async () => {
+    const { legsCheck, reachesAnkles } = await import('../../src/modules/imagegen/tryon-prompt.ts');
+    const jeans = { subcategory: 'vaquero', name: 'light blue denim jeans', length: 'full' };
+    const tee = { subcategory: 'camiseta', name: 'white t-shirt', length: 'hip' };
+    expect(legsCheck([tee, jeans])).toEqual({ labels: ['light blue denim jeans in one piece from the waist to the ankles', 'shorts, or a skirt, over other trousers'], expected: [true, false] });
+    expect(legsCheck([tee, jeans, { subcategory: 'abrigo', name: 'camel coat' }])).toBeNull();
+    expect(legsCheck([tee, { subcategory: 'falda', name: 'plaid skirt', length: 'mid-thigh' }])).toBeNull();
+    // Without a length (quick imports), the type and the name tell.
+    expect(reachesAnkles({ ...jeans, length: null })).toBe(true);
+    expect(reachesAnkles({ ...jeans, length: 'knee' })).toBe(false);
+    expect(reachesAnkles({ subcategory: 'vaquero', name: 'blue denim shorts' })).toBe(false);
+    // The server cuts labels at 80 characters: the question must fit.
+    expect(legsCheck([{ ...jeans, name: 'x'.repeat(80) }])!.labels[0]!.length).toBeLessThanOrEqual(80);
+  });
 });
 
 describe('sequential try-on', () => {

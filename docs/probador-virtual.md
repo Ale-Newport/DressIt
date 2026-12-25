@@ -24,6 +24,22 @@ unos vaqueros puestos sobre las mallas del avatar salían como bermudas con mall
 que la persona lleva cada prenda y, si falta alguna, se repite con otra semilla (dos pasadas como
 máximo). Después pasa el mismo control de fidelidad que los otros métodos.
 
+**Pantalones largos (25/12/2026).** klein los dibuja a veces cortos, o cortos encima de otros largos: 3 de 15
+renders con los ajustes de la app. La pregunta «¿lleva el pantalón?» daba por buenos la mayoría. Ahora se mira
+además un recorte de las piernas con dos preguntas (`legsCheck`): si el pantalón va en una sola pieza de la
+cintura a los tobillos y si hay un corto o una falda encima. Medido con 45 renders de adultos ficticios
+etiquetados a mano (22 malos, 23 buenos):
+
+| Control | Malos detectados | Buenos rechazados |
+|---|---|---|
+| Anterior | 10 de 22 | 0 de 23 |
+| Con el recorte de piernas | **21 de 22** | **0 de 23** |
+
+Todas las pruebas son del mismo pantalón, con dos personas y tres conjuntos. No se aplica a faldas ni a pantalones
+cortos de verdad (con estos la segunda pregunta falla) ni bajo un abrigo largo. Cuesta una pregunta más al modelo
+por render y sigue habiendo dos pasadas como máximo: si las dos salen mal, se enseña la que tenga menos fallos.
+Las importaciones rápidas no leen el largo; a esos pantalones se les supone largo completo por su tipo.
+
 | Medida (M2 Max, fp16) | Resultado |
 |---|---|
 | Tiempo con 2-4 prendas (persona 0,45 MP, prendas 0,15 MP, salida 0,5 MP) | **19,5-22,6 s** |

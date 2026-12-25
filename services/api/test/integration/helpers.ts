@@ -328,6 +328,9 @@ export const catalogState: {
   /** The MLX server's fast try-on (`/v1/tryon`): the render it returns (null = server down), and the calls. */
   mlxTryon: Buffer | null;
   mlxTryonCalls: Array<{ garments: number; prompt: string }>;
+  /** What the try-on check answers about the legs, render by render (empty: as a good render), and the labels it was asked. */
+  legsAnswers?: boolean[][];
+  tryonChecks?: string[][];
   /** The MLX server's studio photo (`/v1/edit`, the express photo made at import): null = not made. */
   mlxEdit?: Buffer | null;
   mlxEditPrompts?: string[];
@@ -361,6 +364,12 @@ export const fakeMlxFetch = (async (input: string | URL | Request, init?: Reques
     const body = JSON.parse(String(init?.body ?? '{}')) as { garments?: string[]; prompt?: string };
     catalogState.mlxTryonCalls.push({ garments: body.garments?.length ?? 0, prompt: body.prompt ?? '' });
     return new Response(new Uint8Array(catalogState.mlxTryon), { status: 200, headers: { 'content-type': 'image/png', 'x-generation-seconds': '20' } });
+  }
+  if (url.endsWith('/v1/tryon/check')) {
+    const { labels } = JSON.parse(String(init?.body ?? '{}')) as { labels: string[] };
+    catalogState.tryonChecks?.push(labels);
+    const legs = labels.some((l) => l.startsWith('shorts, or a skirt'));
+    return json({ worn: legs ? (catalogState.legsAnswers?.shift() ?? [true, false]) : labels.map(() => true) });
   }
   if (!vlm) return json({ error: 'down' }, 503);
   if (url.endsWith('/v1/edit')) {

@@ -19,10 +19,11 @@ import { colorLabel } from './labels.ts';
 import { imageRef } from '../wardrobe/mappers.ts';
 import { ComfyError } from './generator.ts';
 import { checkWorn, createBase, failBase, listBases, runSequential, runViewJob, wornFidelity, type OutfitPiece } from './avatar.ts';
-import { buildTryonPrompt, tryonLabel } from './tryon-prompt.ts';
+import { buildTryonPrompt, legsCheck, reachesAnkles, tryonLabel } from './tryon-prompt.ts';
 import { localVlm } from '../catalog-photo/service.ts';
 import { requirePremium, requireQuota } from '../billing/service.ts';
 import { englishLabel } from '../catalog-photo/prompt.ts';
+import type { MlxPackshot } from '../catalog-photo/generate.ts';
 
 /** Categories never rendered on a person (swimwear): avatars are always fully clothed. */
 const NO_AVATAR_CATEGORIES = new Set(['swimwear']);
@@ -362,6 +363,7 @@ async function runAvatarFast(ctx: AppContext, userId: string, row: NonNullable<J
   if (!person) throw new ComfyError('No se encuentra la imagen de tu avatar.', false);
   const garments: Buffer[] = [];
   const labels: string[] = [];
+  const named: Array<{ subcategory: string; name: string; length?: string | null }> = [];
   for (const p of data.pieces) {
     // Its studio or catalogue photo when that is its picture (cleaner, complete), else its cutout.
     const primary = data.primaries.find((i) => i.id === p.garment.primary_image_id && (i.kind === 'studio' || i.kind === 'cutout'));
@@ -370,11 +372,16 @@ async function runAvatarFast(ctx: AppContext, userId: string, row: NonNullable<J
     garments.push(await sharp(body).flatten({ background: '#ececec' }).png().toBuffer());
     const vlm = data.named.find((n) => n.garment_id === p.garment.id && n.name);
     const label = (vlm?.name ?? englishLabel(p.garment.subcategory, p.garment.primary_color)).toLowerCase();
-    labels.push(tryonLabel(label, vlm?.length, p.garment.category));
+    const piece = { subcategory: p.garment.subcategory, name: label, length: vlm?.length };
+    named.push(piece);
+    // A quick import reads no length: long trousers are named so all the same.
+    labels.push(tryonLabel(label, vlm?.length ?? (reachesAnkles(piece) ? 'full' : null), p.garment.category));
   }
   if (!garments.length) throw new ComfyError('Las prendas de este conjunto no tienen foto.', false);
   // klein sometimes leaves one garment out (keeps the person's leggings instead of the skirt): the
-  // vision-language model checks each one is worn, and one more pass with another seed fixes it.
+  // vision-language model checks each one is worn, and one more pass with another seed fixes it. Long
+  // trousers are looked at again up close: they come out as shorts, or doubled, in about one render of five.
+  const legs = legsCheck(named);
   let render: Buffer | null = null;
   let missing = Infinity;
   // The calendar's looks are made ahead of time: they give way to whoever is waiting for theirs.
@@ -382,7 +389,7 @@ async function runAvatarFast(ctx: AppContext, userId: string, row: NonNullable<J
   for (let n = 0; n < 2 && missing > 0; n++) {
     const { image } = await mlx.tryon({ person, garments, prompt: buildTryonPrompt(labels), seed: seed + n * 7919, background });
     const worn = await mlx.tryonWorn(image, labels, background);
-    const left = worn ? worn.filter((w) => !w).length : 0;
+    const left = (worn ? worn.filter((w) => !w).length : 0) + (legs && !(await legsAreRight(mlx, image, legs, background)) ? 1 : 0);
     if (left < missing) {
       render = image;
       missing = left;
@@ -403,6 +410,16 @@ async function runAvatarFast(ctx: AppContext, userId: string, row: NonNullable<J
   }
   const imageId = await withUser(ctx.db, userId, (trx) => storeGenerated(ctx, trx, userId, render, 'avatar_render', { model: row.model ?? FAST_MODEL }));
   await finish(ctx, userId, row.id, { status: 'done', fidelity, result_image_id: imageId });
+}
+
+/** Whether the legs of a full-body render show what `legsCheck` expects. An unanswered question refuses nothing. */
+async function legsAreRight(mlx: MlxPackshot, render: Buffer, check: NonNullable<ReturnType<typeof legsCheck>>, background: boolean): Promise<boolean> {
+  const { width, height } = await sharp(render).metadata();
+  const left = Math.round(width * 0.1);
+  const top = Math.round(height * 0.42);
+  const crop = await sharp(render).extract({ left, top, width: width - 2 * left, height: height - top }).png().toBuffer();
+  const answers = await mlx.tryonWorn(crop, check.labels, background);
+  return !answers || answers.every((a, i) => a === check.expected[i]);
 }
 
 /** Sequential try-on from a saved avatar base: one garment per pass, cached per step, then the gate. */
