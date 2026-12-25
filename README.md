@@ -79,15 +79,16 @@ offered. Your own photo is always kept, and the generated one is labelled as AI-
 
 **No Spanish retailer offers a self-serve product API.** Inditex's developer
 portal is currently unpublished; the realistic routes are affiliate networks,
-and they approve publishers one by one. So DressIt is built to work without a
-catalogue, and to light up when one is connected:
+and they approve publishers one by one. So DressIt combines what is public today
+with what will light up as stores approve it:
 
 | Route | Status today |
 |---|---|
+| Browse clothes for sale inside the app | Works: 230 stores read live through Shopify's public catalogue APIs, prices and sizes checked per item ([`docs/catalogo-universal.md`](docs/catalogo-universal.md)) |
 | Paste a product link, read on the server | Works: Springfield, Cortefiel, Pedro del Hierro, Nike — measured on 2026-11-24 |
 | Paste a link for the other 15 stores (Zara and Inditex, El Corte Inglés, Mango, H&M, Zalando, Decathlon, adidas…) | Blocked: they block automated reads (403/429); DressIt does **not** work around that |
 | Open the page in the in-app browser or share it from Safari | Works: the app reads the product data from the page *you* are viewing |
-| Licensed catalogues for search, Discover and visual search | Waiting: connectors ready for Awin, Rakuten, Tradedoubler and CJ; waiting for each store to approve DressIt (step-by-step: [`docs/conectar-tiendas.md`](docs/conectar-tiendas.md)) |
+| Licensed catalogues for recommendations and visual search | Waiting: connectors ready for Awin, Rakuten, Tradedoubler and CJ; waiting for each store to approve DressIt (step-by-step: [`docs/conectar-tiendas.md`](docs/conectar-tiendas.md)) |
 
 Every store field carries where it came from and when it was verified; prices
 older than 24 h are shown as unverified; inferred values (type, colour) are
@@ -96,11 +97,13 @@ labelled as inferred. Store photos are not shown unless the source licenses them
 Other things it says rather than hides:
 
 - **Vision is good, not perfect.** 95.9 % category accuracy on 58 openly licensed
-  photos, but the main colour is right only ~70 % of the time, and cut-outs of
+  photos, but pixels alone get the main colour
+  right in 77 % of photos (46–47 of 47 on import, where a vision-language model names the garment
+  too), and cut-outs of
   worn or hanging clothes can keep a bit of leg, a hanger or a washing line. When
   the model is unsure it asks instead of guessing.
 - **The free Open-Meteo tier is non-commercial.** A paid plan is needed to launch.
-- **Verified in the iOS Simulator, not yet on a physical iPhone or on Android.**
+- **iPhone first.** Test builds go out through TestFlight; Android has not been run yet.
 
 Full list: [`docs/limitaciones.md`](docs/limitaciones.md). Store research and the
 measured matrix: [`docs/comercios.md`](docs/comercios.md).
@@ -252,11 +255,10 @@ The technical documentation is in Spanish.
 
 ## Roadmap
 
-- Connect the first licensed catalogues (Awin, Rakuten) to light up Discover and visual search.
-- Verify on a physical iPhone and on Android; publish development builds.
-- On-device background removal for instant previews.
+- Connect the first licensed catalogues (Awin, Rakuten) to light up recommendations and visual search.
+- Run on Android; production in the cloud and the App Store release.
 - Optional LLM for the assistant, behind explicit consent.
-- Offline evaluation of the ranking model on real feedback.
+- Tune the ranking model on real feedback (today it is measured on hand-written cases).
 
 ## License
 

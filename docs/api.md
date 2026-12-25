@@ -14,11 +14,16 @@ español apto para mostrar.
 | POST | `/v1/auth/login` | `LoginRequest` | `AuthResponse` |
 | POST | `/v1/auth/refresh` | `{ refreshToken }` | `AuthTokens` |
 | POST | `/v1/auth/logout` | `{ refreshToken }` | `204` |
+| POST | `/v1/auth/apple` | `{ identityToken, rawNonce, fullName?, acceptTerms? }` | `AuthResponse` |
+| POST | `/v1/auth/password/forgot` | `{ email }` | `202 { sent: true }`, exista o no la cuenta |
+| POST | `/v1/auth/password/reset` | `{ email, code, password }` (código de 6 cifras) | `AuthResponse` |
 | GET | `/v1/me` | – | `UserDto` |
+| GET | `/v1/me/plan` | – | Plan y uso del mes ([suscripciones.md](suscripciones.md)) |
 | PATCH | `/v1/me` | `{ displayName?, timezone? }` | `UserDto` |
 | PUT | `/v1/me/location` | `{ name, lat, lon, countryCode }` | `UserDto` (coordenadas redondeadas a 2 decimales) |
 | GET / PUT | `/v1/me/preferences` | `PreferencesDto` (PUT acepta parcial) | `PreferencesDto` |
 | POST | `/v1/me/onboarding/complete` | – | `UserDto` |
+| POST | `/v1/me/onboarding/restart` | – | `UserDto` |
 | GET | `/v1/me/consents` | – | `ConsentDto[]` |
 | PUT | `/v1/me/consents/:kind` | `{ granted: boolean }` | `ConsentDto` |
 | GET | `/v1/me/style-profile` | – | `StyleProfileDto` |
@@ -47,6 +52,7 @@ español apto para mostrar.
 | GET | `/v1/imports/:jobId` | – | `ImportJobDto` |
 | POST | `/v1/imports/:jobId/detections/:detectionId/accept` | `AcceptDetectionRequest` | `GarmentDetailDto` |
 | POST | `/v1/imports/:jobId/detections/:detectionId/reject` | – | `DetectionDto` |
+| POST | `/v1/imports/:jobId/retry` | – | `ImportJobDto` (30 por hora) |
 | POST | `/v1/imports/:jobId/accept-all` | – | `{ accepted: number, garmentIds: string[] }` |
 | GET / POST | `/v1/imports/:jobId/detections/:detectionId/recut` | POST: `{ points: [x, y, 1\|0][] }` (0–1; 1 = prenda; 1–20 puntos) | GET: `ImageRefDto` de la foto original · POST: `ImageRefDto` del nuevo recorte (pasa a ser el de la detección) |
 | GET / POST | `/v1/garments/:id/recut` | igual | Igual; el nuevo recorte pasa a ser la foto principal y los anteriores se conservan |
@@ -76,6 +82,8 @@ español apto para mostrar.
 | POST | `/v1/outfits/:id/feedback` | `FeedbackRequest` | `OutfitDto` |
 | POST | `/v1/outfits/:id/wear` | `WearRequest` | `OutfitDto` |
 | GET | `/v1/history` | `?from&to` | `UsageHistoryDto[]` |
+| DELETE | `/v1/history/:id` | – | `204` (deshace un uso apuntado) |
+| GET | `/v1/calendar/looks` | `?from&to` | Conjunto de cada día, puesto o planificado |
 | GET / POST | `/v1/events` | `?from&to` / `CalendarEventWrite` | `CalendarEventDto[]` / `CalendarEventDto` |
 | PATCH / DELETE | `/v1/events/:id` | `CalendarEventWrite` | `CalendarEventDto` / `204` |
 | POST | `/v1/events/sync-device` | `DeviceCalendarSyncRequest` | `{ upserted: number, removed: number }` |
@@ -87,6 +95,7 @@ español apto para mostrar.
 | GET / POST | `/v1/trips` | – / `TripRequest` | `TripDto[]` / `TripDto` |
 | GET / DELETE | `/v1/trips/:id` | – | `TripDto` / `204` |
 | PATCH | `/v1/trips/:id/packing/:garmentId` | `{ packed: boolean }` | `TripDto` |
+| GET | `/v1/catalog/suggestions` | `?q=` | Sugerencias mientras se escribe |
 | GET | `/v1/retailers` | – | `RetailerIntegrationDto[]` (incluye `catalogSources[]`: estado de cada feed/API oficial, ver [comercios.md](comercios.md)) |
 | GET | `/v1/catalog/search` | `CatalogSearchQuery` | `Paginated<ProductSummaryDto>` |
 | GET | `/v1/catalog/products/:id` | – | `ProductSummaryDto` |
@@ -97,7 +106,9 @@ español apto para mostrar.
 | POST | `/v1/shopping/outbound` | `{ product: { kind, id }, context?: string }` | `OutboundLinkResponse` |
 | GET / POST | `/v1/wishlist` | – / `{ product: { kind, id }, note? }` | `WishlistItemDto[]` / `WishlistItemDto` |
 | DELETE | `/v1/wishlist/:id` | – | `204` |
-| POST | `/v1/wishlist/:id/owned` | `LinkToWardrobeRequest` | `GarmentDetailDto` (solo tras confirmar que lo posee) |
+| POST | `/v1/wishlist/:id/owned` | `LinkToWardrobeRequest` | `GarmentDetailDto` (solo tras confirmar que lo posee; sale de la lista) |
 | POST | `/v1/assistant/messages` | `AssistantMessageRequest` | `AssistantMessageResponse` |
-| GET | `/health`, `/ready` | – | estado del servicio y dependencias |
+| POST | `/v1/webhooks/revenuecat` | evento de RevenueCat, con su secreto en `Authorization` | – |
+| GET | `/health`, `/ready` | – | estado del servicio y dependencias (en la nube el Worker no las publica) |
+| GET / POST | `/internal/catalog`, `/internal/catalog/sync` | – | Estado y sincronización de los catálogos (con `METRICS_TOKEN`) |
 | GET | `/metrics` | – | métricas Prometheus (latencias, errores, costes) |

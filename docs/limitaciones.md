@@ -2,10 +2,12 @@
 
 Lista honesta de lo que **no** funciona todavía o funciona con restricciones.
 
-1. **Catálogos comerciales**: no hay ningún catálogo real conectado. Ninguna tienda ofrece alta
-   autoservicio y los programas de afiliación requieren aprobación. Descubrir, «Recomendado para ti»,
-   la búsqueda de catálogo y la búsqueda visual muestran un estado vacío explicativo hasta ingerir un
-   feed autorizado. Los tests usan un feed **de prueba** sintético, nunca mostrado en la app.
+1. **Catálogos comerciales**: la Tienda enseña prendas reales de 230 tiendas, consultadas en vivo por el
+   móvil con las vías públicas de Shopify ([catalogo-universal.md](catalogo-universal.md)). Lo que **no**
+   hay es ningún catálogo autorizado guardado en el servidor: los programas de afiliación aprueban tienda
+   a tienda. Por eso «Recomendado para ti» y la búsqueda por fotografía sobre catálogos no usan esas 230
+   tiendas y muestran un estado vacío hasta ingerir un feed. Zara, H&M, El Corte Inglés o Zalando solo se
+   abren como web, o aparecen a través de otros vendedores.
 2. **Importación por enlace desde servidor**: medida el 2026-11-24, funciona en Springfield, Cortefiel,
    Pedro del Hierro y Nike; las otras 15 tiendas bloquean la lectura automática (403/429/conexión
    rechazada). Para ellas la vía es la captura en el dispositivo. Los resultados cambian con el tiempo
@@ -28,9 +30,10 @@ Lista honesta de lo que **no** funciona todavía o funciona con restricciones.
    modelos y 13–25 s de arranque en frío.
 8. **Correo**: no hay conexión OAuth a buzones; el usuario comparte o pega las confirmaciones.
 9. **Calendarios externos** (Google/Outlook): solo calendario del dispositivo y eventos manuales.
-10. **Docker Compose** no se ha podido probar en la máquina de desarrollo (sin Docker); la configuración
-    local equivalente (Homebrew) sí está probada.
-11. **S3**: el controlador S3 está implementado pero los tests usan almacenamiento local.
+10. **Docker Compose**: las imágenes de la API y de visión se usan en Cloudflare ([cloud.md](cloud.md)); el
+    `docker-compose.yml` completo no se ha probado. La API sigue en Node 24: la imagen de Node 26 ya no trae
+    `corepack`, que el Dockerfile usa para instalar pnpm.
+11. **S3**: en la nube se usa R2; los tests automáticos usan almacenamiento local.
 12. **Probador virtual y fotos generadas** ([probador-virtual.md](probador-virtual.md),
     [generacion-imagenes.md](generacion-imagenes.md)): funcionan en local con modelos abiertos, pero en
     el Mac de desarrollo tardan minutos con los métodos antiguos (1,5–2 min por prenda con FASHN, ~3 min con Qwen); el probador rápido (por defecto) tarda 17–23 s y la foto de catálogo 14–22 s por intento con klein en MLX (resultados de los controles ciegos en [evidence/foto-estudio-30s-2026-11-27.md](evidence/foto-estudio-30s-2026-11-27.md)); FASHN no
@@ -38,12 +41,12 @@ Lista honesta de lo que **no** funciona todavía o funciona con restricciones.
     del avatar quedan artefactos en la cintura; el control de fidelidad compara aspecto y color por
     zona, no detalles finos. SAM 3 no integrado (pesos tras formulario de acceso). Sapiens2 License y
     EIPD de las fotos de cuerpo: revisión legal pendiente.
-13. **App móvil**: verificada en el simulador de iOS (ver [evidencia](evidence/ios-simulador-2026-11-24.md)).
-    Sin verificar en tiempo de ejecución: extensión de compartir, arrastrar y soltar del planificador,
-    exportación de imágenes, Android y iPhone físico (requiere firmar con tu equipo de Apple; la
-    extensión de compartir con un Apple ID gratuito puede fallar por el App Group). La cola de subidas
-    vive en memoria: si se cierra la app durante una subida, esas fotos se pierden. No hay OCR en el
-    dispositivo (se usa el del servidor).
+13. **App móvil**: los flujos de todas las pantallas tienen pruebas automáticas con respuestas grabadas de la
+    API, pero eso no enseña cómo se ven. Sin verificar en un dispositivo: el tamaño de letra de
+    accesibilidad en algunas tarjetas (regla de tallas, tarjetas de conjunto y de plan), los avisos que salen
+    mientras hay una hoja abierta (pueden quedar detrás), arrastrar y soltar del planificador y Android. Las
+    fotos que se están subiendo al cerrar la app se retoman al volver a abrirla, no mientras está cerrada. No
+    hay OCR en el dispositivo (se usa el del servidor).
 14. **Foto de catálogo** ([foto-catalogo.md](foto-catalogo.md)): la búsqueda inversa en Internet (Google
     Lens vía SerpApi, Cloud Vision, Lykdat) y los generadores de pago (FASHN, fal.ai) están integrados
     pero **sin claves en este entorno**: no se ha hecho ninguna búsqueda real en Internet; la evidencia

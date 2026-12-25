@@ -52,7 +52,8 @@ apps/mobile/
   - Autenticación: `Authorization: Bearer`. Si el token caduca en < 30 s se refresca antes de la petición. Ante un 401 se llama a `POST /v1/auth/refresh` **una sola vez aunque haya varias peticiones concurrentes** (promesa compartida) y se reintenta la petición una vez. Si el refresh es rechazado (400/401/403) la sesión se cierra y se muestra «Tu sesión ha caducado». Si falla por red, se conserva la sesión (el modo sin conexión sigue funcionando).
   - El refresh token rota en cada uso; se guarda siempre el último.
 - **Subidas** (`api/upload.ts`): antes de subir, la foto se redimensiona en el dispositivo (2048 px prendas, 2400 px tickets/etiquetas, 1280 px búsqueda visual) y se recodifica a JPEG (≈ 300–700 KB). Esto acelera los lotes y elimina los metadatos EXIF (incluido GPS). La subida usa la tarea nativa de `expo-file-system` (`multipart`, campo `file` + `kind`) con progreso real y reintento tras refresh en 401.
-- **Cola de digitalización** (`state/uploadQueue.ts`): cada foto se sube en cuanto se hace o se elige (3 en paralelo). El usuario puede seguir haciendo fotos o salir de la pantalla. Al terminar, la sesión crea los trabajos `POST /v1/imports/photos` (en bloques de 30 imágenes) cuando todas las subidas han acabado; las fotos reintentadas después generan su propio trabajo. La pantalla de trabajo sondea `GET /v1/imports/:id` cada 1,5 s.
+- **Añadir fotos** (`state/quickImport.ts` + `state/pendingPhotos.ts`): lo que usan hoy la cámara y «Añadir». Cada foto se copia a los documentos de la app y se apunta hasta que su prenda está en el armario; si la app se cierra, al volver a abrirla sigue donde estaba. Cerrar sesión borra esas copias.
+- **Cola por lotes** (`state/uploadQueue.ts`), sin pantallas que la abran hoy: cada foto se sube en cuanto se hace o se elige (3 en paralelo). El usuario puede seguir haciendo fotos o salir de la pantalla. Al terminar, la sesión crea los trabajos `POST /v1/imports/photos` (en bloques de 30 imágenes) cuando todas las subidas han acabado; las fotos reintentadas después generan su propio trabajo. La pantalla de trabajo sondea `GET /v1/imports/:id` cada 1,5 s.
 - **react-query**: `networkMode: offlineFirst`, persistencia en AsyncStorage con `maxAge` de **12 h** (las URLs de imagen firmadas no deben cachearse más). No se persisten exportaciones, geocodificación ni asistente. Las recomendaciones (`POST`) se tratan como lecturas cacheables por petición. Mutaciones con invalidación cruzada (cambiar el estado de una prenda invalida armario, estadísticas, inicio, recomendaciones y planificador) y actualizaciones optimistas en mover planes, maleta y lista de deseos.
 - **Imágenes**: `expo-image` con `cachePolicy="memory-disk"` y `cacheKey` estable por id de imagen (la firma de la URL cambia, los bytes no).
 
@@ -275,6 +276,11 @@ Si cambias el bundle id, actualiza `appId` en los YAML.
 
 ## 8. Verificación realizada
 
+**25-12-2026**: 439 pruebas en verde (44 suites), `tsc` sin errores y `expo install --check` al día con Expo 58.1.
+Las pantallas nuevas y el tamaño de letra de accesibilidad no se han mirado en el simulador.
+
+Primera verificación, el 24-11-2026:
+
 - `pnpm --filter @dressit/mobile exec tsc --noEmit` → sin errores (con las rutas tipadas de Expo Router generadas).
 - `pnpm --filter @dressit/mobile test` → 7 suites, 58 pruebas, todas en verde.
 - `npx expo export --platform ios` y `--platform android` → ambos bundles Hermes generados sin avisos (≈ 5,8 MB cada uno).
@@ -287,7 +293,7 @@ Si cambias el bundle id, actualiza `appId` en los YAML.
 ## 9. Limitaciones conocidas
 
 - **Sin OCR en el dispositivo** (sin servicios de pago): para tickets/etiquetas en imagen se envía `imageId` con texto vacío y el resultado depende de si el servidor hace OCR. Se dice así en la interfaz.
-- **Cola de subidas en memoria**: si se cierra la app mientras suben fotos, esas fotos se pierden (los trabajos ya creados siguen en *Importaciones*).
+- **Subidas con la app cerrada**: las fotos pendientes se guardan en el móvil y se retoman al volver a abrir la app; no avanzan mientras está cerrada.
 - **Constructor de conjuntos**: no hay puntuación en vivo porque el API solo puntúa al crear (`POST /v1/outfits`).
 - **Extensión de compartir iOS** con equipo gratuito de Apple: puede fallar la firma del App Group (ver §4).
 - **Inglés**: esbozo; desactivado por defecto.

@@ -18,6 +18,18 @@ pnpm --filter @dressit/api test
 cd services/vision && VISION_BACKEND=stub uv run pytest -q
 ```
 
+Medida del estilista (90 parejas de conjuntos y 20 reglas, ver [recomendaciones.md](recomendaciones.md)):
+
+```bash
+pnpm --filter @dressit/stylist-engine quality
+```
+
+Worker de Cloudflare:
+
+```bash
+pnpm --filter @dressit/cloudflare test
+```
+
 Los tests de integración de la API usan la base `dressit_test` (creada por `pnpm db:setup`) con el rol
 sin privilegios y RLS activo: nunca tocan la base de desarrollo (el arnés aborta si
 `DATABASE_TEST_ADMIN_URL` no apunta a `dressit_test`). Solo las dependencias externas se sustituyen por
@@ -65,8 +77,10 @@ servicio de visión y una «tienda» local con páginas sintéticas.
 
 ## Tests móviles
 
-60 tests con jest-expo y Testing Library: cliente API, componentes, accesibilidad, pantallas con
-respuestas grabadas de la API real y regresiones encontradas en el simulador. Flujos E2E con Maestro en
+439 tests (25-12-2026) con jest-expo y Testing Library: cliente API, componentes, accesibilidad, cola de
+subidas y todas las pantallas con respuestas grabadas de la API real (`__tests__/screens/`), incluidos fallos
+de red, respuestas lentas y toques repetidos. Comprueban lo que la app hace y lo que lee VoiceOver, no cómo se
+ve: eso sigue necesitando el simulador. Flujos E2E con Maestro en
 `apps/mobile/e2e/` (Maestro no está instalado en la máquina de desarrollo: no ejecutados). Recorrido
 manual completo en el simulador de iOS: [evidence/ios-simulador-2026-11-24.md](evidence/ios-simulador-2026-11-24.md).
 

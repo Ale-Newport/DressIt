@@ -22,9 +22,11 @@ flowchart TB
   subgraph Externos
     OM[Open-Meteo<br/>previsión + geocodificación]
     SHOPS[Páginas públicas de producto<br/>a petición del usuario]
+    LIVE[Tiendas en Shopify<br/>Shop MCP y Storefront API]
     FEEDS[Feeds de afiliación autorizados<br/>Awin / Rakuten]
   end
   RQ -- HTTPS JSON /v1 --> API
+  RQ -- prendas a la venta, en vivo --> LIVE
   SHARE -- PageCaptureRequest --> API
   API --- ENG
   API --> PG
@@ -50,7 +52,7 @@ flowchart TB
 | Visión | Python, FastAPI, PyTorch, Marqo-FashionSigLIP, Grounding DINO, rembg | Modelos abiertos con licencia comercial, ejecución local sin APIs de pago. [ADR-0004](adr/0004-vision.md) |
 | Recomendaciones | `@dressit/stylist-engine` | Reglas + restricciones + ranking aprendido + MMR, sin LLM obligatorio. [ADR-0005](adr/0005-motor-recomendaciones.md) |
 | Meteorología | Open-Meteo (CC BY 4.0) | Previsión horaria gratuita en desarrollo; plan comercial para el lanzamiento. [ADR-0006](adr/0006-meteorologia.md) |
-| Comercios | Lectura de datos estructurados a petición, captura en dispositivo, feeds de afiliación | Únicas vías legítimas disponibles hoy. [ADR-0007](adr/0007-comercios.md) |
+| Comercios | Consulta en vivo de 230 tiendas desde el móvil ([catalogo-universal.md](catalogo-universal.md)), lectura de datos estructurados a petición, captura en dispositivo, feeds de afiliación | Solo vías públicas o autorizadas. [ADR-0007](adr/0007-comercios.md) |
 | Asistente | Intérprete de intenciones en español + herramientas reales | Funciona sin APIs de pago; LLM opcional con consentimiento. [ADR-0008](adr/0008-asistente.md) |
 
 ## Fronteras de módulos (API)

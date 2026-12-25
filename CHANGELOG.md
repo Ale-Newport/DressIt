@@ -8,6 +8,11 @@ All notable changes to DressIt are recorded here. The format follows
 
 ### Added
 
+- **Photos survive the app being closed**: a photo being added is kept on the phone and picked up on the
+  next start until its garment is in the wardrobe.
+- **A repeatable measure of the stylist** (`pnpm --filter @dressit/stylist-engine quality`): 90 pairs of
+  outfits and 20 rules (`docs/recomendaciones.md`).
+
 - **Max-quality studio photos** (December 2026, optional). In Perfil → Fotos de catálogo a user can choose
   «Máxima calidad»: the final studio photo of each new garment is then made by Qwen-Image-Edit-2511 (GGUF
   Q4_K_M + Lightning 4 steps, in ComfyUI on the same Mac) instead of FLUX.2 klein. One garment can also be
@@ -117,6 +122,19 @@ All notable changes to DressIt are recorded here. The format follows
 
 ### Fixed
 
+- **About 60 faults across the app's screens** (December 2026), found by testing each flow with failed
+  requests, slow answers, repeated taps and VoiceOver: repeating calendar events lost all but one date, the
+  import browser could show another site's address, "1.299" was read as 1,30 €, a product without a detected
+  type could not be saved, 12-digit barcodes were not recognised, and very large text was cut off.
+- **Recommendations**: breaches of the 20 rules went from 264 in 1,350 outfits to 54 in 1,323.
+- **Fast try-on**: long trousers drawn short or doubled are now caught in 21 of 22 cases (10 before) and
+  drawn again, with none of 23 good pictures rejected.
+- **Main colour on import**: 46-47 of 47 photos (36 with the pixels alone).
+- **Security**: requests without a valid session no longer wake the cloud API, one user can no longer hold
+  every database connection, and deleting content no longer gives the month's quota back
+  (`CONDOM-REPORT.md`).
+- An imported product added to the wardrobe leaves the wishlist, and a price in another currency is no longer
+  kept as the euros paid.
 - The in-process job queue (used by the hosted Mac) ran catalogue photos one at a time and ignored
   `CATALOG_PHOTO_CONCURRENCY`; it now runs them two at a time, in order.
 - After an API restart, catalogue jobs that had waited more than 2 hours in the queue without starting were
@@ -124,6 +142,9 @@ All notable changes to DressIt are recorded here. The format follows
 
 ### Changed
 
+- **Dependencies** (December 2026): Expo 58.1 with the versions it asks for, React Native 0.88.2, Fastify,
+  sharp, wrangler, Vite, the vision service's libraries and the GitHub Actions. Held back: Node 26 (its image
+  has no `corepack`), Reanimated 4.8 and Gesture Handler 3.5 (Expo 58 asks for earlier ones).
 - **Flat lays at real-world scale**: a shared composer (`composeFlatLay`) places the outer layer
   over the bottom and accessories and shoes in a side column, using each cutout's real proportions
   and typical garment sizes, without overlaps, for whatever canvas size the app draws.
